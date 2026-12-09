@@ -1,7 +1,7 @@
 # Grok（xAI）供应商接入调研：登录方式选型
 
 - 调研日期：2026-09-10
-- 调研目标：为 CodexMeter 新增 Grok 供应商确定合适的登录/认证方式。
+- 调研目标：为 QuotaMeter 新增 Grok 供应商确定合适的登录/认证方式。
 - 结论状态：已完成选型结论，未开始实现。
 - 信息来源：xAI 官方文档、开源客户端实现（gptme / OpenClaw / Kilo Code / Hermes / pi-supergrok-usage）、社区文档；全部链接见文末。
 
@@ -9,7 +9,7 @@
 
 **选用 SuperGrok 订阅的 OAuth 2.0 设备码（device code）登录，不采用 API Key。**
 
-核心依据：CodexMeter 的产品价值是展示官方配额/用量数据，而 xAI 目前**只有 SuperGrok OAuth 会话能查到配额**；API Key 路线没有任何官方用量或余额查询接口。
+核心依据：QuotaMeter 的产品价值是展示官方配额/用量数据，而 xAI 目前**只有 SuperGrok OAuth 会话能查到配额**；API Key 路线没有任何官方用量或余额查询接口。
 
 | | SuperGrok OAuth（订阅） | API Key（console.x.ai） |
 |---|---|---|
@@ -32,7 +32,7 @@ OpenClaw 文档明确指出：**xAI Console API credits 与 SuperGrok 订阅配�
 
 ### 2.2 两种流程形态
 
-- **设备码流程**（OpenClaw / Hermes / Kilo 无头模式）：打印 verification URL + 短码，客户端轮询换取 token。不需要 localhost 回调、不需要 WebView——与 CodexMeter 现有 Codex device-code 外部浏览器模式完全同构，最适合 Android。
+- **设备码流程**（OpenClaw / Hermes / Kilo 无头模式）：打印 verification URL + 短码，客户端轮询换取 token。不需要 localhost 回调、不需要 WebView——与 QuotaMeter 现有 Codex device-code 外部浏览器模式完全同构，最适合 Android。
 - **Authorization Code + PKCE（S256）+ loopback 回调**（gptme / Kilo 桌面模式）：适合桌面端，Android 上不如设备码契合（Antigravity 已有 loopback 先例，但外部浏览器 + loopback 短连接在手机上体验差）。
 
 **选型：设备码流程，复用 Codex 的 device-code 模式（外部浏览器 handoff + 轮询 + usage 校验后才落库）。**
@@ -70,7 +70,7 @@ Authorization: Bearer <OAuth access token>
 
 字段与现有 QuotaSnapshot 模型的映射：
 
-| billing 字段 | CodexMeter 展示 |
+| billing 字段 | QuotaMeter 展示 |
 |---|---|
 | `currentPeriod.end` | 周额度 reset 时间 / 倒计时 |
 | `creditUsagePercent` | 周额度已用百分比（剩余 = 100 − 已用） |
@@ -84,7 +84,7 @@ Authorization: Bearer <OAuth access token>
 
 - access token 有效期约 6 小时（`expires_in` 缺省 21600s）。
 - 刷新：`POST /oauth2/token`，`grant_type=refresh_token` + client_id + refresh_token；gptme 在到期前 300s 主动刷新，401 时反应式刷新。
-- **xAI 每次刷新会轮换 refresh token**（Kilo 文档警告多进程并发会互相踢掉登录）。CodexMeter 已有 Codex 的 single-flight + 轮换回写 + terminal 错误码判定（`CodexRefreshProvider` / `NeedsReauthPolicy`）经验，可直接复用同一套策略。
+- **xAI 每次刷新会轮换 refresh token**（Kilo 文档警告多进程并发会互相踢掉登录）。QuotaMeter 已有 Codex 的 single-flight + 轮换回写 + terminal 错误码判定（`CodexRefreshProvider` / `NeedsReauthPolicy`）经验，可直接复用同一套策略。
 - 刷新失败（`invalid_grant` 等）→ 判定 needs-reauth，引导重新登录。
 
 ## 3. API Key 路线为何不选
@@ -111,7 +111,7 @@ Authorization: Bearer <OAuth access token>
 2. `ProviderRegistry.kt`：新增 `ProviderId` 常量 + `ProviderConfig`。注意 `ProviderAuthKind` 目前无独立 DeviceCode 类型（Codex 用历史遗留 `OAuthWebView` + `LoginToCodex` 特殊路由），需决定新增 auth kind 还是沿用 Codex 式特判。
 3. 设备码流程复用 Codex 模式：外部浏览器打开 verification 页 + App 内轮询 + billing 校验成功后才落库（对应 `CODEX_DEVICE_CODE_LOGIN_SPEC.md` 的两段式）。
 4. `AppContainer.kt` 两处装配（CompositeRefreshProvider map + SessionImportRouter map）。
-5. `CodexMeterNavHost.kt` 路由；`ApiKeyAuthScreen` 不适用。
+5. `QuotaMeterNavHost.kt` 路由；`ApiKeyAuthScreen` 不适用。
 6. UI：品牌图标 drawable、`auth_method_*` 文案、Provider 选择列表排序。
 7. 测试（TDD 强制）：billing DTO mapper、设备码 attempt 取消/过期/stale 处理（复用 Codex 模式）、token 刷新错误映射、`QuotaError` 映射、降级行为。
 8. 文档同步：PRD §5.1/§7.1 provider 列表、ARCHITECTURE、SPEC、DESIGN。

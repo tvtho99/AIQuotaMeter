@@ -18,10 +18,10 @@
 
 ## CLI 驱动命令
 
-> 以下命令由 `scripts/control-codexmeter.mjs`（CM-5）提供，用于 debug 包的端到端验证。
+> 以下命令由 `scripts/control-quotameter.mjs`（CM-5）提供，用于 debug 包的端到端验证。
 
 - `doctor`：确认模拟器/真机、`.debug` 包与 adb 环境可用。
-- `install-launch`：安装并启动 `com.kmnexus.codexmeter.debug/.MainActivity`。
+- `install-launch`：安装并启动 `com.kmnexus.quotameter.debug/.MainActivity`。
 - `seed-fixture --scenario antigravity_2x2_depleted`：注入 Antigravity 双 family 5h+weekly 且部分耗尽的场景，验证 Home 卡片布局与耗尽态。
 - `seed-fixture --scenario multi_account_race`：注入双账号静态初始态（Codex 与 Antigravity 各 1 个账号，默认选中第二个），作为多账号切换场景的初始测试数据。
 - `snapshot --json`：抓取无障碍树，断言存在账号选择器与至少一张 quota card。

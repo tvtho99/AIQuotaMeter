@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/codexmeter-logo.png" alt="CodexMeter logo" width="520">
+  <img src="assets/brand/quotameter-logo.png" alt="QuotaMeter logo" width="520">
 </p>
 
 
@@ -8,13 +8,13 @@
 
 English | [简体中文](README.zh-CN.md)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE) [![Android](https://img.shields.io/badge/Android-12%2B-3DDC84.svg)](https://developer.android.com/about/versions/12) [![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF.svg)](https://kotlinlang.org/) [![Status](https://img.shields.io/badge/status-Release-blue.svg)](https://github.com/KyoMio/CodexMeter/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE) [![Android](https://img.shields.io/badge/Android-12%2B-3DDC84.svg)](https://developer.android.com/about/versions/12) [![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF.svg)](https://kotlinlang.org/) [![Status](https://img.shields.io/badge/status-Release-blue.svg)](https://github.com/tvtho99/AIQuotaMeter/releases)
 
 </div>
 
 > A lightweight Android quota dashboard for Codex and other AI providers.
 
-CodexMeter is an unofficial Android app for keeping an eye on official quota usage across Codex and other AI providers, from the home screen, the app dashboard, and a low-noise persistent notification.
+QuotaMeter is an unofficial Android app for keeping an eye on official quota usage across Codex and other AI providers, from the home screen, the app dashboard, and a low-noise persistent notification.
 
 ## Screenshots
 
@@ -36,9 +36,9 @@ CodexMeter is an unofficial Android app for keeping an eye on official quota usa
 
 ## Background Refresh
 
-CodexMeter refreshes quota in the background with WorkManager (default every ~15 minutes), and never runs a foreground service for refresh. When the screen is off, Android's Doze mode batches background work into maintenance windows, so the actual cadence stretches well beyond your configured interval — this is expected OS behavior, not a bug.
+QuotaMeter refreshes quota in the background with WorkManager (default every ~15 minutes), and never runs a foreground service for refresh. When the screen is off, Android's Doze mode batches background work into maintenance windows, so the actual cadence stretches well beyond your configured interval — this is expected OS behavior, not a bug.
 
-**If CodexMeter is not on the battery-optimization allowlist, background refresh may be delayed and the quota you see can be stale.** When that happens, open the app and refresh manually (pull to refresh, or the refresh button on Home). To make background refresh more reliable, **Settings → Refresh** offers a one-tap **Allow** shortcut that asks the system to exempt CodexMeter from battery optimization — it only appears when the app is not yet exempt and is never forced. Even when granted, exact intervals remain subject to system scheduling.
+**If QuotaMeter is not on the battery-optimization allowlist, background refresh may be delayed and the quota you see can be stale.** When that happens, open the app and refresh manually (pull to refresh, or the refresh button on Home). To make background refresh more reliable, **Settings → Refresh** offers a one-tap **Allow** shortcut that asks the system to exempt QuotaMeter from battery optimization — it only appears when the app is not yet exempt and is never forced. Even when granted, exact intervals remain subject to system scheduling.
 
 ## Supported Providers
 
@@ -61,18 +61,18 @@ CodexMeter refreshes quota in the background with WorkManager (default every ~15
 
 Grab the latest signed APK from the GitHub Releases page:
 
-**→ [Download the latest release](https://github.com/KyoMio/CodexMeter/releases/latest)** ([all releases](https://github.com/KyoMio/CodexMeter/releases))
+**→ [Download the latest release](https://github.com/tvtho99/AIQuotaMeter/releases/latest)** ([all releases](https://github.com/tvtho99/AIQuotaMeter/releases))
 
 1. On your Android 12+ device, open the release and download the `.apk` asset.
 2. When prompted, allow your browser or file manager to "install unknown apps".
 3. Open the downloaded APK and tap **Install**.
-4. Launch CodexMeter and add an account to start tracking quota.
+4. Launch QuotaMeter and add an account to start tracking quota.
 
 The app checks GitHub Releases for newer versions from the Settings screen; it never auto-installs and requests no storage permission.
 
 ## Privacy
 
-CodexMeter keeps sensitive data on the device.
+QuotaMeter keeps sensitive data on the device.
 
 - OAuth sessions are encrypted with Android Keystore-backed AES-GCM.
 - Raw tokens, cookies, auth codes, full callback queries, raw usage responses, and complete `auth.json` content must never be logged, shown, or committed.
@@ -136,4 +136,4 @@ MIT License. See [LICENSE](LICENSE).
 
 ## Disclaimer
 
-CodexMeter is an unofficial project and is not affiliated with OpenAI. Use it with your own account and follow the relevant service terms.
+QuotaMeter is an unofficial project and is not affiliated with OpenAI. Use it with your own account and follow the relevant service terms.

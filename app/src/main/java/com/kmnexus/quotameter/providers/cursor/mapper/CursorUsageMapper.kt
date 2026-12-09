@@ -1,0 +1,112 @@
+package com.kmnexus.quotameter.providers.cursor.mapper
+
+import com.kmnexus.quotameter.domain.model.LocalAccountId
+import com.kmnexus.quotameter.domain.model.ProviderAccountId
+import com.kmnexus.quotameter.domain.model.ProviderId
+import com.kmnexus.quotameter.domain.model.QuotaWindowId
+import com.kmnexus.quotameter.domain.model.SnapshotId
+import com.kmnexus.quotameter.domain.quota.QuotaSnapshot
+import com.kmnexus.quotameter.domain.quota.QuotaSnapshotSource
+import com.kmnexus.quotameter.domain.quota.QuotaWindow
+import com.kmnexus.quotameter.domain.quota.QuotaWindowAvailability
+import com.kmnexus.quotameter.domain.quota.QuotaWindowDisplayKind
+import com.kmnexus.quotameter.providers.cursor.dto.CursorUsageBucket
+import com.kmnexus.quotameter.providers.cursor.dto.CursorUsageResponseDto
+import java.time.Instant
+
+object CursorUsageMapper {
+    fun map(
+        dto: CursorUsageResponseDto,
+        localAccountId: LocalAccountId,
+        providerAccountId: ProviderAccountId?,
+        fetchedAt: Instant,
+        source: QuotaSnapshotSource,
+    ): QuotaSnapshot {
+        val usage = dto.individualUsage
+            ?: return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
+
+        val windows = buildList {
+            usage.plan?.let { plan ->
+                buildWindow(plan, "cursor_plan", "cursor_plan_window", "Plan", isPrimary = true)
+                    ?.let { add(it) }
+            }
+            usage.onDemand?.let { od ->
+                buildWindow(od, "cursor_on_demand", "cursor_on_demand_window", "On Demand", isPrimary = false)
+                    ?.let { add(it) }
+            }
+        }
+
+        if (windows.isEmpty()) {
+            return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
+        }
+
+        return QuotaSnapshot(
+            snapshotId = SnapshotId("cursor_${localAccountId.value}-${fetchedAt}"),
+            providerId = CURSOR_PROVIDER_ID,
+            localAccountId = localAccountId,
+            providerAccountId = providerAccountId,
+            fetchedAt = fetchedAt,
+            source = source,
+            planType = dto.membershipType,
+            windows = windows,
+            credits = null,
+            responseDigest = null,
+        )
+    }
+
+    private fun buildWindow(
+        bucket: CursorUsageBucket,
+        windowId: String,
+        titleKey: String,
+        subLabel: String,
+        isPrimary: Boolean,
+    ): QuotaWindow? {
+        val used = bucket.used
+        val limit = bucket.limit
+        val percentUsed = bucket.totalPercentUsed
+        if (percentUsed == null && used == null && limit == null) return null
+
+        val usedPercent = when {
+            percentUsed != null -> percentUsed.coerceIn(0.0, 100.0).toInt()
+            limit != null && limit > 0 -> ((used ?: 0) * 100.0 / limit).coerceIn(0.0, 100.0).toInt()
+            else -> null
+        }
+        val availability = when {
+            usedPercent == null -> QuotaWindowAvailability.Missing
+            usedPercent >= 100 -> QuotaWindowAvailability.Depleted
+            else -> QuotaWindowAvailability.Available
+        }
+
+        return QuotaWindow(
+            windowId = QuotaWindowId(windowId),
+            titleKey = titleKey,
+            usedPercent = usedPercent,
+            resetAt = null,
+            limitWindowSeconds = null,
+            isPrimaryCandidate = isPrimary,
+            availability = availability,
+            displayKind = QuotaWindowDisplayKind.Percent,
+            subLabel = subLabel,
+        )
+    }
+
+    private fun emptySnapshot(
+        localAccountId: LocalAccountId,
+        providerAccountId: ProviderAccountId?,
+        fetchedAt: Instant,
+        source: QuotaSnapshotSource,
+    ): QuotaSnapshot = QuotaSnapshot(
+        snapshotId = SnapshotId("cursor_empty_${localAccountId.value}-${fetchedAt}"),
+        providerId = CURSOR_PROVIDER_ID,
+        localAccountId = localAccountId,
+        providerAccountId = providerAccountId,
+        fetchedAt = fetchedAt,
+        source = source,
+        planType = null,
+        windows = emptyList(),
+        credits = null,
+        responseDigest = null,
+    )
+
+    private val CURSOR_PROVIDER_ID = ProviderId("cursor")
+}

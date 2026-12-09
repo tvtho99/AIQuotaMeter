@@ -1,0 +1,43 @@
+package com.kmnexus.quotameter.data.secure
+
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+
+class AndroidKeystoreSecretKeyProvider(
+    private val keyAlias: String = DEFAULT_KEY_ALIAS,
+) : () -> SecretKey {
+    override fun invoke(): SecretKey {
+        val aliasLock = aliasLocks.computeIfAbsent(keyAlias) { Any() }
+        synchronized(aliasLock) {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            val existing = keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry
+            if (existing != null) {
+                return existing.secretKey
+            }
+            val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            keyGenerator.init(
+                KeyGenParameterSpec.Builder(
+                    keyAlias,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setKeySize(AES_KEY_SIZE_BITS)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build(),
+            )
+            return keyGenerator.generateKey()
+        }
+    }
+
+    private companion object {
+        const val DEFAULT_KEY_ALIAS = "quotameter_provider_session_key"
+        const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        const val AES_KEY_SIZE_BITS = 256
+        val aliasLocks = ConcurrentHashMap<String, Any>()
+    }
+}

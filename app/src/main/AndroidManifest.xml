@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
-        android:name=".CodexMeterApp"
+        android:name=".QuotaMeterApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -17,7 +17,7 @@
         android:localeConfig="@xml/locales_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.CodexMeter"
+        android:theme="@style/Theme.QuotaMeter"
         android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="false">
         <provider
@@ -40,9 +40,9 @@
         </activity>
 
         <activity
-            android:name=".widget.CodexMeterWidgetConfigurationActivity"
+            android:name=".widget.QuotaMeterWidgetConfigurationActivity"
             android:exported="true"
-            android:theme="@style/Theme.CodexMeter.WidgetConfigurationDialog">
+            android:theme="@style/Theme.QuotaMeter.WidgetConfigurationDialog">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
@@ -53,14 +53,14 @@
             android:exported="false" />
 
         <receiver
-            android:name=".widget.CodexMeterWidgetReceiver"
+            android:name=".widget.QuotaMeterWidgetReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/codexmeter_widget_info" />
+                android:resource="@xml/quotameter_widget_info" />
         </receiver>
     </application>
 </manifest>

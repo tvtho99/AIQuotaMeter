@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Build and sign a release APK for CodexMeter.
-# Signing config is read from ~/.android/codexmeter-release-keystore.properties
-# Output APK is copied to the project root as codexmeter-release-<versionName>.apk
+# Build and sign a release APK for QuotaMeter.
+# Signing config is read from ~/.android/quotameter-release-keystore.properties
+# Output APK is copied to the project root as quotameter-release-<versionName>.apk
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-KEYSTORE_PROPS="$HOME/.android/codexmeter-release-keystore.properties"
+KEYSTORE_PROPS="$HOME/.android/quotameter-release-keystore.properties"
 APK_DIR="$PROJECT_ROOT/app/build/outputs/apk/release"
 
 # ── preflight ────────────────────────────────────────────────────────────────
@@ -39,10 +39,17 @@ if [[ -z "$apk_path" ]]; then
   exit 1
 fi
 
-# extract versionName from latest git tag (matching app/build.gradle.kts)
-tag=$(git -C "$PROJECT_ROOT" describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
-version="${tag#v}"
-dest="$PROJECT_ROOT/codexmeter-release-${version}.apk"
+# extract versionName from latest git tag or gradle.properties (matching app/build.gradle.kts)
+base_version=$(grep -E '^app\.versionName=' "$PROJECT_ROOT/gradle.properties" | cut -d= -f2- | tr -d '[:space:]' || true)
+base_version="${base_version:-1.0.1}"
+git_tag=$(git -C "$PROJECT_ROOT" describe --tags --abbrev=0 2>/dev/null || echo "")
+git_ver="${git_tag#v}"
+if [[ -n "$git_ver" ]] && [[ "$(printf '%s\n%s\n' "$base_version" "$git_ver" | sort -V | tail -n1)" == "$git_ver" ]]; then
+  version="$git_ver"
+else
+  version="$base_version"
+fi
+dest="$PROJECT_ROOT/quotameter-release-${version}.apk"
 
 cp "$apk_path" "$dest"
 

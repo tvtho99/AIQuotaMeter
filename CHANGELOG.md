@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1] - 2026-12-09
+
+### Changed
+- Rebranded the entire application from CodexMeter to **QuotaMeter** (`applicationId`, Kotlin package `com.kmnexus.quotameter`, UI copy, widget, database, preferences, scripts, CI/CD, brand assets, and documentation).
+- Updated app version to `1.0.1` (`versionCode = 10001`).
+- Pointed all GitHub repository and release update links to `https://github.com/tvtho99/AIQuotaMeter`.
+
 ## [0.3.1] - 2026-11-28
 
 ### Fixed

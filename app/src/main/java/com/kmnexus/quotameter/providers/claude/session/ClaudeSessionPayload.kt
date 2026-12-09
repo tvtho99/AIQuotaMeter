@@ -1,0 +1,21 @@
+package com.kmnexus.quotameter.providers.claude.session
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class ClaudeSessionPayload(
+    val accessToken: String,
+    val refreshToken: String? = null,
+    val tokenExpiresAtEpochSeconds: Long? = null,
+    val organizationId: String? = null,
+    val accountId: String? = null,
+) {
+    override fun toString(): String =
+        "ClaudeSessionPayload(" +
+            "accessToken=[REDACTED], " +
+            "refreshToken=[REDACTED], " +
+            "tokenExpiresAtEpochSeconds=$tokenExpiresAtEpochSeconds, " +
+            "organizationId=[REDACTED], " +
+            "accountId=[REDACTED]" +
+            ")"
+}

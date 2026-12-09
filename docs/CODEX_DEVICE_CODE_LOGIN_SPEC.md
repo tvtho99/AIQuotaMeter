@@ -5,7 +5,7 @@
 
 ## 1. 背景
 
-当前 CodexMeter 已废弃 WebView OAuth 与新的 `auth.json` 导入入口。后续登录设计调整为：
+当前 QuotaMeter 已废弃 WebView OAuth 与新的 `auth.json` 导入入口。后续登录设计调整为：
 
 - 对齐 Hermes Agent 的 OpenAI Codex device code 登录模型。
 - 移除新的 `auth.json` 导入入口与导入能力。
@@ -112,7 +112,7 @@
 
 ## 3. Hermes 对齐点
 
-CodexMeter 需要对齐 Hermes Agent 的以下行为模式：
+QuotaMeter 需要对齐 Hermes Agent 的以下行为模式：
 
 - 使用 OpenAI Codex device code 登录，而不是导入本机 `~/.codex/auth.json` 作为主路径。
 - 先请求 device/user code，再让用户在 Web 端输入 code。

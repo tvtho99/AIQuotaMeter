@@ -1,0 +1,43 @@
+package com.kmnexus.quotameter.data.repository
+
+import com.kmnexus.quotameter.data.local.dao.ProviderAccountDao
+import com.kmnexus.quotameter.data.local.dao.QuotaSnapshotDao
+import com.kmnexus.quotameter.data.preferences.CurrentAccountReader
+import com.kmnexus.quotameter.domain.account.AccountListResult
+import com.kmnexus.quotameter.domain.account.AccountListUseCase
+import com.kmnexus.quotameter.domain.model.ProviderId
+
+class AccountListRepository(
+    private val providerAccountDao: ProviderAccountDao,
+    private val quotaSnapshotDao: QuotaSnapshotDao,
+    private val currentAccountReader: CurrentAccountReader,
+) : AccountListUseCase {
+    override suspend fun loadAccounts(): AccountListResult {
+        val rawAccounts = providerAccountDao.listAll().map { it.toDomain() }
+        val currentSelection = currentAccountReader.currentAccountSelection()
+            ?.takeIf { selection -> rawAccounts.any { it.localAccountId == selection.localAccountId } }
+
+        val latestQuotaSnapshots = rawAccounts.mapNotNull { account ->
+            quotaSnapshotDao.getLatestForAccount(
+                providerId = account.providerId.value,
+                localAccountId = account.localAccountId.value,
+            )?.toDomain()?.let { account.localAccountId to it }
+        }.toMap()
+
+        val accounts = rawAccounts.map { account ->
+            if (account.lastSuccessfulRefreshAt != null) {
+                account
+            } else {
+                latestQuotaSnapshots[account.localAccountId]
+                    ?.let { account.copy(lastSuccessfulRefreshAt = it.fetchedAt) }
+                    ?: account
+            }
+        }
+
+        return AccountListResult(
+            accounts = accounts,
+            defaultAccountId = currentSelection?.localAccountId,
+            latestQuotaSnapshots = latestQuotaSnapshots,
+        )
+    }
+}

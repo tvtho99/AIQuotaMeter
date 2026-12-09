@@ -85,7 +85,7 @@ jobs:
           retention-days: 14
 
       - name: Control CLI checks
-        run: node --check scripts/control-codexmeter.mjs && node --test scripts/control-codexmeter.test.mjs
+        run: node --check scripts/control-quotameter.mjs && node --test scripts/control-quotameter.test.mjs
 
       - name: DESIGN.md lint
         run: npx -y @google/design.md@0.4.0 lint DESIGN.md

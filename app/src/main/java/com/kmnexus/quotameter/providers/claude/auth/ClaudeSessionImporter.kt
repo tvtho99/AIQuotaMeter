@@ -1,0 +1,97 @@
+package com.kmnexus.quotameter.providers.claude.auth
+
+import com.kmnexus.quotameter.data.secure.PayloadCipher
+import com.kmnexus.quotameter.data.secure.ProviderSessionEnvelope
+import com.kmnexus.quotameter.domain.model.ProviderAccount
+import com.kmnexus.quotameter.domain.model.ProviderId
+import com.kmnexus.quotameter.domain.quota.QuotaSnapshot
+import com.kmnexus.quotameter.domain.quota.QuotaSnapshotSource
+import com.kmnexus.quotameter.providers.SessionImporter
+import com.kmnexus.quotameter.providers.ValidatedSessionImport
+import com.kmnexus.quotameter.providers.claude.mapper.ClaudeUsageMapper
+import com.kmnexus.quotameter.providers.claude.network.ClaudeUsageClient
+import com.kmnexus.quotameter.providers.claude.session.ClaudeSessionPayload
+import com.kmnexus.quotameter.providers.common.auth.OAuthTokenClient
+import com.kmnexus.quotameter.providers.common.auth.safeTokenExpiresAtEpochSeconds
+import com.kmnexus.quotameter.providers.common.auth.toSafeImporterMessageKey
+import java.time.Clock
+import kotlinx.serialization.json.Json
+
+class ClaudeSessionImporter(
+    private val tokenClient: OAuthTokenClient,
+    private val client: ClaudeUsageClient,
+    private val payloadCipher: PayloadCipher,
+    private val clock: Clock = Clock.systemUTC(),
+) : SessionImporter {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    override suspend fun importFromOAuthPkce(
+        code: String,
+        verifier: String,
+        redirectUri: String,
+        account: ProviderAccount,
+    ): Result<ValidatedSessionImport> {
+        val rawCode = code.substringBefore('#')
+        val state = code.substringAfter('#', "").takeIf { it.isNotBlank() }
+        val tokens = when (val result = tokenClient.exchangeAuthorizationCode(rawCode, verifier, redirectUri, state)) {
+            is OAuthTokenClient.Result.Failure ->
+                return Result.failure(RuntimeException(result.error.toSafeImporterMessageKey()))
+            is OAuthTokenClient.Result.Success -> result.tokens
+        }
+
+        return when (val usageResult = client.fetchUsage(tokens.accessToken)) {
+            is ClaudeUsageClient.Result.Failure ->
+                Result.failure(RuntimeException(usageResult.error.toSafeImporterMessageKey()))
+
+            is ClaudeUsageClient.Result.Success -> {
+                val now = clock.instant()
+                val payload = ClaudeSessionPayload(
+                    accessToken = tokens.accessToken,
+                    refreshToken = tokens.refreshToken,
+                    tokenExpiresAtEpochSeconds = safeTokenExpiresAtEpochSeconds(now, tokens.expiresInSeconds),
+                )
+                val jsonBytes = json.encodeToString(ClaudeSessionPayload.serializer(), payload).encodeToByteArray()
+                val encrypted = payloadCipher.encrypt(jsonBytes)
+                val envelope = ProviderSessionEnvelope(
+                    providerId = CLAUDE_PROVIDER_ID.value,
+                    localAccountId = account.localAccountId.value,
+                    providerAccountId = account.providerAccountId?.value,
+                    schemaVersion = 1,
+                    payloadCiphertext = encrypted.ciphertext,
+                    payloadNonce = encrypted.nonce,
+                    createdAt = now.toString(),
+                    updatedAt = now.toString(),
+                )
+                Result.success(
+                    ValidatedSessionImport(
+                        snapshot = ClaudeUsageMapper.map(
+                            dto = usageResult.dto,
+                            localAccountId = account.localAccountId,
+                            providerAccountId = account.providerAccountId,
+                            fetchedAt = now,
+                            source = QuotaSnapshotSource.OAuthPkceLogin,
+                        ),
+                        sessionEnvelope = envelope,
+                    ),
+                )
+            }
+        }
+    }
+
+    override suspend fun importFromApiKey(
+        apiKey: String,
+        account: ProviderAccount,
+        apiBaseUrl: String?,
+    ): Result<ValidatedSessionImport> =
+        Result.failure(UnsupportedOperationException("Claude does not support API key auth"))
+
+    override suspend fun importFromCookie(
+        cookieJson: String,
+        account: ProviderAccount,
+    ): Result<ValidatedSessionImport> =
+        Result.failure(UnsupportedOperationException("Claude does not support cookie auth"))
+
+    private companion object {
+        val CLAUDE_PROVIDER_ID = ProviderId("claude")
+    }
+}

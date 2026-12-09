@@ -1,17 +1,17 @@
-# CodexMeter Architecture
+# QuotaMeter Architecture
 
 ## 1. 文档定位
 
-本文是 `CodexMeter` MVP 的可执行开发蓝图，用于固化 Android 架构、数据模型、认证链路、刷新链路、安全边界和后续扩展约束。
+本文是 `QuotaMeter` MVP 的可执行开发蓝图，用于固化 Android 架构、数据模型、认证链路、刷新链路、安全边界和后续扩展约束。
 
 本文不展开完整代码实现，不描述 UI 视觉细节。视觉与交互细节放在根目录 `DESIGN.md`，开发规范放在根目录 `RULES.md`。
 
 ## 2. 已确认产品边界
 
 - 项目目录：`codexbar-apk`
-- 产品展示名：`CodexMeter`
-- 正式包名：`com.kmnexus.codexmeter`
-- debug 包名：`com.kmnexus.codexmeter.debug`
+- 产品展示名：`QuotaMeter`
+- 正式包名：`com.kmnexus.quotameter`
+- debug 包名：`com.kmnexus.quotameter.debug`
 - 目标平台：Android 12+
 - 分发方式：自用 / 小范围侧载 APK
 - MVP 首个 Provider：Codex
@@ -27,7 +27,7 @@
 
 ## 3. 总体架构决策
 
-CodexMeter MVP 采用单模块 Android 应用架构。
+QuotaMeter MVP 采用单模块 Android 应用架构。
 
 - 只有一个 `app` module。
 - 不引入多模块拆分。
@@ -66,7 +66,7 @@ MVP 不采用：
 当前实现包结构：
 
 ```text
-com.kmnexus.codexmeter
+com.kmnexus.quotameter
 ├── app
 ├── core
 │   ├── i18n
@@ -382,7 +382,7 @@ UI 只消费 `displayKind` 分支渲染，不识别 Provider 私有窗口 id。
 
 ## 8. 本地存储
 
-CodexMeter 将本地数据分为三类。
+QuotaMeter 将本地数据分为三类。
 
 ### 8.1 敏感会话
 
@@ -424,7 +424,7 @@ CodexMeter 将本地数据分为三类。
 
 应用更新检查不写入本地数据库或 DataStore：
 
-- `GitHubReleaseAppUpdateChecker` 通过 OkHttp + kotlinx.serialization 读取 `KyoMio/CodexMeter` 最新 GitHub Release。
+- `GitHubReleaseAppUpdateChecker` 通过 OkHttp + kotlinx.serialization 读取 `tvtho99/AIQuotaMeter` 最新 GitHub Release。
 - 仅比较语义版本号；debug / build suffix 不参与新旧判断。
 - 仅选择 Release assets 中的 `.apk` 下载链接。
 - 下载交给 Android `DownloadManager`，App 不自行安装 APK，不申请存储权限，不上传诊断或设备信息。
@@ -713,7 +713,7 @@ DeepSeek 支持余额明细展示：`grantedBalance`（赠送额度）和 `toppe
 职责：
 
 - 统一 timeout。
-- 统一 User-Agent：`CodexMeter/<version>`。
+- 统一 User-Agent：`QuotaMeter/<version>`。
 - 统一 HTTP 响应封装。
 - 统一基础脱敏。
 - 统一网络错误归一。
@@ -1028,7 +1028,7 @@ UI、Widget、通知只消费 `QuotaError`，不得判断 Provider 私有异常�
 
 ## 18. 诊断与日志
 
-CodexMeter 只提供可复制脱敏诊断摘要。
+QuotaMeter 只提供可复制脱敏诊断摘要。
 
 ### 18.1 诊断摘要包含
 
@@ -1212,13 +1212,13 @@ MVP 禁用 Android Auto Backup。
 
 ### 22.1 applicationId
 
-- Release：`com.kmnexus.codexmeter`
-- Debug：`com.kmnexus.codexmeter.debug`
+- Release：`com.kmnexus.quotameter`
+- Debug：`com.kmnexus.quotameter.debug`
 
 ### 22.2 App 名称
 
-- Release：`CodexMeter`
-- Debug：`CodexMeter Dev`
+- Release：`QuotaMeter`
+- Debug：`QuotaMeter Dev`
 
 Debug 与 release 可并存安装。
 

@@ -1,6 +1,6 @@
 ---- MODULE DeviceCodeOAuth ----
 (***************************************************************************)
-(* CodexMeter Codex Device-Code OAuth 轮询状态机形式化规约（CM-7 R1）           *)
+(* QuotaMeter Codex Device-Code OAuth 轮询状态机形式化规约（CM-7 R1）           *)
 (*                                                                           *)
 (* 对照实现（逐条行号对照在 docs/formal/MAPPING.md）：                         *)
 (*   providers/codex/auth/CodexDeviceCodeLoginUseCase.kt —— 状态机核心         *)

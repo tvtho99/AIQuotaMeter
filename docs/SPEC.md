@@ -1,8 +1,8 @@
-# CodexMeter MVP Implementation Spec
+# QuotaMeter MVP Implementation Spec
 
 > **For Hermes / coding agents:** read `AGENTS.md` first. Implement this spec task-by-task with strict TDD for production logic. Do not start production code for a behavior until a failing test for that behavior exists.
 
-**Goal:** build the first Android MVP of `CodexMeter`, a self-use / small-scale sideloaded Android 12+ app for monitoring official Codex quota usage.
+**Goal:** build the first Android MVP of `QuotaMeter`, a self-use / small-scale sideloaded Android 12+ app for monitoring official Codex quota usage.
 
 **Architecture:** single-module Android app with strict package boundaries. Codex is the first provider, but domain, storage, refresh, widget, notification and diagnostics models must remain provider-aware from v1.
 
@@ -43,9 +43,9 @@ This file defines the implementation contract and work order. It does not replac
 
 The MVP must support:
 
-- Android app display name: `CodexMeter`.
-- Package: `com.kmnexus.codexmeter`.
-- Debug package: `com.kmnexus.codexmeter.debug`.
+- Android app display name: `QuotaMeter`.
+- Package: `com.kmnexus.quotameter`.
+- Debug package: `com.kmnexus.quotameter.debug`.
 - Android 12+ only (`minSdk = 31`).
 - Multi-provider UI: Codex, DeepSeek, z.ai Coding Plan, MiniMax, Cursor, Kimi, Kimi Code API, Claude, Antigravity, z.ai API, Grok (SuperGrok device-code login); all providers use a shared provider-aware domain layer.
 - Hermes-aligned Codex device-code login through an external browser verification handoff, per `docs/CODEX_DEVICE_CODE_LOGIN_SPEC.md`.
@@ -122,7 +122,7 @@ Create the Android project in the existing repo root:
 - `gradle/wrapper/gradle-wrapper.properties`
 - `app/build.gradle.kts`
 - `app/src/main/AndroidManifest.xml`
-- `app/src/main/java/com/kmnexus/codexmeter/MainActivity.kt`
+- `app/src/main/java/com/kmnexus/quotameter/MainActivity.kt`
 - `app/src/main/res/values/strings.xml`
 - `app/src/main/res/values-zh-rCN/strings.xml`
 - `app/src/main/res/values-vi/strings.xml`
@@ -137,7 +137,7 @@ Create the Android project in the existing repo root:
 Required:
 
 - Single module: `:app`.
-- Namespace: `com.kmnexus.codexmeter`.
+- Namespace: `com.kmnexus.quotameter`.
 - `minSdk = 31`.
 - `debug` and `release` build types only.
 - `debug` uses `applicationIdSuffix = ".debug"`.
@@ -192,7 +192,7 @@ git commit -m "chore: initialize android project skeleton"
 Use this root package:
 
 ```text
-app/src/main/java/com/kmnexus/codexmeter/
+app/src/main/java/com/kmnexus/quotameter/
 ```
 
 Required package groups:
@@ -480,7 +480,7 @@ Freshness policy:
 Database name:
 
 ```text
-codexmeter.db
+quotameter.db
 ```
 
 Required tables:
@@ -686,7 +686,7 @@ Headers:
 
 - `Authorization: Bearer <access_token>`
 - `Accept: application/json`
-- `User-Agent: CodexMeter/<version>`
+- `User-Agent: QuotaMeter/<version>`
 - `ChatGPT-Account-Id: <account_id>` when account id is available
 
 Rules:
@@ -976,7 +976,7 @@ Home states:
 
 Required visible content when authenticated:
 
-- Title `CodexMeter`.
+- Title `QuotaMeter`.
 - Compact default-account selector pill when `contentStatus != Unauthenticated` and more than one local account exists (dropdown items show the provider icon with circular solid-color initial fallback to distinguish same-name accounts across providers).
 - Default account identity chip or compact account label.
 - 5h quota card.
@@ -1459,7 +1459,7 @@ Acceptance:
 Commit:
 
 ```bash
-git commit -m "feat: build codexmeter app screens"
+git commit -m "feat: build quotameter app screens"
 ```
 
 ### M7 — Widget
@@ -1509,7 +1509,7 @@ Acceptance:
 Commit:
 
 ```bash
-git commit -m "chore: harden codexmeter mvp"
+git commit -m "chore: harden quotameter mvp"
 ```
 
 ---

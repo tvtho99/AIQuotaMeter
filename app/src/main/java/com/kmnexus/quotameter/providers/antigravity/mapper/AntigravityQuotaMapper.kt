@@ -1,0 +1,254 @@
+package com.kmnexus.quotameter.providers.antigravity.mapper
+
+import com.kmnexus.quotameter.domain.model.LocalAccountId
+import com.kmnexus.quotameter.domain.model.ProviderAccountId
+import com.kmnexus.quotameter.domain.model.ProviderId
+import com.kmnexus.quotameter.domain.model.QuotaWindowId
+import com.kmnexus.quotameter.domain.model.SnapshotId
+import com.kmnexus.quotameter.domain.quota.QuotaModelBucket
+import com.kmnexus.quotameter.domain.quota.QuotaSnapshot
+import com.kmnexus.quotameter.domain.quota.QuotaSnapshotSource
+import com.kmnexus.quotameter.domain.quota.QuotaWindow
+import com.kmnexus.quotameter.domain.quota.QuotaWindowAvailability
+import com.kmnexus.quotameter.domain.quota.QuotaWindowDisplayKind
+import com.kmnexus.quotameter.providers.antigravity.dto.AntigravityQuotaSummaryDto
+import com.kmnexus.quotameter.providers.antigravity.network.AntigravityModelQuota
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
+
+object AntigravityQuotaMapper {
+    private enum class Family(val key: String, val windowId: String, val priority: Int) {
+        Gemini("gemini", "antigravity_gemini_window", 0),
+        ClaudeGpt("claude_gpt", "antigravity_claude_gpt_window", 1),
+    }
+
+    private enum class Lane(val key: String, val windowSeconds: Int?, val priority: Int) {
+        FiveHour("5h", FIVE_HOUR_SECONDS, 0),
+        Weekly("weekly", WEEK_SECONDS, 1),
+        Cycle("cycle", null, 2),
+    }
+
+    fun map(
+        tier: String?,
+        models: List<AntigravityModelQuota>,
+        localAccountId: LocalAccountId,
+        providerAccountId: ProviderAccountId?,
+        fetchedAt: Instant,
+        source: QuotaSnapshotSource,
+    ): QuotaSnapshot {
+        val bucketsByFamily = models
+            .asSequence()
+            .mapNotNull { model ->
+                val family = familyOf(model.modelId) ?: return@mapNotNull null
+                family to QuotaModelBucket(
+                    modelId = model.modelId,
+                    displayName = model.label,
+                    remainingFraction = (model.remainingFraction ?: 0.0).coerceIn(0.0, 1.0),
+                    resetAt = parseIso(model.resetTime),
+                )
+            }
+            .groupBy({ it.second.modelId })
+            .map { (_, rows) ->
+                rows.reduce { keep, row ->
+                    if (row.second.remainingFraction < keep.second.remainingFraction) row else keep
+                }
+            }
+            .groupBy({ it.first }, { it.second })
+
+        if (bucketsByFamily.isEmpty()) {
+            return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
+        }
+
+        val primaryFamily = if (bucketsByFamily.containsKey(Family.Gemini)) Family.Gemini else Family.ClaudeGpt
+        val windows = bucketsByFamily.entries
+            .map { (family, buckets) -> family to buildFamilyWindow(family, buckets) }
+            .sortedBy { it.first.priority }
+            .map { (family, window) -> window.copy(isPrimaryCandidate = family == primaryFamily) }
+
+        return QuotaSnapshot(
+            snapshotId = SnapshotId("antigravity_${localAccountId.value}-${fetchedAt}"),
+            providerId = ANTIGRAVITY_PROVIDER_ID,
+            localAccountId = localAccountId,
+            providerAccountId = providerAccountId,
+            fetchedAt = fetchedAt,
+            source = source,
+            planType = tier,
+            windows = windows,
+            credits = null,
+            responseDigest = null,
+        )
+    }
+
+    fun mapSummary(
+        dto: AntigravityQuotaSummaryDto,
+        tier: String?,
+        localAccountId: LocalAccountId,
+        providerAccountId: ProviderAccountId?,
+        fetchedAt: Instant,
+        source: QuotaSnapshotSource,
+    ): QuotaSnapshot {
+        if (!dto.hasKnownQuotaSummary()) {
+            return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
+        }
+
+        data class BucketWindow(val family: Family, val lane: Lane, val window: QuotaWindow)
+
+        val windows = dto.payload().groups
+            .flatMap { group ->
+                group.buckets.mapNotNull { bucket ->
+                    if (bucket.disabled == true) return@mapNotNull null
+                    val stableId = bucket.bucketId ?: bucket.id
+                    val title = bucket.displayName ?: bucket.name
+                    val remaining = (bucket.remainingFractionOrNull() ?: 0.0).coerceIn(0.0, 1.0)
+                    val family = summaryFamilyOf(stableId, title, group)
+                    val resetAt = parseIso(bucket.resetTime)
+                    val lane = laneOf(bucket.window, stableId, title, fetchedAt, resetAt)
+                    BucketWindow(
+                        family = family,
+                        lane = lane,
+                        window = QuotaWindow(
+                            windowId = QuotaWindowId("antigravity_${family.key}_${lane.key}_window"),
+                            titleKey = "antigravity_${family.key}_${lane.key}_window",
+                            usedPercent = ((1.0 - remaining) * 100).coerceIn(0.0, 100.0).toInt(),
+                            resetAt = resetAt,
+                            limitWindowSeconds = lane.windowSeconds,
+                            isPrimaryCandidate = false,
+                            availability = if (remaining <= 0.0) {
+                                QuotaWindowAvailability.Depleted
+                            } else {
+                                QuotaWindowAvailability.Available
+                            },
+                        ),
+                    )
+                }
+            }
+            .groupBy { it.window.windowId.value }
+            .map { (_, same) ->
+                same.reduce { keep, candidate ->
+                    if ((candidate.window.usedPercent ?: 0) > (keep.window.usedPercent ?: 0)) candidate else keep
+                }
+            }
+            .sortedWith(
+                compareBy<BucketWindow> { it.family.priority }
+                    .thenBy { it.lane.priority },
+            )
+
+        val primary = windows.asSequence()
+            .filter { it.family == Family.Gemini }
+            .maxByOrNull { it.window.usedPercent ?: 0 }
+            ?: windows.filter { it.family == Family.ClaudeGpt }.maxByOrNull { it.window.usedPercent ?: 0 }
+            ?: windows.first()
+
+        return QuotaSnapshot(
+            snapshotId = SnapshotId("antigravity_${localAccountId.value}-${fetchedAt}"),
+            providerId = ANTIGRAVITY_PROVIDER_ID,
+            localAccountId = localAccountId,
+            providerAccountId = providerAccountId,
+            fetchedAt = fetchedAt,
+            source = source,
+            planType = tier,
+            windows = windows.map { it.window.copy(isPrimaryCandidate = it === primary) },
+            credits = null,
+            responseDigest = null,
+        )
+    }
+
+    private fun laneOf(
+        window: String?,
+        bucketId: String?,
+        displayName: String?,
+        fetchedAt: Instant,
+        resetAt: Instant?,
+    ): Lane {
+        for (candidate in listOf(window, bucketId, displayName)) {
+            val normalized = candidate?.trim()?.lowercase()
+                ?.replace('_', '-')?.removeSuffix(" limit")
+                ?.takeIf { it.isNotBlank() }
+                ?: continue
+            if (normalized in SESSION_LANE_ALIASES) return Lane.FiveHour
+            if (normalized.contains("weekly")) return Lane.Weekly
+        }
+        if (resetAt != null) {
+            val untilReset = Duration.between(fetchedAt, resetAt)
+            if (!untilReset.isNegative && untilReset <= SIX_HOURS) return Lane.FiveHour
+            if (!untilReset.isNegative && untilReset <= SEVEN_AND_A_HALF_DAYS) return Lane.Weekly
+        }
+        return Lane.Cycle
+    }
+
+    private fun summaryFamilyOf(
+        bucketId: String?,
+        bucketTitle: String?,
+        group: AntigravityQuotaSummaryDto.QuotaGroup,
+    ): Family {
+        val bucketText = "${bucketId.orEmpty()} ${bucketTitle.orEmpty()}"
+        if (bucketText.lowercase().contains("gemini")) return Family.Gemini
+        val groupText = (group.displayName ?: group.name ?: "").lowercase()
+        return if (groupText.contains("gemini")) Family.Gemini else Family.ClaudeGpt
+    }
+
+    private fun buildFamilyWindow(family: Family, buckets: List<QuotaModelBucket>): QuotaWindow {
+        val minRemaining = buckets.minOf { it.remainingFraction }
+        val usedPercent = ((1.0 - minRemaining) * 100).coerceIn(0.0, 100.0).toInt()
+        val availability = if (minRemaining <= 0.0) {
+            QuotaWindowAvailability.Depleted
+        } else {
+            QuotaWindowAvailability.Available
+        }
+        return QuotaWindow(
+            windowId = QuotaWindowId(family.windowId),
+            titleKey = family.windowId,
+            usedPercent = usedPercent,
+            resetAt = buckets.mapNotNull { it.resetAt }.minOrNull(),
+            limitWindowSeconds = null,
+            isPrimaryCandidate = false,
+            availability = availability,
+            displayKind = QuotaWindowDisplayKind.MultiModelFraction,
+            usesModelBucketSum = true,
+            modelBuckets = buckets.sortedBy { it.displayName },
+            subLabel = "${buckets.size} models",
+        )
+    }
+
+    private fun familyOf(modelId: String): Family? {
+        val id = modelId.lowercase()
+        if (id.contains("agent") || id.contains("image")) return null
+        if (id.startsWith("chat_") || id.startsWith("tab_")) return null
+        return if (id.contains("gemini")) Family.Gemini else Family.ClaudeGpt
+    }
+
+    private fun parseIso(value: String?): Instant? {
+        if (value.isNullOrBlank()) return null
+        return runCatching { Instant.parse(value) }.getOrNull()
+            ?: runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
+    }
+
+    private fun emptySnapshot(
+        localAccountId: LocalAccountId,
+        providerAccountId: ProviderAccountId?,
+        fetchedAt: Instant,
+        source: QuotaSnapshotSource,
+    ): QuotaSnapshot = QuotaSnapshot(
+        snapshotId = SnapshotId("antigravity_empty_${localAccountId.value}-${fetchedAt}"),
+        providerId = ANTIGRAVITY_PROVIDER_ID,
+        localAccountId = localAccountId,
+        providerAccountId = providerAccountId,
+        fetchedAt = fetchedAt,
+        source = source,
+        planType = null,
+        windows = emptyList(),
+        credits = null,
+        responseDigest = null,
+    )
+
+    private val ANTIGRAVITY_PROVIDER_ID = ProviderId("antigravity")
+
+    private const val FIVE_HOUR_SECONDS = 18_000
+    private const val WEEK_SECONDS = 604_800
+
+    private val SIX_HOURS = Duration.ofHours(6)
+    private val SEVEN_AND_A_HALF_DAYS = Duration.ofDays(7).plusHours(12)
+
+    private val SESSION_LANE_ALIASES = setOf("session", "5h", "5-hour", "five hour", "five-hour")
+}

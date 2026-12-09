@@ -1,18 +1,18 @@
 <p align="center">
-  <img src="assets/brand/codexmeter-logo.png" alt="CodexMeter 标志" width="520">
+  <img src="assets/brand/quotameter-logo.png" alt="QuotaMeter 标志" width="520">
 </p>
 
 <div align="center">
 
 [English](README.md) | 简体中文
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE) [![Android](https://img.shields.io/badge/Android-12%2B-3DDC84.svg)](https://developer.android.com/about/versions/12) [![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF.svg)](https://kotlinlang.org/) [![Status](https://img.shields.io/badge/status-Release-blue.svg)](https://github.com/KyoMio/CodexMeter/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE) [![Android](https://img.shields.io/badge/Android-12%2B-3DDC84.svg)](https://developer.android.com/about/versions/12) [![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF.svg)](https://kotlinlang.org/) [![Status](https://img.shields.io/badge/status-Release-blue.svg)](https://github.com/tvtho99/AIQuotaMeter/releases)
 
 </div>
 
 > 一个轻量的 AI 订阅配额 Android 看板。
 
-CodexMeter 是一个非官方 Android 应用，用来在应用首页、桌面小组件和低打扰常驻通知里查看 Codex 及其它 AI 服务商的官方配额使用情况。
+QuotaMeter 是一个非官方 Android 应用，用来在应用首页、桌面小组件和低打扰常驻通知里查看 Codex 及其它 AI 服务商的官方配额使用情况。
 
 ## 截图
 
@@ -34,9 +34,9 @@ CodexMeter 是一个非官方 Android 应用，用来在应用首页、桌面小
 
 ## 后台刷新
 
-CodexMeter 使用 WorkManager 在后台刷新额度（默认约 15 分钟一次），刷新不使用前台服务。熄屏后 Android 的 Doze（低电耗模式）会把后台任务批量推迟到「维护窗口」执行，因此实际刷新频率会明显长于你设置的间隔——这是系统的预期行为，并非 Bug。
+QuotaMeter 使用 WorkManager 在后台刷新额度（默认约 15 分钟一次），刷新不使用前台服务。熄屏后 Android 的 Doze（低电耗模式）会把后台任务批量推迟到「维护窗口」执行，因此实际刷新频率会明显长于你设置的间隔——这是系统的预期行为，并非 Bug。
 
-**若未将 CodexMeter 加入电池优化白名单，后台刷新可能被延迟，你看到的额度可能不是最新的。** 此时请打开 App 手动刷新（首页下拉，或点击右上角刷新按钮）。为提升后台刷新可靠性，**设置 → 刷新** 提供了一键 **去允许** 快捷入口，引导系统将 CodexMeter 加入电池优化白名单——仅在应用尚未豁免时显示，且从不强制；即便授予，精确间隔仍受系统调度限制。
+**若未将 QuotaMeter 加入电池优化白名单，后台刷新可能被延迟，你看到的额度可能不是最新的。** 此时请打开 App 手动刷新（首页下拉，或点击右上角刷新按钮）。为提升后台刷新可靠性，**设置 → 刷新** 提供了一键 **去允许** 快捷入口，引导系统将 QuotaMeter 加入电池优化白名单——仅在应用尚未豁免时显示，且从不强制；即便授予，精确间隔仍受系统调度限制。
 
 ## 支持供应商
 
@@ -59,18 +59,18 @@ CodexMeter 使用 WorkManager 在后台刷新额度（默认约 15 分钟一次�
 
 从 GitHub Releases 页面获取最新签名 APK：
 
-**→ [下载最新版本](https://github.com/KyoMio/CodexMeter/releases/latest)**（[全部版本](https://github.com/KyoMio/CodexMeter/releases)）
+**→ [下载最新版本](https://github.com/tvtho99/AIQuotaMeter/releases/latest)**（[全部版本](https://github.com/tvtho99/AIQuotaMeter/releases)）
 
 1. 在 Android 12+ 设备上打开该 Release，下载 `.apk` 安装包。
 2. 出现提示时，允许浏览器或文件管理器“安装未知应用”。
 3. 打开下载好的 APK，点击 **安装**。
-4. 启动 CodexMeter 并添加账号即可开始监控额度。
+4. 启动 QuotaMeter 并添加账号即可开始监控额度。
 
 应用可在设置页检查 GitHub Releases 的新版本；它不会自动安装，也不申请存储权限。
 
 ## 隐私与安全
 
-CodexMeter 会把敏感数据保存在设备本地。
+QuotaMeter 会把敏感数据保存在设备本地。
 
 - OAuth 会话使用 Android Keystore 支持的 AES-GCM 加密保存。
 - raw token、Cookie、授权码、完整回调 query、原始 usage 响应和完整 `auth.json` 内容都不应被日志、界面、截图或仓库记录泄露。
@@ -134,4 +134,4 @@ MIT License。详见 [LICENSE](LICENSE)。
 
 ## 免责声明
 
-CodexMeter 是非官方项目，与 OpenAI 无关联。请使用你自己的账号，并遵守相关服务条款。
+QuotaMeter 是非官方项目，与 OpenAI 无关联。请使用你自己的账号，并遵守相关服务条款。
