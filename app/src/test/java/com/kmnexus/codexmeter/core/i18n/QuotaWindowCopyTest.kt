@@ -42,4 +42,19 @@ class QuotaWindowCopyTest {
         assertEquals("5小时额度", context.getString(R.string.settings_primary_window_five_hour))
         assertEquals("7天额度", context.getString(R.string.settings_primary_window_weekly))
     }
+
+    @Test
+    fun `vietnamese quota window labels include quota consistently`() {
+        val context = AppLocaleController.localizedContext(
+            context = RuntimeEnvironment.getApplication(),
+            preference = LanguagePreference.Vietnamese,
+        )
+
+        assertEquals("Hạn mức 5 giờ", context.getString(R.string.home_quota_window_five_hour))
+        assertEquals("Hạn mức 7 ngày", context.getString(R.string.home_quota_window_weekly))
+        assertEquals("Hạn mức 5 giờ", context.getString(R.string.account_quota_five_hour_label))
+        assertEquals("Hạn mức 7 ngày", context.getString(R.string.account_quota_weekly_label))
+        assertEquals("Hạn mức 5 giờ", context.getString(R.string.settings_primary_window_five_hour))
+        assertEquals("Hạn mức 7 ngày", context.getString(R.string.settings_primary_window_weekly))
+    }
 }

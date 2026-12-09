@@ -59,9 +59,12 @@ object AppLocaleController {
     private fun localeListFor(preference: LanguagePreference): LocaleList? =
         preference.localeTag?.let(LocaleList::forLanguageTags)
 
+    private val vietnameseLocale: Locale = Locale.forLanguageTag("vi")
+
     private fun supportedLocaleFor(locale: Locale): Locale? =
         when (locale.language.lowercase(Locale.ROOT)) {
             "en" -> Locale.ENGLISH
+            "vi" -> vietnameseLocale
             "zh" -> {
                 if (
                     locale.country.equals("CN", ignoreCase = true) ||

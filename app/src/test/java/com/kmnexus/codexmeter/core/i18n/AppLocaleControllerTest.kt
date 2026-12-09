@@ -37,6 +37,16 @@ class AppLocaleControllerTest {
     }
 
     @Test
+    fun `localized context resolves vietnamese resources`() {
+        val context = AppLocaleController.localizedContext(
+            context = RuntimeEnvironment.getApplication(),
+            preference = LanguagePreference.Vietnamese,
+        )
+
+        assertEquals("Cài đặt", context.getString(R.string.settings_title))
+    }
+
+    @Test
     fun `localized context for system locale does not reuse previous override`() {
         val systemLocale = AppLocaleController.supportedSystemLocaleList(LocaleList.getDefault())[0]
         val previousOverride = if (systemLocale.language == "en") {
@@ -72,6 +82,20 @@ class AppLocaleControllerTest {
         assertEquals(
             "zh-CN",
             AppLocaleController.supportedSystemLocaleList(LocaleList.forLanguageTags("zh-CN,en"))
+                .toLanguageTags(),
+        )
+    }
+
+    @Test
+    fun `system language resolution keeps supported vietnamese`() {
+        assertEquals(
+            "vi",
+            AppLocaleController.supportedSystemLocaleList(LocaleList.forLanguageTags("vi-VN,en"))
+                .toLanguageTags(),
+        )
+        assertEquals(
+            "vi",
+            AppLocaleController.supportedSystemLocaleList(LocaleList.forLanguageTags("ja-JP,vi"))
                 .toLanguageTags(),
         )
     }

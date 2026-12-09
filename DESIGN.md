@@ -880,6 +880,7 @@ MVP 支持：
 
 - 简体中文。
 - English。
+- Tiếng Việt。
 
 规则：
 

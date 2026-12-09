@@ -371,10 +371,19 @@ class ArchitectureGuardrailsTest {
 
     @Test
     fun `values strings xml and values-zh-rCN strings xml key sets are strictly equal`() {
+        assertStringsXmlKeySymmetry("values-zh-rCN")
+    }
+
+    @Test
+    fun `values strings xml and values-vi strings xml key sets are strictly equal`() {
+        assertStringsXmlKeySymmetry("values-vi")
+    }
+
+    private fun assertStringsXmlKeySymmetry(localeDir: String) {
         val english = File(moduleDir, "src/main/res/values/strings.xml")
-        val chinese = File(moduleDir, "src/main/res/values-zh-rCN/strings.xml")
+        val localized = File(moduleDir, "src/main/res/$localeDir/strings.xml")
         assertTrue("Missing ${english.path}", english.isFile)
-        assertTrue("Missing ${chinese.path}", chinese.isFile)
+        assertTrue("Missing ${localized.path}", localized.isFile)
 
         fun keys(file: File): Set<String> {
             val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
@@ -388,24 +397,24 @@ class ArchitectureGuardrailsTest {
         }
 
         val englishKeys = keys(english)
-        val chineseKeys = keys(chinese)
-        val missingInChinese = englishKeys - chineseKeys
-        val missingInEnglish = chineseKeys - englishKeys
+        val localizedKeys = keys(localized)
+        val missingInLocalized = englishKeys - localizedKeys
+        val missingInEnglish = localizedKeys - englishKeys
 
         assertTrue(
             buildString {
-                appendLine("values/strings.xml and values-zh-rCN/strings.xml must carry identical")
+                appendLine("values/strings.xml and $localeDir/strings.xml must carry identical")
                 appendLine("key sets so neither locale silently falls back or drops copy.")
-                if (missingInChinese.isNotEmpty()) {
-                    appendLine("Keys present in values/strings.xml but missing in values-zh-rCN:")
-                    missingInChinese.forEach { appendLine("  - $it") }
+                if (missingInLocalized.isNotEmpty()) {
+                    appendLine("Keys present in values/strings.xml but missing in $localeDir:")
+                    missingInLocalized.forEach { appendLine("  - $it") }
                 }
                 if (missingInEnglish.isNotEmpty()) {
-                    appendLine("Keys present in values-zh-rCN but missing in values/strings.xml:")
+                    appendLine("Keys present in $localeDir but missing in values/strings.xml:")
                     missingInEnglish.forEach { appendLine("  - $it") }
                 }
             },
-            missingInChinese.isEmpty() && missingInEnglish.isEmpty(),
+            missingInLocalized.isEmpty() && missingInEnglish.isEmpty(),
         )
     }
 
