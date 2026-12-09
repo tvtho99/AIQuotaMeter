@@ -110,7 +110,9 @@ import com.kmnexus.codexmeter.providers.claude.auth.ClaudeSessionImporter
 import com.kmnexus.codexmeter.providers.claude.network.ClaudeUsageClient
 import com.kmnexus.codexmeter.providers.antigravity.AntigravityRefreshProvider
 import com.kmnexus.codexmeter.providers.antigravity.auth.AntigravitySessionImporter
+import com.kmnexus.codexmeter.providers.antigravity.auth.ExistingAntigravityAccountLookup
 import com.kmnexus.codexmeter.providers.antigravity.network.AntigravityQuotaClient
+import com.kmnexus.codexmeter.providers.antigravity.network.AntigravityUserInfoClient
 import com.kmnexus.codexmeter.providers.grok.GrokRefreshProvider
 import com.kmnexus.codexmeter.providers.grok.GrokSessionCipher
 import com.kmnexus.codexmeter.providers.grok.GrokBillingFetcher
@@ -444,10 +446,19 @@ class AppContainer private constructor(
                 payloadCipher = payloadCipher,
                 clock = clock,
             )
+            val antigravityUserInfoClient = AntigravityUserInfoClient(httpClient)
             val antigravitySessionImporter = AntigravitySessionImporter(
                 tokenClient = antigravityTokenClient,
                 client = antigravityQuotaClient,
                 payloadCipher = payloadCipher,
+                userInfoClient = antigravityUserInfoClient,
+                sessionStore = sessionStore,
+                existingAccountLookup = ExistingAntigravityAccountLookup { providerId, providerAccountId ->
+                    database.providerAccountDao()
+                        .getByProviderAccountId(providerId, providerAccountId)
+                        ?.takeIf { !it.status.equals(AccountStatus.Deleted.name, ignoreCase = true) }
+                        ?.localAccountId
+                },
                 clock = clock,
             )
 

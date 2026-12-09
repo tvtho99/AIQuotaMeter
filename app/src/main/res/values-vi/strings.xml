@@ -396,4 +396,15 @@
     <string name="notification_channel_app_updates_description">Cảnh báo khi có phiên bản mới</string>
     <string name="notification_app_update_title">Có bản cập nhật mới</string>
     <string name="notification_app_update_body_format">Đã có phiên bản %1$s. Chạm để xem.</string>
+    <string name="auth_oauth_denied">Ủy quyền bị từ chối. Vui lòng thử lại và chấp thuận truy cập trong trình duyệt.</string>
+    <string name="auth_oauth_timeout">Hết thời gian chờ đăng nhập trình duyệt. Chạm “Mở lại trình duyệt” để thử lại.</string>
+    <string name="auth_antigravity_verification_required">Google yêu cầu xác minh tài khoản này. Hãy mở Antigravity để hoàn tất xác minh rồi thử lại.</string>
+    <string name="auth_copy_login_link">Sao chép liên kết đăng nhập</string>
+    <string name="auth_login_link_copied">Đã sao chép liên kết đăng nhập.</string>
+    <string name="auth_oauth_connected_title">Đã kết nối tài khoản</string>
+    <string name="auth_oauth_connected_count_format">Đã kết nối %1$d tài khoản trong phiên này</string>
+    <string name="auth_oauth_add_another_hint">Bạn có thể tiếp tục đăng nhập tài khoản Google khác để theo dõi hạn mức cùng lúc, hoặc chạm Hoàn tất.</string>
+    <string name="auth_oauth_add_another">Thêm tài khoản khác</string>
+    <string name="auth_oauth_done">Hoàn tất</string>
+    <string name="auth_oauth_session_accounts_label">Đã kết nối trong phiên này</string>
 </resources>

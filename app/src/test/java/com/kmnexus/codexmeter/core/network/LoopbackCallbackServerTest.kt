@@ -16,23 +16,61 @@ class LoopbackCallbackServerTest {
         server.start()
         val deferred = async(Dispatchers.IO) { server.awaitCode() }
 
-        sendCallback(server.port, "GET /callback?code=auth-code-xyz&state=state123 HTTP/1.1")
+        val response = sendCallback(server.port, "GET /callback?code=auth-code-xyz&state=state123 HTTP/1.1")
 
         val result = deferred.await()
         assertTrue(result.isSuccess)
         assertEquals("auth-code-xyz", result.getOrNull())
+        assertTrue(response.startsWith("HTTP/1.1 200 OK"))
+        assertTrue(response.contains("Referrer-Policy: no-referrer"))
     }
 
     @Test
-    fun awaitCode_fails_whenStateMismatches() = runBlocking {
+    fun awaitCode_ignoresWrongStateCallback_andAcceptsRealCallbackAfterwards() = runBlocking {
         val server = LoopbackCallbackServer(expectedState = "expected", ioDispatcher = Dispatchers.IO)
         server.start()
         val deferred = async(Dispatchers.IO) { server.awaitCode() }
 
-        sendCallback(server.port, "GET /callback?code=abc&state=attacker HTTP/1.1")
+        val badResponse = sendCallback(server.port, "GET /callback?code=attacker-code&state=wrong HTTP/1.1")
+        val goodResponse = sendCallback(server.port, "GET /callback?code=real-code&state=expected HTTP/1.1")
 
         val result = deferred.await()
+        assertTrue(badResponse.startsWith("HTTP/1.1 400 Bad Request"))
+        assertTrue(goodResponse.startsWith("HTTP/1.1 200 OK"))
+        assertTrue(result.isSuccess)
+        assertEquals("real-code", result.getOrNull())
+    }
+
+    @Test
+    fun awaitCode_timesOutWithoutAcceptingMismatchedState() = runBlocking {
+        val server = LoopbackCallbackServer(
+            expectedState = "expected",
+            ioDispatcher = Dispatchers.IO,
+            overallTimeoutMillis = 350L,
+        )
+        server.start()
+        val deferred = async(Dispatchers.IO) { server.awaitCode() }
+
+        val response = sendCallback(server.port, "GET /callback?code=abc&state=attacker HTTP/1.1")
+
+        val result = deferred.await()
+        assertTrue(response.startsWith("HTTP/1.1 400 Bad Request"))
         assertTrue(result.isFailure)
+        assertEquals("oauth_loopback_timeout", result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun awaitCode_failsImmediately_whenOAuthDeniedWithMatchingState() = runBlocking {
+        val server = LoopbackCallbackServer(expectedState = "expected", ioDispatcher = Dispatchers.IO)
+        server.start()
+        val deferred = async(Dispatchers.IO) { server.awaitCode() }
+
+        val response = sendCallback(server.port, "GET /callback?error=access_denied&state=expected HTTP/1.1")
+
+        val result = deferred.await()
+        assertTrue(response.startsWith("HTTP/1.1 400 Bad Request"))
+        assertTrue(result.isFailure)
+        assertEquals("oauth_denied", result.exceptionOrNull()?.message)
     }
 
     @Test
@@ -44,9 +82,8 @@ class LoopbackCallbackServerTest {
         server.close()
     }
 
-    private fun sendCallback(port: Int, requestLine: String) = runBlocking {
-        // Give the server a moment to reach accept().
-        delay(100)
+    private fun sendCallback(port: Int, requestLine: String): String = runBlocking {
+        delay(80)
         Socket("127.0.0.1", port).use { socket ->
             socket.getOutputStream().bufferedWriter().apply {
                 write("$requestLine\r\n")
@@ -54,7 +91,6 @@ class LoopbackCallbackServerTest {
                 write("\r\n")
                 flush()
             }
-            // Drain response so the server can finish writing.
             socket.getInputStream().bufferedReader().readText()
         }
     }

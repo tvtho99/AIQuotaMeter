@@ -9,12 +9,12 @@ Antigravity（Gemini Code Assist）使用 Google 内部 Cloud Code PA 接口，�
 
 ## 决策与厂商约束
 
-1. **项目引导链（`:loadCodeAssist` + `:onboardUser`）**: 请求额度前先调用 `:loadCodeAssist` 解析账号层级，并在需要时通过 `:onboardUser` 与有界轮询获取 `cloudaicompanionProject`。所有请求携带 `Bearer` token 与 Hub client-family User-Agent（服务端校验）。
+1. **项目引导链（`:loadCodeAssist` + `:onboardUser` + `projectId` 缓存）**: 请求额度前先调用 `:loadCodeAssist` 解析账号层级；若未返回 `cloudaicompanionProject` 且会话尚未缓存 `projectId`，才通过 `:onboardUser` 与有界轮询解析并回写到加密会话，避免重复引导。所有请求携带 `Bearer` token 与 Hub client-family User-Agent（`antigravity/hub/2.23.1 android/arm64`，需 >= 2.16.0 以获取完整模型分组）。
 2. **主路径与静默回退链**:
-   - 主路径调用 `https://daily-cloudcode-pa.googleapis.com` 的 `:retrieveUserQuotaSummary`，读取按模型家族与时间车道分组的 5 小时 / 周窗口。
-   - 若摘要接口失败、解码异常或未返回有效已知额度，静默回退到 `:fetchAvailableModels`，不直接判为刷新失败。
+   - 主路径优先调用 `https://daily-cloudcode-pa.googleapis.com` 的 `:retrieveUserQuotaSummary`，无有效摘要或非鉴权错误时回退到 `https://cloudcode-pa.googleapis.com` 的同一接口，读取按模型家族与时间车道分组的 5 小时 / 周窗口。
+   - 若摘要接口失败、解码异常、返回普通 `403 PERMISSION_DENIED` 或未返回有效已知额度，静默回退到 `:fetchAvailableModels`（依次尝试 prod 与 daily），不直接判为刷新失败；若 `:fetchAvailableModels` 也返回普通 403，则回退到 `:retrieveUserQuota`。
    - 当 `:fetchAvailableModels` 返回疑似全满（all-full）的占位结果时，额外请求 `:retrieveUserQuota` 并合并 `buckets` 校验。
-   - 任意端点返回 HTTP 401/403 立即映射为 `QuotaError.AuthRequired`。
+   - 任意端点返回 HTTP `401` 立即映射为 `QuotaError.AuthRequired`；返回 `403` 且错误信息明确要求用户在 `accounts.google.com` 验证账号时立即映射为 `antigravity_verification_required_403`（不透传回调 URL）。
 3. **proto3 JSON 默认值省略语义**:
    - proto3 序列化会省略默认值 `0.0`。因此某模型或 bucket 缺失 `remainingFraction` 不代表字段损坏或不可用，而是代表剩余额度为 `0.0`（100% 已耗尽）。
    - `AntigravityQuotaSummaryDto.hasKnownQuotaSummary()` 与 `AntigravityQuotaMapper` 保留缺失 `remainingFraction` 的有效桶并映射为 `usedPercent = 100`；`resetTime` 为空时保留条目并将 `resetAt` 置为 `null`。

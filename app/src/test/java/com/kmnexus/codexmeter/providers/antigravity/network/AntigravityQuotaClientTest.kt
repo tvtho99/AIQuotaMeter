@@ -38,10 +38,11 @@ class AntigravityQuotaClientTest {
 
         val loadCodeAssist = server.takeRequest()
         assertEquals("/v1internal:loadCodeAssist", loadCodeAssist.url.encodedPath)
-        assertEquals("antigravity/hub/2.9.1 android/arm64", loadCodeAssist.headers["User-Agent"])
+        assertEquals("antigravity/hub/2.23.1 android/arm64", loadCodeAssist.headers["User-Agent"])
         val summary = server.takeRequest()
         assertEquals("/v1internal:retrieveUserQuotaSummary", summary.url.encodedPath)
         assertTrue(summary.body?.utf8().orEmpty().contains("\"project\":\"proj-1\""))
+        assertEquals("proj-1", success.projectId)
         assertEquals(2, server.requestCount)
     }
 
@@ -223,6 +224,84 @@ class AntigravityQuotaClientTest {
         assertEquals(0.0, byModel.getValue("gemini-2.5-flash").remainingFraction!!, 0.0)
         // Bucket-only model whose bucket omitted remainingFraction must be kept at 0.0, not dropped.
         assertEquals(0.0, byModel.getValue("claude-sonnet-4").remainingFraction!!, 0.0)
+    }
+
+    @Test
+    fun `reuses cachedProjectId without onboarding when loadCodeAssist omits project`() = runTest {
+        server.enqueue(codeAssistResponse(project = null))
+        server.enqueue(summaryResponse())
+
+        val result = newClient().fetchQuota("fake-access-token", cachedProjectId = "cached-proj-9")
+
+        assertTrue(result is AntigravityQuotaClient.Result.Success)
+        val success = result as AntigravityQuotaClient.Result.Success
+        assertEquals("cached-proj-9", success.projectId)
+        assertEquals(2, server.requestCount)
+        assertEquals("/v1internal:loadCodeAssist", server.takeRequest().url.encodedPath)
+        val summary = server.takeRequest()
+        assertEquals("/v1internal:retrieveUserQuotaSummary", summary.url.encodedPath)
+        assertTrue(summary.body?.utf8().orEmpty().contains("\"project\":\"cached-proj-9\""))
+    }
+
+    @Test
+    fun `falls back from daily summary base url to prod base url`() = runTest {
+        val dailyServer = MockWebServer()
+        dailyServer.start()
+        try {
+            server.enqueue(codeAssistResponse(project = "proj-1"))
+            dailyServer.enqueue(MockResponse.Builder().code(503).body("""{"error":"unavailable"}""").build())
+            server.enqueue(summaryResponse())
+
+            val client = AntigravityQuotaClient(
+                httpClient = ProviderHttpClient(),
+                baseUrl = server.url("/").toString().trimEnd('/'),
+                summaryBaseUrl = dailyServer.url("/").toString().trimEnd('/'),
+            )
+            val result = client.fetchQuota("fake-access-token")
+
+            assertTrue(result is AntigravityQuotaClient.Result.Success)
+            assertEquals(1, dailyServer.requestCount)
+            assertEquals(2, server.requestCount)
+        } finally {
+            dailyServer.close()
+        }
+    }
+
+    @Test
+    fun `generic 403 on summary falls back to fetchAvailableModels`() = runTest {
+        server.enqueue(codeAssistResponse(project = "proj-1"))
+        server.enqueue(MockResponse.Builder().code(403).body("""{"error":{"message":"PERMISSION_DENIED"}}""").build())
+        server.enqueue(partialAvailableModelsResponse())
+
+        val result = newClient().fetchQuota("fake-access-token")
+
+        assertTrue(result is AntigravityQuotaClient.Result.Success)
+        val success = result as AntigravityQuotaClient.Result.Success
+        assertNull(success.summary)
+        assertEquals(0.5, success.models.single { it.modelId == "gemini-4-argon" }.remainingFraction!!, 0.0)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `google verification required 403 fails immediately without fallback`() = runTest {
+        server.enqueue(codeAssistResponse(project = "proj-1"))
+        server.enqueue(
+            MockResponse.Builder()
+                .code(403)
+                .body(
+                    """{"error":{"message":"Please verify your account at https://accounts.google.com/verify"}}""",
+                )
+                .build(),
+        )
+
+        val result = newClient().fetchQuota("fake-access-token")
+
+        assertTrue(result is AntigravityQuotaClient.Result.Failure)
+        val error = (result as AntigravityQuotaClient.Result.Failure).error
+        assertTrue(error is QuotaError.AuthRequired)
+        assertEquals(403, error.httpStatus)
+        assertEquals(AntigravityQuotaClient.VERIFICATION_REQUIRED_DIGEST, error.diagnosticsDigest)
+        assertEquals(2, server.requestCount)
     }
 
     private fun newClient(): AntigravityQuotaClient {

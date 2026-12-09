@@ -46,7 +46,7 @@ internal class PkceAttemptStore : ViewModel() {
 
     private companion object {
         const val VERIFIER_BYTE_COUNT = 32
-        const val STATE_BYTE_COUNT = 16
+        const val STATE_BYTE_COUNT = 32
         val secureRandom = SecureRandom()
 
         fun randomHex(byteCount: Int): String {

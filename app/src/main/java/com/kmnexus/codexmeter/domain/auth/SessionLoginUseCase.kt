@@ -7,18 +7,22 @@ import com.kmnexus.codexmeter.data.local.dao.QuotaSnapshotDao
 import com.kmnexus.codexmeter.data.local.db.CodexMeterDatabase
 import com.kmnexus.codexmeter.data.preferences.CurrentAccountSelection
 import com.kmnexus.codexmeter.data.preferences.CurrentAccountStore
-import com.kmnexus.codexmeter.data.secure.ProviderSessionEnvelope
-import com.kmnexus.codexmeter.data.secure.SecureSessionStore
 import com.kmnexus.codexmeter.data.repository.toDomain
 import com.kmnexus.codexmeter.data.repository.toEntity
+import com.kmnexus.codexmeter.data.secure.ProviderSessionEnvelope
+import com.kmnexus.codexmeter.data.secure.SecureSessionStore
 import com.kmnexus.codexmeter.domain.model.AccountStatus
 import com.kmnexus.codexmeter.domain.model.LocalAccountId
 import com.kmnexus.codexmeter.domain.model.ProviderAccount
+import com.kmnexus.codexmeter.domain.model.ProviderAccountId
 import com.kmnexus.codexmeter.domain.model.ProviderId
+import com.kmnexus.codexmeter.domain.model.SnapshotId
+import com.kmnexus.codexmeter.domain.quota.QuotaSnapshot
 import com.kmnexus.codexmeter.notification.NotificationTargetBoundary
 import com.kmnexus.codexmeter.providers.SessionImportRouter
 import com.kmnexus.codexmeter.providers.ValidatedSessionImport
 import java.time.Clock
+import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -120,6 +124,7 @@ class SessionLoginUseCase @Suppress("LongParameterList") constructor(
             return notificationTargetBoundary.serialize {
                 val stillAlive = accountDao.getById(localAccountId.value)
                     ?.takeIf { !it.status.equals(AccountStatus.Deleted.name, ignoreCase = true) }
+                    ?.toDomain()
                 if (stillAlive == null) {
                     Result.failure(
                         IllegalStateException(
@@ -128,17 +133,32 @@ class SessionLoginUseCase @Suppress("LongParameterList") constructor(
                         ),
                     )
                 } else {
-                    commitWithCompensation(
-                        envelope = validated.sessionEnvelope,
-                        writeRows = {
-                            database.withTransaction {
-                                accountDao.upsert(account.toEntity())
-                                snapshotDao.insert(validated.snapshot.toEntity())
-                            }
-                        },
-                        writeSelection = null,
-                    )
-                    Result.success(account)
+                    val importedId = resolvedProviderAccountId(validated)
+                    val collision = stillAlive.providerAccountId == null &&
+                        importedId != null &&
+                        accountDao.findActiveByProviderAccountId(stillAlive.providerId, importedId)
+                            ?.let { it.localAccountId != stillAlive.localAccountId } == true
+                    if (collision) {
+                        Result.failure(IllegalStateException(ERROR_ACCOUNT_MISMATCH))
+                    } else {
+                        val finalAccount = account.copy(
+                            providerAccountId = stillAlive.providerAccountId ?: importedId,
+                            lastSuccessfulRefreshAt = validated.snapshot.fetchedAt,
+                        )
+                        val finalEnvelope = validated.sessionEnvelope.rekeyFor(finalAccount)
+                        val finalSnapshot = validated.snapshot.rekeyFor(finalAccount)
+                        commitWithCompensation(
+                            envelope = finalEnvelope,
+                            writeRows = {
+                                database.withTransaction {
+                                    accountDao.upsert(finalAccount.toEntity())
+                                    snapshotDao.insert(finalSnapshot.toEntity())
+                                }
+                            },
+                            writeSelection = null,
+                        )
+                        Result.success(finalAccount)
+                    }
                 }
             }
         } finally {
@@ -153,47 +173,59 @@ class SessionLoginUseCase @Suppress("LongParameterList") constructor(
         importFn: suspend (ProviderAccount) -> Result<ValidatedSessionImport>,
     ): Result<ProviderAccount> {
         val now = clock.instant()
-        val localAccountId = LocalAccountId("${providerId.value}-${UUID.randomUUID()}")
-        val account = ProviderAccount.createNew(
-            localAccountId = localAccountId,
+        val provisionalLocalId = LocalAccountId("${providerId.value}-${UUID.randomUUID()}")
+        val provisionalAccount = ProviderAccount.createNew(
+            localAccountId = provisionalLocalId,
             providerId = providerId,
             providerAccountId = null,
             displayName = resolveDisplayName(accountDao, providerId, providerDisplayName, label),
             now = now,
         )
 
-        val importResult = importFn(account)
+        val importResult = importFn(provisionalAccount)
         if (importResult.isFailure) {
             return Result.failure(
                 importResult.exceptionOrNull() ?: RuntimeException("Unknown import error"),
             )
         }
         val validated = importResult.getOrThrow()
-        val snapshot = validated.snapshot
-        val envelope = validated.sessionEnvelope
+        val commitRequest = ImportCommitRequest(
+            provisionalAccount = provisionalAccount,
+            providerDisplayName = providerDisplayName,
+            label = label,
+            importedProviderAccountId = resolvedProviderAccountId(validated),
+            validated = validated,
+            now = now,
+        )
 
         stateGuard.beginEdit()
         try {
             return notificationTargetBoundary.serialize {
+                val targetAccount = resolveImportTargetAccount(
+                    accountDao = accountDao,
+                    request = commitRequest,
+                )
+                val finalEnvelope = validated.sessionEnvelope.rekeyFor(targetAccount)
+                val finalSnapshot = validated.snapshot.rekeyFor(targetAccount)
                 val selectionNeedsWrite = currentAccountStore.currentAccountSelection() == null
                 commitWithCompensation(
-                    envelope = envelope,
+                    envelope = finalEnvelope,
                     writeRows = {
                         database.withTransaction {
-                            accountDao.upsert(account.toEntity())
-                            snapshotDao.insert(snapshot.toEntity())
+                            accountDao.upsert(targetAccount.toEntity())
+                            snapshotDao.insert(finalSnapshot.toEntity())
                         }
                     },
                     writeSelection = if (selectionNeedsWrite) {
                         CurrentAccountSelection(
                             providerId = providerId,
-                            localAccountId = localAccountId,
+                            localAccountId = targetAccount.localAccountId,
                         )
                     } else {
                         null
                     },
                 )
-                Result.success(account)
+                Result.success(targetAccount)
             }
         } finally {
             stateGuard.endEdit()
@@ -252,15 +284,96 @@ class SessionLoginUseCase @Suppress("LongParameterList") constructor(
 private const val MAX_DISPLAY_NAME_LENGTH = 80
 private const val ERROR_ACCOUNT_MISMATCH = "error_account_mismatch"
 
+private class ImportCommitRequest(
+    val provisionalAccount: ProviderAccount,
+    val providerDisplayName: String,
+    val label: String?,
+    val importedProviderAccountId: ProviderAccountId?,
+    val validated: ValidatedSessionImport,
+    val now: Instant,
+)
+
+private suspend fun resolveImportTargetAccount(
+    accountDao: ProviderAccountDao,
+    request: ImportCommitRequest,
+): ProviderAccount {
+    val providerId = request.provisionalAccount.providerId
+    val existing = request.importedProviderAccountId?.let {
+        accountDao.findActiveByProviderAccountId(providerId, it)
+    }
+    return if (existing != null) {
+        existing.copy(
+            status = AccountStatus.Active,
+            updatedAt = request.now,
+            lastSuccessfulRefreshAt = request.validated.snapshot.fetchedAt,
+        )
+    } else {
+        val finalName = resolveImportedDisplayName(
+            accountDao = accountDao,
+            providerId = providerId,
+            providerDisplayName = request.providerDisplayName,
+            explicitLabel = request.label,
+            resolvedDisplayName = request.validated.resolvedDisplayName,
+        )
+        ProviderAccount.createNew(
+            localAccountId = request.provisionalAccount.localAccountId,
+            providerId = providerId,
+            providerAccountId = request.importedProviderAccountId,
+            displayName = finalName,
+            now = request.now,
+        ).copy(lastSuccessfulRefreshAt = request.validated.snapshot.fetchedAt)
+    }
+}
+
+private suspend fun ProviderAccountDao.findActiveByProviderAccountId(
+    providerId: ProviderId,
+    providerAccountId: ProviderAccountId,
+): ProviderAccount? =
+    getByProviderAccountId(providerId.value, providerAccountId.value)
+        ?.takeIf { !it.status.equals(AccountStatus.Deleted.name, ignoreCase = true) }
+        ?.toDomain()
+
+private fun resolvedProviderAccountId(validated: ValidatedSessionImport): ProviderAccountId? =
+    validated.resolvedProviderAccountId
+        ?: validated.snapshot.providerAccountId
+        ?: validated.sessionEnvelope.providerAccountId?.takeIf { it.isNotBlank() }?.let(::ProviderAccountId)
+
 private fun hasProviderAccountMismatch(
     existing: ProviderAccount,
     validated: ValidatedSessionImport,
 ): Boolean {
     val expectedId = existing.providerAccountId?.value
-    val importedId = validated.snapshot.providerAccountId?.value
-        ?: validated.sessionEnvelope.providerAccountId
+    val importedId = resolvedProviderAccountId(validated)?.value
     return expectedId != null && importedId != null && importedId != expectedId
 }
+
+private fun ProviderSessionEnvelope.rekeyFor(account: ProviderAccount): ProviderSessionEnvelope =
+    copy(
+        localAccountId = account.localAccountId.value,
+        providerAccountId = account.providerAccountId?.value,
+    )
+
+private fun QuotaSnapshot.rekeyFor(account: ProviderAccount): QuotaSnapshot =
+    if (localAccountId == account.localAccountId && providerAccountId == account.providerAccountId) {
+        this
+    } else {
+        copy(
+            snapshotId = SnapshotId("${account.providerId.value}_${account.localAccountId.value}-$fetchedAt"),
+            localAccountId = account.localAccountId,
+            providerAccountId = account.providerAccountId,
+        )
+    }
+
+private suspend fun resolveImportedDisplayName(
+    accountDao: ProviderAccountDao,
+    providerId: ProviderId,
+    providerDisplayName: String,
+    explicitLabel: String?,
+    resolvedDisplayName: String?,
+): String =
+    explicitLabel?.let(::sanitizeDisplayName)?.takeIf { it.isNotEmpty() }
+        ?: resolvedDisplayName?.let(::sanitizeDisplayName)?.takeIf { it.isNotEmpty() }
+        ?: resolveDisplayName(accountDao, providerId, providerDisplayName, null)
 
 private suspend fun resolveDisplayName(
     accountDao: ProviderAccountDao,

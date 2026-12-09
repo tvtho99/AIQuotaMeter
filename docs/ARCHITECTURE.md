@@ -653,7 +653,7 @@ Android 流程：
 > - **API Key**（DeepSeek / z.ai Coding Plan / MiniMax / z.ai API / Kimi Code API）：应用内输入框，无浏览器。
 > - **Cookie**（Kimi / Cursor）：内嵌 `WebView` 承载 Provider 登录页，登录完成后用 `CookieManager` 自动提取目标 cookie；不展示、不持久化浏览器地址栏 URL。z.ai 存在两个独立接入面，均用 API Key（Bearer）：编程额度（`open.bigmodel.cn/api/monitor/…`，Provider id `zai`）与账户余额（`open.bigmodel.cn/api/biz/account/query-customer-account-report`，Provider id `zai_balance`）。Kimi 同样存在两个独立接入面：Cookie 网页会话（Provider id `kimi`，短期 JWT）与 Kimi Code API Key（Provider id `kimi_code`，`GET <base>/coding/v1/usages` Bearer，长期 key，默认中国站 `https://api.kimi.com`，可选国际站 `https://api.kimi.ai`），两者互不影响。
 > - **OAuth PKCE — WebView 拦截**（Claude）：内嵌 `WebView` 在 `shouldOverrideUrlLoading` 拦截 `console.anthropic.com` 回调提取 `code`；当内嵌 WebView 无法完成跳转时，允许通过受 `state` 校验且遮蔽输入的 `code#state` 手动粘贴回退（见 ADR-0004 §3）。
-> - **OAuth PKCE — loopback**（Antigravity）：Google 禁止在 WebView 内完成 OAuth，故使用外部浏览器 + 短暂的 loopback HTTP server（仅绑定 `127.0.0.1`、随机端口、单次请求、校验 `state`、收到 code 或离开页面即关闭）。`network_security_config` 仅对 `127.0.0.1` 放行明文，全局明文仍关闭。
+> - **OAuth PKCE — loopback**（Antigravity）：Google 禁止在 WebView 内完成 OAuth，故使用外部浏览器 + 短暂的 loopback HTTP server（仅绑定 `127.0.0.1`、随机端口、校验 32-byte `state` 且忽略错误 `state` 的噪声回调、收到有效 code 或离开页面即关闭），请求附带 `access_type=offline` 与 `prompt=select_account consent` 以支持同一会话连续登录多个 Google 账号。登录后经 Google `userinfo` 获取归一化邮箱作为默认展示名并派生稳定 `sha256` `providerAccountId` 实现去重更新与重登校验；`network_security_config` 仅对 `127.0.0.1` 放行明文，全局明文仍关闭。
 >
 > 所有非 Codex 凭证（API Key / Cookie / OAuth token）经 AES-GCM（Android Keystore）加密后落库，与 Codex session 同等保护；诊断与日志不输出凭证、cookie、token 或完整 callback URL。
 

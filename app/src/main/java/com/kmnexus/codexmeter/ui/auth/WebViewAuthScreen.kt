@@ -1,5 +1,7 @@
 package com.kmnexus.codexmeter.ui.auth
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.view.View
@@ -12,23 +14,35 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -45,6 +59,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -56,6 +71,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -65,6 +82,7 @@ import com.kmnexus.codexmeter.core.network.LoopbackCallbackServer
 import com.kmnexus.codexmeter.core.security.constantTimeEquals
 import com.kmnexus.codexmeter.domain.model.ProviderId
 import com.kmnexus.codexmeter.providers.ProviderRegistry
+import com.kmnexus.codexmeter.ui.theme.CodexMeterShapes
 import com.kmnexus.codexmeter.ui.theme.CodexMeterSpacing
 import com.kmnexus.codexmeter.ui.theme.CodexMeterTheme
 import java.io.IOException
@@ -116,6 +134,8 @@ sealed interface WebViewAuthConfig {
         override val providerId: ProviderId,
         val expectedState: String,
         val authorizationUrlForRedirect: (redirectUri: String) -> String,
+        val allowAddAnother: Boolean = false,
+        val onStartAnotherAttempt: (() -> Unit)? = null,
     ) : WebViewAuthConfig
 }
 
@@ -126,69 +146,36 @@ fun WebViewAuthScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onSaved: () -> Unit = onBack,
+    connectedAccounts: List<String> = emptyList(),
 ) {
     SecureScreenEffect()
-    val providerConfig = remember(config.providerId) {
-        ProviderRegistry.all.firstOrNull { it.providerId == config.providerId }
-    }
-    val screenTitle = providerConfig?.displayName ?: config.providerId.value
     val context = LocalContext.current
-    var isVerifying by remember { mutableStateOf(false) }
-    var errorMessage by remember(config) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val screenRelease = remember { WebViewReleaseFlag() }
-    var activeWebView by remember(config) { mutableStateOf<WebView?>(null) }
-
-    var consumed by remember(config) { mutableStateOf(false) }
-
-    DisposableEffect(Unit) {
-        onDispose { screenRelease.released = true }
+    val screenTitle = remember(config.providerId) {
+        ProviderRegistry.all.firstOrNull { it.providerId == config.providerId }?.displayName
+            ?: config.providerId.value
     }
+    val screenRelease = remember { WebViewReleaseFlag() }
+    val session = remember(config) { WebViewAuthSessionState(screenRelease) }
+    val tipResId = config.tipResIdOrNull()
+    var showTip by remember(config.providerId) { mutableStateOf(tipResId != null) }
+
+    DisposableEffect(Unit) { onDispose { screenRelease.released = true } }
+    DisposableEffect(config) { onDispose { session.clearCallbacks() } }
 
     fun submit(credential: String, redirectUri: String?) {
-        if (consumed || credential.isBlank()) return
-        consumed = true
-        isVerifying = true
-        errorMessage = null
+        if (session.consumed || credential.isBlank()) return
+        session.beginSubmit()
         scope.launch {
             val result = suspendRunCatching { onCredentialExtracted(credential, redirectUri) }
                 .getOrElse { Result.failure(it) }
-            if (result.isSuccess) {
-                val targetView = activeWebView
-                clearWebViewSession(
-                    webView = targetView,
-                    isWebViewReleased = { screenRelease.released || activeWebView !== targetView },
-                ) {
-                    if (!screenRelease.released) onSaved()
-                }
-            } else {
-                consumed = false
-                isVerifying = false
-                errorMessage = mapSafeAuthErrorMessage(
-                    context = context,
-                    safeKey = result.exceptionOrNull()?.message,
-                    fallbackResId = R.string.auth_verification_failed,
-                )
-            }
-        }
-    }
-
-    val tipResId = when (config) {
-        is WebViewAuthConfig.Cookie -> config.tipResId
-        is WebViewAuthConfig.OAuthIntercept -> config.tipResId
-        is WebViewAuthConfig.OAuthLoopback -> null
-    }
-    var showTip by remember(config.providerId) { mutableStateOf(tipResId != null) }
-    var webViewReload by remember(config) { mutableStateOf<(() -> Unit)?>(null) }
-    var clearSession by remember(config) { mutableStateOf<(() -> Unit)?>(null) }
-    var confirmLogin by remember(config) { mutableStateOf<(() -> Unit)?>(null) }
-
-    DisposableEffect(config) {
-        onDispose {
-            activeWebView = null
-            webViewReload = null
-            clearSession = null
-            confirmLogin = null
+            handleSubmitResult(
+                result = result,
+                config = config,
+                session = session,
+                context = context,
+                onSaved = onSaved,
+            )
         }
     }
 
@@ -196,86 +183,195 @@ fun WebViewAuthScreen(
         title = screenTitle,
         onBack = onBack,
         modifier = modifier,
-        actions = {
-            webViewReload?.let { reload ->
-                AuthActionIcon(R.drawable.ic_action_refresh, R.string.auth_reload, reload)
-            }
-            clearSession?.let { clear ->
-                AuthActionIcon(R.drawable.ic_action_clear, R.string.auth_clear_cookies, clear)
-            }
-            confirmLogin?.let { confirm ->
-                AuthActionIcon(R.drawable.ic_action_done, R.string.auth_confirm_login, confirm)
-            }
-        },
+        actions = { WebViewAuthToolbarActions(session) },
     ) {
-        when (config) {
-            is WebViewAuthConfig.Cookie -> CookieAuthBody(
-                modifier = Modifier.weight(1f),
-                config = config,
-                isVerifying = isVerifying,
-                errorMessage = errorMessage,
-                onCredential = ::submit,
-                onError = { errorMessage = it },
-                onClearAction = { clearSession = it },
-                onConfirmAction = { confirmLogin = it },
-            )
-            is WebViewAuthConfig.OAuthIntercept -> OAuthInterceptBody(
-                modifier = Modifier.weight(1f),
-                config = config,
-                isVerifying = isVerifying,
-                errorMessage = errorMessage,
-                onCredential = ::submit,
-                onFailure = { failure -> errorMessage = formatAuthFlowFailure(context, failure) },
-                onWebViewReady = { webView ->
-                    activeWebView = webView
-                    webViewReload = {
-                        if (activeWebView === webView && webView.isAttachedToWindow) {
-                            webView.loadUrl(config.authorizationUrl)
-                        }
-                    }
-                    clearSession = {
-                        val isReleased = { activeWebView !== webView || !webView.isAttachedToWindow }
-                        clearWebViewSession(webView = webView, isWebViewReleased = isReleased) {
-                            if (!isReleased()) {
-                                val resetAttempt = config.onSessionCleared
-                                if (resetAttempt != null) {
-                                    resetAttempt()
-                                } else {
-                                    webView.loadUrl(config.authorizationUrl)
-                                }
-                            }
-                        }
-                    }
-                },
-            )
-            is WebViewAuthConfig.OAuthLoopback -> OAuthLoopbackBody(
-                modifier = Modifier.weight(1f),
-                config = config,
-                isVerifying = isVerifying,
-                errorMessage = errorMessage,
-                onCredential = ::submit,
-                onError = { errorMessage = it },
-            )
-        }
+        WebViewAuthContent(
+            config = config,
+            session = session,
+            connectedAccounts = connectedAccounts,
+            onSubmit = ::submit,
+            onSaved = onSaved,
+            modifier = Modifier.weight(1f),
+        )
     }
 
     if (showTip && tipResId != null) {
-        val tipIconResId = when (config) {
-            is WebViewAuthConfig.Cookie -> R.drawable.ic_action_done
-            is WebViewAuthConfig.OAuthIntercept -> R.drawable.ic_action_refresh
-            is WebViewAuthConfig.OAuthLoopback -> null
+        AuthTipDialog(config = config, tipResId = tipResId, onDismiss = { showTip = false })
+    }
+}
+
+private class WebViewAuthSessionState(
+    val screenRelease: WebViewReleaseFlag,
+) {
+    var isVerifying by mutableStateOf(false)
+    var errorMessage by mutableStateOf<String?>(null)
+    var awaitingNextAccount by mutableStateOf(false)
+    var consumed by mutableStateOf(false)
+    var activeWebView by mutableStateOf<WebView?>(null)
+    var webViewReload by mutableStateOf<(() -> Unit)?>(null)
+    var clearSession by mutableStateOf<(() -> Unit)?>(null)
+    var confirmLogin by mutableStateOf<(() -> Unit)?>(null)
+
+    fun beginSubmit() {
+        consumed = true
+        isVerifying = true
+        errorMessage = null
+    }
+
+    fun resetForNextAccount() {
+        awaitingNextAccount = false
+        consumed = false
+        isVerifying = false
+        errorMessage = null
+    }
+
+    fun clearCallbacks() {
+        activeWebView = null
+        webViewReload = null
+        clearSession = null
+        confirmLogin = null
+    }
+}
+
+private fun WebViewAuthConfig.tipResIdOrNull(): Int? =
+    when (this) {
+        is WebViewAuthConfig.Cookie -> tipResId
+        is WebViewAuthConfig.OAuthIntercept -> tipResId
+        is WebViewAuthConfig.OAuthLoopback -> null
+    }
+
+private fun handleSubmitResult(
+    result: Result<Unit>,
+    config: WebViewAuthConfig,
+    session: WebViewAuthSessionState,
+    context: Context,
+    onSaved: () -> Unit,
+) {
+    if (result.isSuccess) {
+        if (config is WebViewAuthConfig.OAuthLoopback && config.allowAddAnother) {
+            session.isVerifying = false
+            session.awaitingNextAccount = true
+        } else {
+            val targetView = session.activeWebView
+            clearWebViewSession(
+                webView = targetView,
+                isWebViewReleased = { session.screenRelease.released || session.activeWebView !== targetView },
+            ) {
+                if (!session.screenRelease.released) onSaved()
+            }
         }
-        AlertDialog(
-            onDismissRequest = { showTip = false },
-            confirmButton = {
-                TextButton(onClick = { showTip = false }) {
-                    Text(stringResource(R.string.auth_tip_got_it))
-                }
-            },
-            title = { Text(stringResource(R.string.auth_tip_title)) },
-            text = { AuthTipText(stringResource(tipResId), tipIconResId) },
+    } else {
+        session.consumed = false
+        session.isVerifying = false
+        session.errorMessage = mapSafeAuthErrorMessage(
+            context = context,
+            safeKey = result.exceptionOrNull()?.message,
+            fallbackResId = R.string.auth_verification_failed,
         )
     }
+}
+
+@Composable
+private fun WebViewAuthToolbarActions(session: WebViewAuthSessionState) {
+    session.webViewReload?.let { reload ->
+        AuthActionIcon(R.drawable.ic_action_refresh, R.string.auth_reload, reload)
+    }
+    session.clearSession?.let { clear ->
+        AuthActionIcon(R.drawable.ic_action_clear, R.string.auth_clear_cookies, clear)
+    }
+    session.confirmLogin?.let { confirm ->
+        AuthActionIcon(R.drawable.ic_action_done, R.string.auth_confirm_login, confirm)
+    }
+}
+
+@Composable
+private fun WebViewAuthContent(
+    config: WebViewAuthConfig,
+    session: WebViewAuthSessionState,
+    connectedAccounts: List<String>,
+    onSubmit: (String, String?) -> Unit,
+    onSaved: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    when (config) {
+        is WebViewAuthConfig.Cookie -> CookieAuthBody(
+            modifier = modifier,
+            config = config,
+            isVerifying = session.isVerifying,
+            errorMessage = session.errorMessage,
+            onCredential = onSubmit,
+            onError = { session.errorMessage = it },
+            onClearAction = { session.clearSession = it },
+            onConfirmAction = { session.confirmLogin = it },
+        )
+        is WebViewAuthConfig.OAuthIntercept -> OAuthInterceptBody(
+            modifier = modifier,
+            config = config,
+            isVerifying = session.isVerifying,
+            errorMessage = session.errorMessage,
+            onCredential = onSubmit,
+            onFailure = { failure -> session.errorMessage = formatAuthFlowFailure(context, failure) },
+            onWebViewReady = { webView -> bindInterceptWebView(webView, config, session) },
+        )
+        is WebViewAuthConfig.OAuthLoopback -> OAuthLoopbackBody(
+            modifier = modifier,
+            config = config,
+            session = session,
+            connectedAccounts = connectedAccounts,
+            onCredential = onSubmit,
+            onDone = onSaved,
+        )
+    }
+}
+
+private fun bindInterceptWebView(
+    webView: WebView,
+    config: WebViewAuthConfig.OAuthIntercept,
+    session: WebViewAuthSessionState,
+) {
+    session.activeWebView = webView
+    session.webViewReload = {
+        if (session.activeWebView === webView && webView.isAttachedToWindow) {
+            webView.loadUrl(config.authorizationUrl)
+        }
+    }
+    session.clearSession = {
+        val isReleased = { session.activeWebView !== webView || !webView.isAttachedToWindow }
+        clearWebViewSession(webView = webView, isWebViewReleased = isReleased) {
+            if (!isReleased()) {
+                val resetAttempt = config.onSessionCleared
+                if (resetAttempt != null) {
+                    resetAttempt()
+                } else {
+                    webView.loadUrl(config.authorizationUrl)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthTipDialog(
+    config: WebViewAuthConfig,
+    tipResId: Int,
+    onDismiss: () -> Unit,
+) {
+    val tipIconResId = when (config) {
+        is WebViewAuthConfig.Cookie -> R.drawable.ic_action_done
+        is WebViewAuthConfig.OAuthIntercept -> R.drawable.ic_action_refresh
+        is WebViewAuthConfig.OAuthLoopback -> null
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.auth_tip_got_it))
+            }
+        },
+        title = { Text(stringResource(R.string.auth_tip_title)) },
+        text = { AuthTipText(stringResource(tipResId), tipIconResId) },
+    )
 }
 
 private fun formatAuthFlowFailure(context: Context, failure: AuthFlowFailure): String =
@@ -577,101 +673,304 @@ private fun OAuthInterceptBody(
     }
 }
 
+private data class OAuthLoopbackViewState(
+    val isVerifying: Boolean,
+    val awaitingNextAccount: Boolean,
+    val connectedAccounts: List<String>,
+    val copiedFeedback: Boolean,
+    val canCopyLink: Boolean,
+    val errorMessage: String?,
+)
+
+private data class OAuthLoopbackActions(
+    val onReopenBrowser: () -> Unit,
+    val onCopyLoginLink: () -> Unit,
+    val onAddAnother: () -> Unit,
+    val onDone: () -> Unit,
+)
+
 @Composable
 private fun OAuthLoopbackBody(
     config: WebViewAuthConfig.OAuthLoopback,
-    isVerifying: Boolean,
-    errorMessage: String?,
+    session: WebViewAuthSessionState,
+    connectedAccounts: List<String>,
     onCredential: (String, String?) -> Unit,
-    onError: (String) -> Unit,
+    onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var attemptKey by remember(config.expectedState) { mutableIntStateOf(0) }
-    val server = remember(config.expectedState, attemptKey) {
-        LoopbackCallbackServer(config.expectedState)
-    }
+    val server = remember(config.expectedState, attemptKey) { LoopbackCallbackServer(config.expectedState) }
     var activeRedirectUri by remember(server) { mutableStateOf<String?>(null) }
+    var activeAuthUrl by remember(server) { mutableStateOf<String?>(null) }
+    var copiedFeedback by remember(server) { mutableStateOf(false) }
 
     fun launchAuthorization(redirectUri: String) {
         val url = config.authorizationUrlForRedirect(redirectUri)
+        activeAuthUrl = url
         if (!openSafeHttpsUrl(context, url)) {
-            onError(context.getString(R.string.auth_error_unexpected))
+            session.errorMessage = context.getString(R.string.auth_error_unexpected)
         }
     }
 
-    DisposableEffect(server) {
-        onDispose { server.close() }
-    }
-
-    LaunchedEffect(server) {
-        val startedRedirectUri = startLoopbackServer(server)
-        if (startedRedirectUri == null) {
-            onError(context.getString(R.string.auth_error_unexpected))
-        } else {
-            activeRedirectUri = startedRedirectUri
-            launchAuthorization(startedRedirectUri)
-            server.awaitCode()
-                .onSuccess { code -> onCredential(code, startedRedirectUri) }
-                .onFailure { throwable ->
-                    onError(
-                        mapSafeAuthErrorMessage(
-                            context = context,
-                            safeKey = throwable.message,
-                            fallbackResId = R.string.auth_verification_failed,
-                        ),
-                    )
-                }
+    DisposableEffect(server) { onDispose { server.close() } }
+    LaunchedEffect(server, session.awaitingNextAccount) {
+        if (!session.awaitingNextAccount) {
+            runLoopbackAttempt(
+                server = server,
+                context = context,
+                onStarted = { uri ->
+                    activeRedirectUri = uri
+                    launchAuthorization(uri)
+                },
+                onCredential = onCredential,
+                onError = { session.errorMessage = it },
+            )
         }
     }
 
     OAuthLoopbackContent(
-        isVerifying = isVerifying,
-        errorMessage = errorMessage,
-        onReopenBrowser = {
-            val redirectUri = activeRedirectUri
-            if (server.isRunning && redirectUri != null) {
-                launchAuthorization(redirectUri)
-            } else {
-                attemptKey += 1
-            }
-        },
+        state = OAuthLoopbackViewState(
+            isVerifying = session.isVerifying,
+            awaitingNextAccount = session.awaitingNextAccount,
+            connectedAccounts = connectedAccounts,
+            copiedFeedback = copiedFeedback,
+            canCopyLink = activeAuthUrl != null,
+            errorMessage = session.errorMessage,
+        ),
+        actions = OAuthLoopbackActions(
+            onReopenBrowser = {
+                val redirectUri = activeRedirectUri
+                if (server.isRunning && redirectUri != null) launchAuthorization(redirectUri) else attemptKey += 1
+            },
+            onCopyLoginLink = {
+                if (copyTextToClipboard(context, activeAuthUrl)) copiedFeedback = true
+            },
+            onAddAnother = {
+                session.resetForNextAccount()
+                config.onStartAnotherAttempt?.invoke()
+            },
+            onDone = onDone,
+        ),
         modifier = modifier,
     )
 }
 
+private suspend fun runLoopbackAttempt(
+    server: LoopbackCallbackServer,
+    context: Context,
+    onStarted: (String) -> Unit,
+    onCredential: (String, String?) -> Unit,
+    onError: (String) -> Unit,
+) {
+    val startedRedirectUri = startLoopbackServer(server)
+    if (startedRedirectUri == null) {
+        onError(context.getString(R.string.auth_error_unexpected))
+    } else {
+        onStarted(startedRedirectUri)
+        server.awaitCode()
+            .onSuccess { code -> onCredential(code, startedRedirectUri) }
+            .onFailure { throwable ->
+                onError(
+                    mapSafeAuthErrorMessage(
+                        context = context,
+                        safeKey = throwable.message,
+                        fallbackResId = R.string.auth_verification_failed,
+                    ),
+                )
+            }
+    }
+}
+
+private fun copyTextToClipboard(context: Context, text: String?): Boolean {
+    val clipboard = if (text.isNullOrEmpty()) null else context.getSystemService(ClipboardManager::class.java)
+    clipboard?.setPrimaryClip(ClipData.newPlainText("oauth_login_url", text))
+    return clipboard != null
+}
+
 @Composable
 private fun OAuthLoopbackContent(
-    isVerifying: Boolean,
-    errorMessage: String?,
-    onReopenBrowser: () -> Unit,
+    state: OAuthLoopbackViewState,
+    actions: OAuthLoopbackActions,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(CodexMeterSpacing.xl),
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(CodexMeterSpacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(CodexMeterSpacing.md),
     ) {
-        if (isVerifying) {
-            VerifyingOverlay()
-        } else {
-            CircularProgressIndicator(modifier = Modifier.size(40.dp))
-            Text(
-                text = stringResource(R.string.auth_oauth_waiting),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = CodexMeterSpacing.md),
+        when {
+            state.isVerifying -> VerifyingOverlay()
+            state.awaitingNextAccount -> OAuthLoopbackConnectedSection(
+                connectedAccounts = state.connectedAccounts,
+                onAddAnother = actions.onAddAnother,
+                onDone = actions.onDone,
             )
-            Text(
-                text = stringResource(R.string.auth_oauth_browser_instruction),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = CodexMeterSpacing.sm),
+            else -> OAuthLoopbackWaitingSection(
+                state = state,
+                actions = actions,
             )
-            TextButton(
-                onClick = onReopenBrowser,
-                modifier = Modifier.padding(top = CodexMeterSpacing.lg),
-            ) { Text(stringResource(R.string.auth_reopen_browser)) }
         }
-        errorMessage?.let { ErrorLine(it) }
+        state.errorMessage?.let { ErrorLine(it) }
+    }
+}
+
+@Composable
+private fun OAuthLoopbackWaitingSection(
+    state: OAuthLoopbackViewState,
+    actions: OAuthLoopbackActions,
+) {
+    CircularProgressIndicator(modifier = Modifier.size(40.dp))
+    Text(
+        text = stringResource(R.string.auth_oauth_waiting),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign = TextAlign.Center,
+    )
+    Text(
+        text = stringResource(R.string.auth_oauth_browser_instruction),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(CodexMeterSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = actions.onReopenBrowser) {
+            Text(stringResource(R.string.auth_reopen_browser))
+        }
+        if (state.canCopyLink) {
+            TextButton(onClick = actions.onCopyLoginLink) {
+                Text(stringResource(R.string.auth_copy_login_link))
+            }
+        }
+    }
+    if (state.copiedFeedback) {
+        Text(
+            text = stringResource(R.string.auth_login_link_copied),
+            style = MaterialTheme.typography.labelSmall,
+            color = CodexMeterTheme.colors.success,
+        )
+    }
+    if (state.connectedAccounts.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(CodexMeterSpacing.sm))
+        SessionConnectedAccountsCard(connectedAccounts = state.connectedAccounts)
+        OutlinedButton(
+            onClick = actions.onDone,
+            modifier = Modifier.fillMaxWidth(),
+            shape = CodexMeterShapes.md,
+        ) {
+            Text(stringResource(R.string.auth_oauth_done))
+        }
+    }
+}
+
+@Composable
+private fun OAuthLoopbackConnectedSection(
+    connectedAccounts: List<String>,
+    onAddAnother: () -> Unit,
+    onDone: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .background(CodexMeterTheme.colors.successSoft),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_action_done),
+            contentDescription = null,
+            tint = CodexMeterTheme.colors.success,
+            modifier = Modifier.size(28.dp),
+        )
+    }
+    Text(
+        text = stringResource(R.string.auth_oauth_connected_title),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    if (connectedAccounts.size > 1) {
+        Text(
+            text = stringResource(R.string.auth_oauth_connected_count_format, connectedAccounts.size),
+            style = MaterialTheme.typography.labelLarge,
+            color = CodexMeterTheme.colors.success,
+        )
+    }
+    Text(
+        text = stringResource(R.string.auth_oauth_add_another_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
+    if (connectedAccounts.isNotEmpty()) {
+        SessionConnectedAccountsCard(connectedAccounts = connectedAccounts)
+    }
+    Button(
+        onClick = onAddAnother,
+        modifier = Modifier.fillMaxWidth(),
+        shape = CodexMeterShapes.md,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = CodexMeterTheme.colors.accent,
+            contentColor = CodexMeterTheme.colors.surface,
+        ),
+    ) {
+        Text(stringResource(R.string.auth_oauth_add_another))
+    }
+    OutlinedButton(
+        onClick = onDone,
+        modifier = Modifier.fillMaxWidth(),
+        shape = CodexMeterShapes.md,
+    ) {
+        Text(stringResource(R.string.auth_oauth_done))
+    }
+}
+
+@Composable
+private fun SessionConnectedAccountsCard(connectedAccounts: List<String>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CodexMeterShapes.lg,
+        colors = CardDefaults.cardColors(containerColor = CodexMeterTheme.colors.surface),
+        border = BorderStroke(1.dp, CodexMeterTheme.colors.border),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(CodexMeterSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(CodexMeterSpacing.sm),
+        ) {
+            Text(
+                text = stringResource(R.string.auth_oauth_session_accounts_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            connectedAccounts.forEach { accountName ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CodexMeterSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_action_done),
+                        contentDescription = null,
+                        tint = CodexMeterTheme.colors.success,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = accountName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 

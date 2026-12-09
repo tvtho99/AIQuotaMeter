@@ -3,14 +3,14 @@ package com.kmnexus.codexmeter.providers.antigravity.network
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
 import com.kmnexus.codexmeter.core.network.sanitizeHeaderValue
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
+import com.kmnexus.codexmeter.providers.antigravity.dto.AntigravityCodeAssistDto
+import com.kmnexus.codexmeter.providers.antigravity.dto.AntigravityOnboardDto
 import com.kmnexus.codexmeter.providers.antigravity.dto.AntigravityQuotaResponseDto
 import com.kmnexus.codexmeter.providers.antigravity.dto.AntigravityQuotaSummaryDto
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 data class AntigravityModelQuota(
     val modelId: String,
@@ -26,56 +26,116 @@ class AntigravityQuotaClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun fetchQuota(accessToken: String): Result {
+    suspend fun fetchQuota(
+        accessToken: String,
+        cachedProjectId: String? = null,
+    ): Result {
         val sanitizedToken = sanitizeHeaderValue(accessToken)
-            ?: return Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_invalid_request"))
-        val headers = mapOf(
-            "Authorization" to "Bearer $sanitizedToken",
-            "Content-Type" to "application/json",
-            "User-Agent" to USER_AGENT,
-        )
+        return if (sanitizedToken == null) {
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_invalid_request"))
+        } else {
+            val headers = mapOf(
+                "Authorization" to "Bearer $sanitizedToken",
+                "Content-Type" to "application/json",
+                "User-Agent" to USER_AGENT,
+            )
+            fetchQuotaAuthorized(headers, cachedProjectId?.trim()?.takeIf { it.isNotEmpty() })
+        }
+    }
 
-        var project: String? = null
-        val codeAssist = when (val outcome = loadCodeAssist(headers)) {
-            is CodeAssistOutcome.Auth -> return authRequired(outcome.statusCode)
-            CodeAssistOutcome.Failed -> null
-            is CodeAssistOutcome.Loaded -> {
-                when (val resolution = resolveProject(outcome.response, headers)) {
-                    is ProjectResolution.Auth -> return authRequired(resolution.statusCode)
-                    is ProjectResolution.Found -> project = resolution.project
-                    ProjectResolution.Unavailable -> Unit
+    private suspend fun fetchQuotaAuthorized(
+        headers: Map<String, String>,
+        storedProject: String?,
+    ): Result =
+        when (val context = bootstrapContext(headers, storedProject)) {
+            is BootstrapOutcome.TerminalFailure -> Result.Failure(context.error)
+            is BootstrapOutcome.Ready -> {
+                when (val summaryOutcome = fetchSummaryQuota(context.project, headers)) {
+                    is SummaryOutcome.TerminalFailure -> Result.Failure(summaryOutcome.error)
+                    is SummaryOutcome.Found -> Result.Success(
+                        tier = context.tier,
+                        summary = summaryOutcome.summary,
+                        models = emptyList(),
+                        projectId = context.project,
+                    )
+                    SummaryOutcome.Unavailable -> fetchPerModelQuota(context.project, context.tier, headers)
                 }
-                outcome.response
             }
         }
-        val tier = codeAssist?.currentTier?.name?.takeIf { it.isNotBlank() }
-            ?: codeAssist?.currentTier?.id?.takeIf { it.isNotBlank() }
 
-        val summary = try {
-            val response = httpClient.postJson(summaryQuotaUrl(), projectBody(project), headers)
-            when (response.statusCode) {
-                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> return authRequired(response.statusCode)
-                in HTTP_SUCCESS_RANGE -> decode<AntigravityQuotaSummaryDto>(response.body)
-                else -> null
+    private suspend fun bootstrapContext(
+        headers: Map<String, String>,
+        storedProject: String?,
+    ): BootstrapOutcome {
+        val outcome = loadCodeAssist(headers)
+        return when (outcome) {
+            is CodeAssistOutcome.TerminalFailure -> BootstrapOutcome.TerminalFailure(outcome.error)
+            CodeAssistOutcome.Failed -> BootstrapOutcome.Ready(project = storedProject, tier = null)
+            is CodeAssistOutcome.Loaded -> {
+                val tier = outcome.response?.currentTier?.name?.takeIf { it.isNotBlank() }
+                    ?: outcome.response?.currentTier?.id?.takeIf { it.isNotBlank() }
+                val knownProject = outcome.response?.cloudaicompanionProject?.value?.takeIf { it.isNotBlank() }
+                    ?: storedProject
+                if (knownProject != null) {
+                    BootstrapOutcome.Ready(project = knownProject, tier = tier)
+                } else {
+                    when (val resolution = resolveProject(outcome.response, headers)) {
+                        is ProjectResolution.TerminalFailure -> BootstrapOutcome.TerminalFailure(resolution.error)
+                        is ProjectResolution.Found -> BootstrapOutcome.Ready(project = resolution.project, tier = tier)
+                        ProjectResolution.Unavailable -> BootstrapOutcome.Ready(project = null, tier = tier)
+                    }
+                }
             }
+        }
+    }
+
+    private suspend fun fetchSummaryQuota(
+        project: String?,
+        headers: Map<String, String>,
+    ): SummaryOutcome {
+        val body = antigravityProjectBody(project)
+        var outcome: SummaryOutcome = SummaryOutcome.Unavailable
+        for (candidateBase in listOf(summaryBaseUrl, baseUrl).distinct()) {
+            val attempt = tryFetchSummaryAt(candidateBase, body, headers)
+            if (attempt !is SummaryOutcome.Unavailable) {
+                outcome = attempt
+                break
+            }
+        }
+        return outcome
+    }
+
+    private suspend fun tryFetchSummaryAt(
+        candidateBase: String,
+        body: String,
+        headers: Map<String, String>,
+    ): SummaryOutcome {
+        val response = try {
+            httpClient.postJson("$candidateBase/v1internal:retrieveUserQuotaSummary", body, headers)
         } catch (_: IOException) {
             null
         } catch (_: IllegalArgumentException) {
             null
         }
-        if (summary != null && summary.hasKnownQuotaSummary()) {
-            return Result.Success(tier = tier, summary = summary, models = emptyList())
+        val terminal = response?.let { terminalAuthErrorOrNull(it.statusCode, it.body) }
+        val decoded = response?.takeIf { terminal == null && it.statusCode in HTTP_SUCCESS_RANGE }
+            ?.let { decode<AntigravityQuotaSummaryDto>(it.body) }
+            ?.takeIf { it.hasKnownQuotaSummary() }
+        return when {
+            terminal != null -> SummaryOutcome.TerminalFailure(terminal)
+            decoded != null -> SummaryOutcome.Found(decoded)
+            else -> SummaryOutcome.Unavailable
         }
-
-        return fetchPerModelQuota(project, tier, headers)
     }
 
     private suspend fun loadCodeAssist(headers: Map<String, String>): CodeAssistOutcome =
         try {
-            val response = httpClient.postJson(loadCodeAssistUrl(), LOAD_CODE_ASSIST_BODY, headers)
-            when (response.statusCode) {
-                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> CodeAssistOutcome.Auth(response.statusCode)
-                in HTTP_SUCCESS_RANGE -> CodeAssistOutcome.Loaded(decode<CodeAssistResponse>(response.body))
+            val response = httpClient.postJson("$baseUrl/v1internal:loadCodeAssist", LOAD_CODE_ASSIST_BODY, headers)
+            val terminal = terminalAuthErrorOrNull(response.statusCode, response.body)
+            when {
+                terminal != null -> CodeAssistOutcome.TerminalFailure(terminal)
+                response.statusCode in HTTP_SUCCESS_RANGE ->
+                    CodeAssistOutcome.Loaded(decode<AntigravityCodeAssistDto>(response.body))
                 else -> CodeAssistOutcome.Failed
             }
         } catch (_: IOException) {
@@ -85,140 +145,204 @@ class AntigravityQuotaClient(
         }
 
     private suspend fun resolveProject(
-        codeAssist: CodeAssistResponse?,
+        codeAssist: AntigravityCodeAssistDto?,
         headers: Map<String, String>,
     ): ProjectResolution {
-        codeAssist?.cloudaicompanionProject?.value?.takeIf { it.isNotBlank() }?.let {
-            return ProjectResolution.Found(it)
+        val onboardOutcome = requestOnboardProject(codeAssist, headers)
+        return if (onboardOutcome !is ProjectResolution.Unavailable) {
+            onboardOutcome
+        } else {
+            pollProjectFromCodeAssist(headers)
         }
+    }
 
-        val onboardedProject: String? = try {
-            val response = httpClient.postJson(onboardUrl(), onboardBody(pickOnboardTier(codeAssist)), headers)
-            when (response.statusCode) {
-                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> return ProjectResolution.Auth(response.statusCode)
-                in HTTP_SUCCESS_RANGE -> decode<OnboardResponse>(response.body)
-                else -> null
-            }?.response?.cloudaicompanionProject?.value?.takeIf { it.isNotBlank() }
+    private suspend fun requestOnboardProject(
+        codeAssist: AntigravityCodeAssistDto?,
+        headers: Map<String, String>,
+    ): ProjectResolution =
+        try {
+            val body = antigravityOnboardBody(pickAntigravityOnboardTier(codeAssist))
+            val response = httpClient.postJson("$baseUrl/v1internal:onboardUser", body, headers)
+            val terminal = terminalAuthErrorOrNull(response.statusCode, response.body)
+            val onboarded = if (terminal == null && response.statusCode in HTTP_SUCCESS_RANGE) {
+                decode<AntigravityOnboardDto>(response.body)
+                    ?.response?.cloudaicompanionProject?.value?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            when {
+                terminal != null -> ProjectResolution.TerminalFailure(terminal)
+                onboarded != null -> ProjectResolution.Found(onboarded)
+                else -> ProjectResolution.Unavailable
+            }
         } catch (_: IOException) {
-            null
+            ProjectResolution.Unavailable
         } catch (_: IllegalArgumentException) {
-            null
+            ProjectResolution.Unavailable
         }
-        if (onboardedProject != null) return ProjectResolution.Found(onboardedProject)
 
-        repeat(PROJECT_POLL_ATTEMPTS) {
+    private suspend fun pollProjectFromCodeAssist(headers: Map<String, String>): ProjectResolution {
+        var resolved: ProjectResolution = ProjectResolution.Unavailable
+        for (attempt in 0 until PROJECT_POLL_ATTEMPTS) {
             delay(PROJECT_POLL_DELAY_MS)
-            when (val polled = loadCodeAssist(headers)) {
-                is CodeAssistOutcome.Auth -> return ProjectResolution.Auth(polled.statusCode)
+            resolved = when (val polled = loadCodeAssist(headers)) {
+                is CodeAssistOutcome.TerminalFailure -> ProjectResolution.TerminalFailure(polled.error)
                 is CodeAssistOutcome.Loaded -> polled.response?.cloudaicompanionProject?.value
                     ?.takeIf { it.isNotBlank() }
-                    ?.let { return ProjectResolution.Found(it) }
-                CodeAssistOutcome.Failed -> Unit
+                    ?.let(ProjectResolution::Found)
+                    ?: ProjectResolution.Unavailable
+                CodeAssistOutcome.Failed -> ProjectResolution.Unavailable
             }
+            if (resolved !is ProjectResolution.Unavailable) break
         }
-        return ProjectResolution.Unavailable
+        return resolved
     }
 
     private suspend fun fetchPerModelQuota(
         project: String?,
         tier: String?,
         headers: Map<String, String>,
-    ): Result {
-        val models = try {
-            val response = httpClient.postJson(fetchAvailableModelsUrl(), projectBody(project), headers)
-            when (response.statusCode) {
-                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> return authRequired(response.statusCode)
-                in HTTP_SUCCESS_RANGE -> parseAvailableModels(response.body) ?: return decodeFailure()
-                else -> return Result.Failure(
-                    QuotaError.Network(diagnosticsDigest = "antigravity_http_${response.statusCode}"),
-                )
-            }
-        } catch (_: IOException) {
-            return Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_network_error"))
-        } catch (_: IllegalArgumentException) {
-            return Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_invalid_request"))
-        }
-        if (models.isEmpty()) {
-            return Result.Success(tier = tier, summary = null, models = models)
+    ): Result =
+        when (val available = fetchAvailableModels(project, headers)) {
+            is AvailableModelsOutcome.TerminalFailure -> Result.Failure(available.error)
+            is AvailableModelsOutcome.PermissionDenied -> fetchFallbackBucketsOnly(project, tier, headers)
+            is AvailableModelsOutcome.Failed -> Result.Failure(available.error)
+            is AvailableModelsOutcome.Loaded -> resolvePerModelResult(available.models, project, tier, headers)
         }
 
-        val allFull = models.all { (it.remainingFraction ?: 0.0) >= ALL_FULL_PLACEHOLDER_FRACTION }
-        if (!allFull) {
-            return Result.Success(tier = tier, summary = null, models = models)
-        }
-
-        val buckets = try {
-            val response = httpClient.postJson(retrieveQuotaUrl(), projectBody(project), headers)
-            when (response.statusCode) {
-                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> return authRequired(response.statusCode)
-                in HTTP_SUCCESS_RANGE -> decode<AntigravityQuotaResponseDto>(response.body)?.buckets
-                    ?: return decodeFailure()
-                else -> return Result.Failure(
-                    QuotaError.Network(diagnosticsDigest = "antigravity_http_${response.statusCode}"),
-                )
-            }
-        } catch (_: IOException) {
-            return Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_network_error"))
-        } catch (_: IllegalArgumentException) {
-            return Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_invalid_request"))
-        }
-        if (buckets.none { it.remainingFraction != null }) {
-            return Result.Success(tier = tier, summary = null, models = emptyList())
-        }
-        return Result.Success(tier = tier, summary = null, models = mergeModels(models, buckets))
-    }
-
-    private fun mergeModels(
+    private suspend fun resolvePerModelResult(
         models: List<AntigravityModelQuota>,
-        buckets: List<AntigravityQuotaResponseDto.QuotaBucket>,
-    ): List<AntigravityModelQuota> {
-        val bucketByModel = linkedMapOf<String, AntigravityQuotaResponseDto.QuotaBucket>()
-        for (bucket in buckets) {
-            val modelId = bucket.modelId ?: continue
-            bucketByModel.putIfAbsent(modelId, bucket)
+        project: String?,
+        tier: String?,
+        headers: Map<String, String>,
+    ): Result {
+        val needsVerification = models.isNotEmpty() &&
+            models.all { (it.remainingFraction ?: 0.0) >= ALL_FULL_PLACEHOLDER_FRACTION }
+        return if (!needsVerification) {
+            Result.Success(tier = tier, summary = null, models = models, projectId = project)
+        } else {
+            when (val outcome = fetchQuotaBuckets(project, headers)) {
+                is QuotaBucketsOutcome.Failure -> Result.Failure(outcome.error)
+                is QuotaBucketsOutcome.Loaded -> Result.Success(
+                    tier = tier,
+                    summary = null,
+                    models = if (outcome.buckets.none { it.remainingFraction != null }) {
+                        emptyList()
+                    } else {
+                        mergeAntigravityModels(models, outcome.buckets)
+                    },
+                    projectId = project,
+                )
+            }
         }
-        val merged = models.map { model ->
-            val bucket = bucketByModel[model.modelId] ?: return@map model
-            model.copy(
-                remainingFraction = bucket.remainingFraction ?: 0.0,
-                resetTime = bucket.resetTime ?: model.resetTime,
-            )
-        }.toMutableList()
-        val modelIds = models.mapTo(HashSet()) { it.modelId }
-        for ((modelId, bucket) in bucketByModel) {
-            if (modelId in modelIds) continue
-            merged += AntigravityModelQuota(
-                modelId = modelId,
-                label = modelId,
-                remainingFraction = bucket.remainingFraction ?: 0.0,
-                resetTime = bucket.resetTime,
-            )
-        }
-        return merged
     }
 
-    private fun pickOnboardTier(codeAssist: CodeAssistResponse?): String? {
-        if (codeAssist == null) return null
-        return codeAssist.allowedTiers.firstOrNull { it.isDefault == true && !it.id.isNullOrBlank() }?.id
-            ?: codeAssist.allowedTiers.firstOrNull { !it.id.isNullOrBlank() }?.id
-            ?: codeAssist.paidTier?.id?.takeIf { it.isNotBlank() }
-            ?: codeAssist.currentTier?.id?.takeIf { it.isNotBlank() }
-    }
-
-    private fun parseAvailableModels(body: String): List<AntigravityModelQuota>? {
-        val parsed = decode<AvailableModelsResponse>(body) ?: return null
-        return parsed.models.mapNotNull { (modelId, entry) ->
-            val quota = entry.quotaInfo ?: return@mapNotNull null
-            AntigravityModelQuota(
-                modelId = modelId,
-                label = entry.displayName?.takeIf { it.isNotBlank() }
-                    ?: entry.label?.takeIf { it.isNotBlank() }
-                    ?: modelId,
-                remainingFraction = quota.remainingFraction,
-                resetTime = quota.resetTime,
+    private suspend fun fetchAvailableModels(
+        project: String?,
+        headers: Map<String, String>,
+    ): AvailableModelsOutcome {
+        val body = antigravityProjectBody(project)
+        var resolved: AvailableModelsOutcome? = null
+        var lastError: QuotaError? = null
+        var sawPermissionDenied = false
+        for (candidateBase in listOf(baseUrl, summaryBaseUrl).distinct()) {
+            when (val attempt = tryFetchModelsAt(candidateBase, body, headers)) {
+                is AvailableModelsOutcome.TerminalFailure,
+                is AvailableModelsOutcome.Loaded,
+                -> {
+                    resolved = attempt
+                    break
+                }
+                AvailableModelsOutcome.PermissionDenied -> sawPermissionDenied = true
+                is AvailableModelsOutcome.Failed -> lastError = attempt.error
+            }
+        }
+        return resolved ?: if (sawPermissionDenied) {
+            AvailableModelsOutcome.PermissionDenied
+        } else {
+            AvailableModelsOutcome.Failed(
+                lastError ?: QuotaError.Network(diagnosticsDigest = "antigravity_network_error"),
             )
         }
     }
+
+    private suspend fun tryFetchModelsAt(
+        candidateBase: String,
+        body: String,
+        headers: Map<String, String>,
+    ): AvailableModelsOutcome =
+        try {
+            val response = httpClient.postJson("$candidateBase/v1internal:fetchAvailableModels", body, headers)
+            val terminal = terminalAuthErrorOrNull(response.statusCode, response.body)
+            when {
+                terminal != null -> AvailableModelsOutcome.TerminalFailure(terminal)
+                response.statusCode == HTTP_FORBIDDEN -> AvailableModelsOutcome.PermissionDenied
+                response.statusCode in HTTP_SUCCESS_RANGE -> parseAntigravityAvailableModels(json, response.body)
+                    ?.let(AvailableModelsOutcome::Loaded)
+                    ?: AvailableModelsOutcome.Failed(decodeFailure().error)
+                else -> AvailableModelsOutcome.Failed(
+                    QuotaError.Network(diagnosticsDigest = "antigravity_http_${response.statusCode}"),
+                )
+            }
+        } catch (_: IOException) {
+            AvailableModelsOutcome.Failed(QuotaError.Network(diagnosticsDigest = "antigravity_network_error"))
+        } catch (_: IllegalArgumentException) {
+            AvailableModelsOutcome.Failed(QuotaError.Network(diagnosticsDigest = "antigravity_invalid_request"))
+        }
+
+    private suspend fun fetchFallbackBucketsOnly(
+        project: String?,
+        tier: String?,
+        headers: Map<String, String>,
+    ): Result =
+        when (val outcome = fetchQuotaBuckets(project, headers)) {
+            is QuotaBucketsOutcome.Failure -> Result.Failure(outcome.error)
+            is QuotaBucketsOutcome.Loaded -> Result.Success(
+                tier = tier,
+                summary = null,
+                models = mergeAntigravityModels(emptyList(), outcome.buckets),
+                projectId = project,
+            )
+        }
+
+    private suspend fun fetchQuotaBuckets(
+        project: String?,
+        headers: Map<String, String>,
+    ): QuotaBucketsOutcome =
+        try {
+            val response = httpClient.postJson(
+                "$baseUrl/v1internal:retrieveUserQuota",
+                antigravityProjectBody(project),
+                headers,
+            )
+            when (response.statusCode) {
+                HTTP_UNAUTHORIZED -> QuotaBucketsOutcome.Failure(authRequired(response.statusCode).error)
+                HTTP_FORBIDDEN -> QuotaBucketsOutcome.Failure(
+                    if (isGoogleAccountVerificationError(json, response.body)) {
+                        verificationRequiredError()
+                    } else {
+                        authRequired(response.statusCode).error
+                    },
+                )
+                in HTTP_SUCCESS_RANGE -> decode<AntigravityQuotaResponseDto>(response.body)?.buckets
+                    ?.let(QuotaBucketsOutcome::Loaded)
+                    ?: QuotaBucketsOutcome.Failure(decodeFailure().error)
+                else -> QuotaBucketsOutcome.Failure(
+                    QuotaError.Network(diagnosticsDigest = "antigravity_http_${response.statusCode}"),
+                )
+            }
+        } catch (_: IOException) {
+            QuotaBucketsOutcome.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_network_error"))
+        } catch (_: IllegalArgumentException) {
+            QuotaBucketsOutcome.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_invalid_request"))
+        }
+
+    private fun terminalAuthErrorOrNull(statusCode: Int, body: String): QuotaError? =
+        when (statusCode) {
+            HTTP_UNAUTHORIZED -> authRequired(statusCode).error
+            HTTP_FORBIDDEN -> if (isGoogleAccountVerificationError(json, body)) verificationRequiredError() else null
+            else -> null
+        }
 
     private inline fun <reified T> decode(body: String): T? =
         try {
@@ -229,23 +353,6 @@ class AntigravityQuotaClient(
             null
         }
 
-    private fun projectBody(project: String?): String {
-        if (project == null) return EMPTY_BODY
-        return buildJsonObject { put("project", project) }.toString()
-    }
-
-    private fun onboardBody(tierId: String?): String = buildJsonObject {
-        tierId?.let { put("tierId", it) }
-        put(
-            "metadata",
-            buildJsonObject {
-                put("ideType", "ANTIGRAVITY")
-                put("platform", "PLATFORM_UNSPECIFIED")
-                put("pluginType", "GEMINI")
-            },
-        )
-    }.toString()
-
     private fun authRequired(statusCode: Int): Result.Failure =
         Result.Failure(
             QuotaError.AuthRequired(
@@ -254,73 +361,21 @@ class AntigravityQuotaClient(
             ),
         )
 
+    private fun verificationRequiredError(): QuotaError.AuthRequired =
+        QuotaError.AuthRequired(
+            httpStatus = HTTP_FORBIDDEN,
+            diagnosticsDigest = VERIFICATION_REQUIRED_DIGEST,
+        )
+
     private fun decodeFailure(): Result.Failure =
         Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_decode_error"))
-
-    private fun loadCodeAssistUrl(): String = "$baseUrl/v1internal:loadCodeAssist"
-
-    private fun onboardUrl(): String = "$baseUrl/v1internal:onboardUser"
-
-    private fun summaryQuotaUrl(): String = "$summaryBaseUrl/v1internal:retrieveUserQuotaSummary"
-
-    private fun fetchAvailableModelsUrl(): String = "$baseUrl/v1internal:fetchAvailableModels"
-
-    private fun retrieveQuotaUrl(): String = "$baseUrl/v1internal:retrieveUserQuota"
-
-    private sealed interface CodeAssistOutcome {
-        data class Loaded(val response: CodeAssistResponse?) : CodeAssistOutcome
-        data class Auth(val statusCode: Int) : CodeAssistOutcome
-        data object Failed : CodeAssistOutcome
-    }
-
-    private sealed interface ProjectResolution {
-        data class Found(val project: String) : ProjectResolution
-        data object Unavailable : ProjectResolution
-        data class Auth(val statusCode: Int) : ProjectResolution
-    }
-
-    @kotlinx.serialization.Serializable
-    private data class CodeAssistResponse(
-        val currentTier: TierInfo? = null,
-        val paidTier: TierInfo? = null,
-        val allowedTiers: List<TierInfo> = emptyList(),
-        val cloudaicompanionProject: ProjectRef? = null,
-        val planInfo: PlanInfo? = null,
-    ) {
-        @kotlinx.serialization.Serializable
-        data class TierInfo(val id: String? = null, val name: String? = null, val isDefault: Boolean? = null)
-
-        @kotlinx.serialization.Serializable
-        data class ProjectRef(val value: String? = null)
-
-        @kotlinx.serialization.Serializable
-        data class PlanInfo(val planType: String? = null)
-    }
-
-    @kotlinx.serialization.Serializable
-    private data class OnboardResponse(val response: OnboardPayload? = null) {
-        @kotlinx.serialization.Serializable
-        data class OnboardPayload(val cloudaicompanionProject: CodeAssistResponse.ProjectRef? = null)
-    }
-
-    @kotlinx.serialization.Serializable
-    private data class AvailableModelsResponse(val models: Map<String, ModelEntry> = emptyMap()) {
-        @kotlinx.serialization.Serializable
-        data class ModelEntry(
-            val displayName: String? = null,
-            val label: String? = null,
-            val quotaInfo: QuotaInfo? = null,
-        ) {
-            @kotlinx.serialization.Serializable
-            data class QuotaInfo(val remainingFraction: Double? = null, val resetTime: String? = null)
-        }
-    }
 
     sealed interface Result {
         data class Success(
             val tier: String?,
             val summary: AntigravityQuotaSummaryDto?,
             val models: List<AntigravityModelQuota>,
+            val projectId: String? = null,
         ) : Result
 
         data class Failure(val error: QuotaError) : Result
@@ -330,11 +385,11 @@ class AntigravityQuotaClient(
         private const val DEFAULT_BASE_URL = "https://cloudcode-pa.googleapis.com"
         private const val DEFAULT_SUMMARY_BASE_URL = "https://daily-cloudcode-pa.googleapis.com"
 
-        /** The quota endpoints require the Hub client family (Cloud Code) user agent. */
-        const val USER_AGENT = "antigravity/hub/2.9.1 android/arm64"
+        /** The quota endpoints require the Hub client family (Cloud Code) user agent >= 2.16.0 (ADR-0003). */
+        const val USER_AGENT = "antigravity/hub/2.23.1 android/arm64"
+        const val VERIFICATION_REQUIRED_DIGEST = "antigravity_verification_required_403"
         private const val LOAD_CODE_ASSIST_BODY =
             """{"metadata":{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}}"""
-        private const val EMPTY_BODY = "{}"
         private const val ALL_FULL_PLACEHOLDER_FRACTION = 0.999
         private const val PROJECT_POLL_ATTEMPTS = 5
         private const val PROJECT_POLL_DELAY_MS = 2_000L
@@ -342,4 +397,39 @@ class AntigravityQuotaClient(
         private const val HTTP_FORBIDDEN = 403
         private val HTTP_SUCCESS_RANGE = 200..299
     }
+}
+
+private sealed interface BootstrapOutcome {
+    data class Ready(val project: String?, val tier: String?) : BootstrapOutcome
+    data class TerminalFailure(val error: QuotaError) : BootstrapOutcome
+}
+
+private sealed interface CodeAssistOutcome {
+    data class Loaded(val response: AntigravityCodeAssistDto?) : CodeAssistOutcome
+    data class TerminalFailure(val error: QuotaError) : CodeAssistOutcome
+    data object Failed : CodeAssistOutcome
+}
+
+private sealed interface ProjectResolution {
+    data class Found(val project: String) : ProjectResolution
+    data object Unavailable : ProjectResolution
+    data class TerminalFailure(val error: QuotaError) : ProjectResolution
+}
+
+private sealed interface SummaryOutcome {
+    data class Found(val summary: AntigravityQuotaSummaryDto) : SummaryOutcome
+    data class TerminalFailure(val error: QuotaError) : SummaryOutcome
+    data object Unavailable : SummaryOutcome
+}
+
+private sealed interface AvailableModelsOutcome {
+    data class Loaded(val models: List<AntigravityModelQuota>) : AvailableModelsOutcome
+    data object PermissionDenied : AvailableModelsOutcome
+    data class TerminalFailure(val error: QuotaError) : AvailableModelsOutcome
+    data class Failed(val error: QuotaError) : AvailableModelsOutcome
+}
+
+private sealed interface QuotaBucketsOutcome {
+    data class Loaded(val buckets: List<AntigravityQuotaResponseDto.QuotaBucket>) : QuotaBucketsOutcome
+    data class Failure(val error: QuotaError) : QuotaBucketsOutcome
 }

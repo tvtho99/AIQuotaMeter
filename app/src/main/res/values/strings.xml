@@ -396,4 +396,15 @@
     <string name="notification_channel_app_updates_description">Alerts when a newer version is available</string>
     <string name="notification_app_update_title">Update available</string>
     <string name="notification_app_update_body_format">Version %1$s is available. Tap to view.</string>
+    <string name="auth_oauth_denied">Authorization was denied. Please try again and approve access in your browser.</string>
+    <string name="auth_oauth_timeout">Browser sign-in timed out. Tap “Re-open browser” to try again.</string>
+    <string name="auth_antigravity_verification_required">Google requires account verification. Open Antigravity, complete verification for this account, then try again.</string>
+    <string name="auth_copy_login_link">Copy login link</string>
+    <string name="auth_login_link_copied">Login link copied to clipboard.</string>
+    <string name="auth_oauth_connected_title">Account connected</string>
+    <string name="auth_oauth_connected_count_format">%1$d accounts connected in this session</string>
+    <string name="auth_oauth_add_another_hint">You can sign in to another Google account now to track multiple quotas together, or tap Done.</string>
+    <string name="auth_oauth_add_another">Add another account</string>
+    <string name="auth_oauth_done">Done</string>
+    <string name="auth_oauth_session_accounts_label">Connected in this session</string>
 </resources>

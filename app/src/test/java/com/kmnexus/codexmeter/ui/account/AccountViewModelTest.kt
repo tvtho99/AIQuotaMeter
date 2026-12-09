@@ -104,6 +104,40 @@ class AccountViewModelTest {
         val summaries = viewModel.uiState.value.accounts.single().quotaSummaries
         assertEquals(38, summaries.first { it.labelResId == R.string.account_quota_five_hour_label }.percent)
         assertEquals(59, summaries.first { it.labelResId == R.string.account_quota_weekly_label }.percent)
+        assertEquals(
+            AccountStatusTone.Success,
+            summaries.first { it.labelResId == R.string.account_quota_five_hour_label }.tone,
+        )
+    }
+
+    @Test
+    fun `quota summary tone reflects caution and warning thresholds`() = runTest {
+        val accountListUseCase = RecordingAccountListUseCase(
+            AccountListResult(
+                accounts = listOf(account("local-1")),
+                defaultAccountId = localId("local-1"),
+                latestQuotaSnapshots = mapOf(
+                    localId("local-1") to quotaSnapshot(
+                        localAccountId = "local-1",
+                        fiveHourUsedPercent = 92,
+                        weeklyUsedPercent = 75,
+                    ),
+                ),
+            ),
+        )
+        val viewModel = viewModel(accountListUseCase = accountListUseCase)
+
+        viewModel.loadAccounts()
+
+        val summaries = viewModel.uiState.value.accounts.single().quotaSummaries
+        assertEquals(
+            AccountStatusTone.Danger,
+            summaries.first { it.labelResId == R.string.account_quota_five_hour_label }.tone,
+        )
+        assertEquals(
+            AccountStatusTone.Warning,
+            summaries.first { it.labelResId == R.string.account_quota_weekly_label }.tone,
+        )
     }
 
     @Test
