@@ -73,6 +73,7 @@ data class AccountQuotaSummaryUi(
     val originalValueText: String? = null,
     val grantedText: String? = null,
     val toppedUpText: String? = null,
+    val tone: AccountStatusTone = AccountStatusTone.Neutral,
 )
 
 data class AccountAlertToggleUi(
@@ -237,6 +238,10 @@ class AccountViewModel(
             accounts.any { it.localAccountId == id }
         }
         publishState()
+    }
+
+    fun refreshLoadedAccounts() {
+        viewModelScope.launch { loadAccounts() }
     }
 
     suspend fun loadAccounts() {
@@ -586,7 +591,27 @@ class AccountViewModel(
                 originalValueText = formatProviderBalance(converted.originalBalanceAmount, converted.originalBalanceCurrency),
                 grantedText = formatProviderBalance(converted.grantedBalance, nativeCurrency),
                 toppedUpText = formatProviderBalance(converted.toppedUpBalance, nativeCurrency),
+                tone = converted.toSummaryTone(),
             )
+        }
+
+    private fun QuotaWindow.toSummaryTone(): AccountStatusTone =
+        if (displayKind == QuotaWindowDisplayKind.Balance) {
+            val amount = balanceAmount?.toDoubleOrNull()?.takeIf { it.isFinite() }
+            when {
+                amount == null -> AccountStatusTone.Neutral
+                amount <= notificationPreferences.balanceWarningThreshold -> AccountStatusTone.Danger
+                amount <= notificationPreferences.balanceCautionThreshold -> AccountStatusTone.Warning
+                else -> AccountStatusTone.Success
+            }
+        } else {
+            val percent = displayPercent
+            when {
+                percent == null -> AccountStatusTone.Neutral
+                percent <= notificationPreferences.warningThreshold -> AccountStatusTone.Danger
+                percent <= notificationPreferences.cautionThreshold -> AccountStatusTone.Warning
+                else -> AccountStatusTone.Success
+            }
         }
 
     private fun ProviderAccount.buildAlertToggles(

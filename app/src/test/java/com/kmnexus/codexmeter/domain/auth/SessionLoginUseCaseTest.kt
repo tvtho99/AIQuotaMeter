@@ -193,10 +193,155 @@ class SessionLoginUseCaseTest {
         }
     }
 
+    @Test
+    fun `oauth pkce multi-account import stores distinct identities by email and deduplicates repeat login`() =
+        runTest {
+        val oauthProviderId = ProviderId("antigravity")
+        val identities = ArrayDeque(
+            listOf(
+                Pair("sha256:alice", "alice@gmail.com"),
+                Pair("sha256:bob", "bob@gmail.com"),
+                Pair("sha256:alice", "alice@gmail.com"),
+            ),
+        )
+        val oauthImporter = object : SessionImporter by successImporter {
+            override suspend fun importFromOAuthPkce(
+                code: String,
+                verifier: String,
+                redirectUri: String,
+                account: ProviderAccount,
+            ): Result<ValidatedSessionImport> {
+                val (key, email) = identities.removeFirst()
+                val pid = ProviderAccountId(key)
+                return Result.success(
+                    ValidatedSessionImport(
+                        snapshot = snapshot(account.localAccountId).copy(
+                            providerId = oauthProviderId,
+                            providerAccountId = pid,
+                        ),
+                        sessionEnvelope = envelope(account).copy(
+                            providerId = oauthProviderId.value,
+                            providerAccountId = key,
+                        ),
+                        resolvedProviderAccountId = pid,
+                        resolvedDisplayName = email,
+                    ),
+                )
+            }
+        }
+        withUseCase(
+            initialSelection = null,
+            provider = oauthProviderId,
+            importer = oauthImporter,
+        ) { useCase, store, database ->
+            val alice = useCase.importOAuthPkce(
+                providerId = oauthProviderId,
+                providerDisplayName = "Antigravity",
+                code = "code-1",
+                verifier = "v1",
+                redirectUri = "http://127.0.0.1:1001/callback",
+            ).getOrThrow()
+            val bob = useCase.importOAuthPkce(
+                providerId = oauthProviderId,
+                providerDisplayName = "Antigravity",
+                code = "code-2",
+                verifier = "v2",
+                redirectUri = "http://127.0.0.1:1002/callback",
+            ).getOrThrow()
+
+            // Rename Alice to verify duplicate re-import preserves custom display name.
+            database.providerAccountDao().updateDisplayName(
+                providerId = oauthProviderId.value,
+                localAccountId = alice.localAccountId.value,
+                displayName = "Work Antigravity",
+                avatarInitial = "W",
+                updatedAt = fixedClock.instant().toEpochMilli(),
+            )
+
+            val aliceAgain = useCase.importOAuthPkce(
+                providerId = oauthProviderId,
+                providerDisplayName = "Antigravity",
+                code = "code-3",
+                verifier = "v3",
+                redirectUri = "http://127.0.0.1:1003/callback",
+            ).getOrThrow()
+
+            val allAccounts = database.providerAccountDao().listByProvider(oauthProviderId.value)
+            assertEquals(2, allAccounts.size)
+            assertEquals("alice@gmail.com", alice.displayName)
+            assertEquals("bob@gmail.com", bob.displayName)
+            assertEquals(alice.localAccountId, aliceAgain.localAccountId)
+            assertEquals("Work Antigravity", aliceAgain.displayName)
+            assertEquals(alice.localAccountId, store.selection?.localAccountId)
+        }
+    }
+
+    @Test
+    fun `legacy relogin rejects identity already owned by another account`() = runTest {
+        val oauthProviderId = ProviderId("antigravity")
+        val collidingImporter = object : SessionImporter by successImporter {
+            override suspend fun importFromOAuthPkce(
+                code: String,
+                verifier: String,
+                redirectUri: String,
+                account: ProviderAccount,
+            ): Result<ValidatedSessionImport> {
+                val pid = ProviderAccountId("sha256:bob")
+                return Result.success(
+                    ValidatedSessionImport(
+                        snapshot = snapshot(account.localAccountId).copy(
+                            providerId = oauthProviderId,
+                            providerAccountId = pid,
+                        ),
+                        sessionEnvelope = envelope(account).copy(
+                            providerId = oauthProviderId.value,
+                            providerAccountId = pid.value,
+                        ),
+                        resolvedProviderAccountId = pid,
+                        resolvedDisplayName = "bob@gmail.com",
+                    ),
+                )
+            }
+        }
+        withUseCase(
+            initialSelection = null,
+            provider = oauthProviderId,
+            importer = collidingImporter,
+        ) { useCase, _, database ->
+            val legacyAccount = ProviderAccount.createNew(
+                localAccountId = LocalAccountId("antigravity-legacy"),
+                providerId = oauthProviderId,
+                providerAccountId = null,
+                displayName = "Antigravity",
+                now = fixedClock.instant(),
+            )
+            val existingBob = ProviderAccount.createNew(
+                localAccountId = LocalAccountId("antigravity-bob"),
+                providerId = oauthProviderId,
+                providerAccountId = ProviderAccountId("sha256:bob"),
+                displayName = "bob@gmail.com",
+                now = fixedClock.instant(),
+            )
+            database.providerAccountDao().upsert(legacyAccount.toEntity())
+            database.providerAccountDao().upsert(existingBob.toEntity())
+
+            val result = useCase.reloginOAuthPkce(
+                localAccountId = legacyAccount.localAccountId,
+                code = "code",
+                verifier = "v",
+                redirectUri = "http://127.0.0.1:1004/callback",
+            )
+
+            assert(result.isFailure)
+            assertEquals("error_account_mismatch", result.exceptionOrNull()?.message)
+        }
+    }
+
     // --- helpers ----------------------------------------------------------------------------
 
     private suspend fun withUseCase(
         initialSelection: CurrentAccountSelection?,
+        provider: ProviderId = providerId,
         importer: SessionImporter = successImporter,
         block: suspend (SessionLoginUseCase, RecordingCurrentAccountStore, CodexMeterDatabase) -> Unit,
     ) {
@@ -205,7 +350,7 @@ class SessionLoginUseCaseTest {
             CodexMeterDatabase::class.java,
         ).build()
         val store = RecordingCurrentAccountStore(initialSelection)
-        val router = SessionImportRouter(mapOf(providerId to importer))
+        val router = SessionImportRouter(mapOf(provider to importer))
         val useCase = SessionLoginUseCase(
             importRouter = router,
             database = database,

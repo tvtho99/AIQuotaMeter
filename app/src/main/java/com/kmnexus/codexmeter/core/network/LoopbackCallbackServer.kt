@@ -131,16 +131,25 @@ class LoopbackCallbackServer(
         }
     }
 
-    private fun evaluateCallbackRequest(client: Socket, requestLine: String): Result<String> {
+    private fun evaluateCallbackRequest(client: Socket, requestLine: String): Result<String>? {
         val params = parseQuery(requestLine)
         val state = params["state"]
-        val code = params["code"]
         val stateMatches = state != null && constantTimeEquals(state, expectedState)
-        val ok = stateMatches && !code.isNullOrBlank()
-        writeResponse(client, status = "200 OK", body = if (ok) SUCCESS_BODY else FAILURE_BODY)
+        if (!stateMatches) {
+            writeResponse(client, status = "400 Bad Request", body = FAILURE_BODY)
+            return null
+        }
+        val oauthError = params["error"]?.takeIf { it.isNotBlank() }
+        val code = params["code"]?.takeIf { it.isNotBlank() }
+        val ok = oauthError == null && code != null
+        writeResponse(
+            client,
+            status = if (ok) "200 OK" else "400 Bad Request",
+            body = if (ok) SUCCESS_BODY else FAILURE_BODY,
+        )
         return when {
-            !stateMatches -> Result.failure(IllegalStateException("OAuth state mismatch"))
-            code.isNullOrBlank() -> Result.failure(IllegalStateException("OAuth callback missing code"))
+            oauthError != null -> Result.failure(IllegalStateException("oauth_denied"))
+            code == null -> Result.failure(IllegalStateException("oauth_code_missing"))
             else -> Result.success(code)
         }
     }
@@ -170,6 +179,9 @@ class LoopbackCallbackServer(
             val header = "HTTP/1.1 $status\r\n" +
                 "Content-Type: text/html; charset=utf-8\r\n" +
                 "Cache-Control: no-store\r\n" +
+                "Content-Security-Policy: default-src 'none'\r\n" +
+                "Referrer-Policy: no-referrer\r\n" +
+                "X-Content-Type-Options: nosniff\r\n" +
                 "Connection: close\r\n" +
                 "Content-Length: ${payload.size}\r\n\r\n"
             client.getOutputStream().apply {

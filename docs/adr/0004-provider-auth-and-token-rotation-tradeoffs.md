@@ -30,5 +30,5 @@
 - **bigmodel / z.ai**: `ZaiBalanceClient` 对 HTTP 200 下响应体返回 `1000` / `1001` / `401` 映射为重登错误；`ZaiBalanceMapper` 使用 `BigDecimal` 格式化两位小数以处理 `0E-9` 科学计数法。`ZaiQuotaClient` 与 `GrokBillingClient` 采用 JSON 树防御解析，容忍缺字段与数字/字符串类型漂移。
 - **MiniMax**: `current_*_usage_count` 表示剩余额度（`used = total - remaining`），`total_count == 0` 时改用百分比字段；过滤 `status == 3`（无权限能力，避免未订阅功能显示 100% 虚高）。
 - **Kimi / Kimi Code**: 周期配额在接口未上报真实周期长度时保持中性周期标签，不伪造周/月时长。
-- **高权限 OAuth scope 说明**：受限于上游官方第一方客户端注册约束，Claude 请求 `org:create_api_key user:profile user:inference`、Antigravity 请求 `cloud-platform` 与 `userinfo.email`、Grok 请求 `openid profile email offline_access grok-cli:access api:access`；这些刷新令牌在后台静默刷新需求下不启用逐次生物识别弹窗（见 ADR-0001），使用前应充分评估账户风险。
+- **高权限 OAuth scope 与多账号说明**：受限于上游官方第一方客户端注册约束，Claude 请求 `org:create_api_key user:profile user:inference`、Antigravity 请求 `cloud-platform`、`userinfo.email`、`userinfo.profile`、`cclog` 与 `experimentsandconfigs`（并附带 `access_type=offline` 与 `prompt=select_account consent` 以支持连续选择多个 Google 账号且稳定签发 refresh token；回调 loopback 忽略不匹配 `state` 的外部请求而不中断有效登录流；通过 `userinfo` 归一化邮箱派生 `sha256` `providerAccountId` 实现同账号幂等更新与重登校验）、Grok 请求 `openid profile email offline_access grok-cli:access api:access`；这些刷新令牌在后台静默刷新需求下不启用逐次生物识别弹窗（见 ADR-0001），使用前应充分评估账户风险。
 - **已移除遗留类型**：旧路径 `ApiKeyLoginUseCase` 已删除，生产与测试统一使用 `SessionLoginUseCase` 执行带边界锁与 `NonCancellable` 补偿的凭证提交。

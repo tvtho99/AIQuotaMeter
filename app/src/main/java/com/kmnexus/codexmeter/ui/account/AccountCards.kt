@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -173,6 +174,12 @@ internal fun AccountCard(
                     )
                 }
             }
+            if (!account.isExpanded && account.quotaSummaries.isNotEmpty()) {
+                CollapsedQuotaPreviewGrid(
+                    summaries = account.quotaSummaries,
+                    onClick = { onToggleExpanded(account.id) },
+                )
+            }
             AccountDetailsDrawer(
                 account = account,
                 animatorsEnabled = animatorsEnabled,
@@ -184,6 +191,80 @@ internal fun AccountCard(
         }
     }
 }
+
+@Composable
+private fun CollapsedQuotaPreviewGrid(
+    summaries: List<AccountQuotaSummaryUi>,
+    onClick: () -> Unit,
+) {
+    val visibleSummaries = summaries.take(MAX_COLLAPSED_QUOTA_PILLS)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(CodexMeterSpacing.sm),
+    ) {
+        visibleSummaries.chunked(2).forEach { rowSummaries ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(CodexMeterSpacing.sm),
+            ) {
+                rowSummaries.forEach { summary ->
+                    CollapsedQuotaPreviewPill(
+                        summary = summary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (rowSummaries.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollapsedQuotaPreviewPill(
+    summary: AccountQuotaSummaryUi,
+    modifier: Modifier = Modifier,
+) {
+    val valueText = summary.valueText
+        ?: summary.percent?.let { stringResource(R.string.account_quota_percent_format, it) }
+        ?: stringResource(R.string.account_quota_placeholder_no_data)
+    val valueColor = when (summary.tone) {
+        AccountStatusTone.Danger -> CodexMeterTheme.colors.danger
+        AccountStatusTone.Warning -> CodexMeterTheme.colors.warning
+        AccountStatusTone.Success,
+        AccountStatusTone.Neutral,
+        -> MaterialTheme.colorScheme.onSurface
+    }
+    Row(
+        modifier = modifier
+            .clip(CodexMeterShapes.sm)
+            .background(CodexMeterTheme.colors.surfaceSoft)
+            .border(1.dp, CodexMeterTheme.colors.border, CodexMeterShapes.sm)
+            .padding(horizontal = CodexMeterSpacing.md, vertical = CodexMeterSpacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(CodexMeterSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(summary.labelResId),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = valueText,
+            style = MaterialTheme.typography.labelLarge,
+            color = valueColor,
+            maxLines = 1,
+        )
+    }
+}
+
+private const val MAX_COLLAPSED_QUOTA_PILLS = 4
 
 @Composable
 private fun AccountExpandIconButton(

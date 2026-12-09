@@ -52,6 +52,9 @@ internal fun mapSafeAuthErrorMessage(
         "oauth_state_mismatch",
         "OAuth state mismatch",
         -> R.string.auth_callback_state_mismatch
+        "oauth_denied" -> R.string.auth_oauth_denied
+        "oauth_loopback_timeout" -> R.string.auth_oauth_timeout
+        "antigravity_verification_required" -> R.string.auth_antigravity_verification_required
         else -> fallbackResId
     }
     return context.getString(resId)

@@ -2,11 +2,14 @@ package com.kmnexus.codexmeter.providers
 
 import com.kmnexus.codexmeter.data.secure.ProviderSessionEnvelope
 import com.kmnexus.codexmeter.domain.model.ProviderAccount
+import com.kmnexus.codexmeter.domain.model.ProviderAccountId
 import com.kmnexus.codexmeter.domain.quota.QuotaSnapshot
 
 data class ValidatedSessionImport(
     val snapshot: QuotaSnapshot,
     val sessionEnvelope: ProviderSessionEnvelope,
+    val resolvedProviderAccountId: ProviderAccountId? = null,
+    val resolvedDisplayName: String? = null,
 )
 
 interface SessionImporter {

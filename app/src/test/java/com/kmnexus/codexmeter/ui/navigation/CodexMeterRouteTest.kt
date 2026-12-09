@@ -117,4 +117,22 @@ class CodexMeterRouteTest {
         )
         assertEquals(reservedChars, AddAccountEntryMode.fromRouteValue(reservedChars.routeValue))
     }
+
+    @Test
+    fun `antigravity oauth url forces google account chooser and offline consent`() {
+        val url = buildAntigravityAuthorizationUrl(
+            redirectUri = "http://127.0.0.1:43210/callback",
+            codeChallenge = "challenge-xyz",
+            state = "state-abc",
+        )
+
+        assertEquals(true, url.startsWith("https://accounts.google.com/o/oauth2/v2/auth?"))
+        assertEquals(true, url.contains("access_type=offline"))
+        assertEquals(true, url.contains("prompt=select_account%20consent"))
+        assertEquals(true, url.contains("code_challenge=challenge-xyz"))
+        assertEquals(true, url.contains("code_challenge_method=S256"))
+        assertEquals(true, url.contains("state=state-abc"))
+        assertEquals(true, url.contains("userinfo.email"))
+        assertEquals(true, url.contains("userinfo.profile"))
+    }
 }

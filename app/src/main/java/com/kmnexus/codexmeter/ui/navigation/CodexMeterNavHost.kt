@@ -429,6 +429,10 @@ fun CodexMeterNavHost(
                                 entryMode.providerId.value,
                                 entryMode.reloginAccountId?.value,
                             ) { mutableIntStateOf(0) }
+                            var connectedAccounts by rememberSaveable(
+                                entryMode.providerId.value,
+                                entryMode.reloginAccountId?.value,
+                            ) { mutableStateOf<List<String>>(emptyList()) }
                             val pkceParams = remember(
                                 entryMode.providerId,
                                 entryMode.reloginAccountId,
@@ -454,6 +458,7 @@ fun CodexMeterNavHost(
                                     providerId = entryMode.providerId,
                                     codeChallenge = codeChallenge,
                                     state = state,
+                                    allowAddAnother = entryMode.reloginAccountId == null,
                                     onSessionCleared = { attemptNonce += 1 },
                                 )
                             }
@@ -477,11 +482,22 @@ fun CodexMeterNavHost(
                                                 code = code,
                                                 verifier = codeVerifier,
                                                 redirectUri = redirectUri.orEmpty(),
-                                            ).map { }
+                                            ).map { savedAccount ->
+                                                if (savedAccount.displayName !in connectedAccounts) {
+                                                    connectedAccounts = connectedAccounts + savedAccount.displayName
+                                                }
+                                            }
                                         }
                                     },
-                                    onBack = { navController.popBackStack() },
+                                    onBack = {
+                                        if (connectedAccounts.isNotEmpty()) {
+                                            navigateToAccountAfterSave()
+                                        } else {
+                                            navController.popBackStack()
+                                        }
+                                    },
                                     onSaved = { navigateToAccountAfterSave() },
+                                    connectedAccounts = connectedAccounts,
                                 )
                             } else {
                                 StubAuthScreen(
@@ -880,12 +896,31 @@ private const val ANTIGRAVITY_OAUTH_ENDPOINT = "https://accounts.google.com/o/oa
 private const val ANTIGRAVITY_OAUTH_CLIENT_ID =
     "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
 private const val ANTIGRAVITY_OAUTH_SCOPE =
-    "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email"
+    "https://www.googleapis.com/auth/cloud-platform " +
+        "https://www.googleapis.com/auth/userinfo.email " +
+        "https://www.googleapis.com/auth/userinfo.profile " +
+        "https://www.googleapis.com/auth/cclog " +
+        "https://www.googleapis.com/auth/experimentsandconfigs"
+
+internal fun buildAntigravityAuthorizationUrl(
+    redirectUri: String,
+    codeChallenge: String,
+    state: String,
+): String =
+    buildOAuthUrl(
+        ANTIGRAVITY_OAUTH_ENDPOINT,
+        ANTIGRAVITY_OAUTH_CLIENT_ID,
+        redirectUri,
+        ANTIGRAVITY_OAUTH_SCOPE,
+        codeChallenge,
+        state,
+    ) + "&access_type=offline&prompt=select_account%20consent"
 
 private fun buildPkceAuthConfig(
     providerId: ProviderId,
     codeChallenge: String,
     state: String,
+    allowAddAnother: Boolean = false,
     onSessionCleared: () -> Unit,
 ): WebViewAuthConfig? =
     when (providerId.value) {
@@ -917,15 +952,14 @@ private fun buildPkceAuthConfig(
             providerId = providerId,
             expectedState = state,
             authorizationUrlForRedirect = { redirectUri ->
-                buildOAuthUrl(
-                    ANTIGRAVITY_OAUTH_ENDPOINT,
-                    ANTIGRAVITY_OAUTH_CLIENT_ID,
-                    redirectUri,
-                    ANTIGRAVITY_OAUTH_SCOPE,
-                    codeChallenge,
-                    state,
-                ) + "&access_type=offline"
+                buildAntigravityAuthorizationUrl(
+                    redirectUri = redirectUri,
+                    codeChallenge = codeChallenge,
+                    state = state,
+                )
             },
+            allowAddAnother = allowAddAnother,
+            onStartAnotherAttempt = onSessionCleared,
         )
         else -> null
     }
