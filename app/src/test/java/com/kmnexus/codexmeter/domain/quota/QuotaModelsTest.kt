@@ -160,7 +160,7 @@ class QuotaModelsTest {
     }
 
     @Test
-    fun `canAlert allows depleted percent, multi-model, and usage count windows while preserving zero balance contract`() {
+    fun `canAlert allows depleted percent, multi-model, usage count, and zero balance windows`() {
         val depletedPercent = quotaWindow(usedPercent = 100, availability = QuotaWindowAvailability.Depleted)
         assertTrue(depletedPercent.canAlert())
         assertFalse(depletedPercent.copy(resetAt = null).canAlert())
@@ -194,7 +194,8 @@ class QuotaModelsTest {
             displayKind = QuotaWindowDisplayKind.Balance,
             balanceAmount = "0.00",
         )
-        assertFalse(zeroDepletedBalance.canAlert())
+        assertTrue(zeroDepletedBalance.canAlert())
+        assertFalse(zeroDepletedBalance.copy(balanceAmount = "-0.01").canAlert())
         assertTrue(zeroDepletedBalance.copy(balanceAmount = "1.50").canAlert())
         assertFalse(depletedPercent.copy(availability = QuotaWindowAvailability.Missing).canAlert())
     }

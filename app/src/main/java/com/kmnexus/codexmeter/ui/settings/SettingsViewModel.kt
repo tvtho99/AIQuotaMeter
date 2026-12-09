@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.kmnexus.codexmeter.BuildConfig
 import com.kmnexus.codexmeter.R
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.domain.account.AccountListUseCase
 import com.kmnexus.codexmeter.domain.account.NoopAccountListUseCase
 import com.kmnexus.codexmeter.domain.diagnostics.DiagnosticsRedactor
@@ -352,7 +353,9 @@ class SettingsViewModel(
     private val notificationPreferenceWriteMutex = Mutex()
     private var notificationPreferenceWritesInFlight = 0
     private var notificationPreferenceWritesCommitted = 0
+    private var notificationPreferencesLoaded = false
     private var latestNotificationPreferences = NotificationPreferences()
+    private var isDownloadingUpdate = false
 
     private var retentionStoreWriteVersion = 0
     private var currencyStoreWriteVersion = 0
@@ -441,26 +444,35 @@ class SettingsViewModel(
     }
 
     private suspend fun loadAndApplyWindowChoices(selection: SettingsNotificationAccountSelection?) {
-        val providerId = selection?.providerId
-        val localAccountId = selection?.localAccountId
-        val choices = notificationWindowChoicesLoader.windowChoices(providerId, localAccountId)
-            .map { it.toSettingsNotificationWindowChoice() }
-        if (!_uiState.value.persistentNotification.accountSelection.sameAccountAs(selection)) return
-        var needsPersist = false
-        var resolvedWindowId: QuotaWindowId? = null
+        val choices = suspendRunCatching {
+            notificationWindowChoicesLoader.windowChoices(selection?.providerId, selection?.localAccountId)
+        }.getOrNull()?.map { it.toSettingsNotificationWindowChoice() }
+        if (choices == null || !_uiState.value.persistentNotification.accountSelection.sameAccountAs(selection)) {
+            return
+        }
+        val persistedWindowId = applyWindowChoicesToState(selection, choices)
+        if (persistedWindowId != null) {
+            persistNotificationPreferences { stored ->
+                stored.withWindowIfStillBound(selection, persistedWindowId)
+            }
+        }
+    }
+
+    private fun applyWindowChoicesToState(
+        selection: SettingsNotificationAccountSelection?,
+        choices: List<SettingsNotificationWindowChoice>,
+    ): QuotaWindowId? {
+        var persistedWindowId: QuotaWindowId? = null
         update { state ->
             if (!state.persistentNotification.accountSelection.sameAccountAs(selection)) {
                 return@update state
             }
             val currentId = state.persistentNotification.selectedWindowId
-            val resolvedId = if (choices.isNotEmpty() && choices.none { it.windowId == currentId }) {
-                choices.first().windowId
-            } else {
-                currentId
-            }
+            val resolvedId = choices.firstOrNull()?.windowId
+                ?.takeIf { choices.none { choice -> choice.windowId == currentId } }
+                ?: currentId
             if (choices.isNotEmpty() && resolvedId != currentId) {
-                needsPersist = true
-                resolvedWindowId = resolvedId
+                persistedWindowId = resolvedId
             }
             state.copy(
                 persistentNotification = state.persistentNotification.copy(
@@ -469,42 +481,60 @@ class SettingsViewModel(
                 ),
             )
         }
-        val finalWindowId = resolvedWindowId
-        if (needsPersist && finalWindowId != null) {
-            persistNotificationPreferences { stored ->
-                val bound = stored.persistentNotificationAccount
-                val stillBound = when {
-                    selection == null -> bound == null
-                    bound == null -> false
-                    else -> bound.providerId == selection.providerId &&
-                        bound.localAccountId == selection.localAccountId
-                }
-                if (stillBound) {
-                    stored.copy(persistentNotificationWindowId = finalWindowId)
-                } else {
-                    stored
-                }
-            }
+        return persistedWindowId
+    }
+
+    private fun NotificationPreferences.withWindowIfStillBound(
+        selection: SettingsNotificationAccountSelection?,
+        windowId: QuotaWindowId,
+    ): NotificationPreferences {
+        val bound = persistentNotificationAccount
+        val stillBound = when {
+            selection == null -> bound == null
+            bound == null -> false
+            else -> bound.providerId == selection.providerId &&
+                bound.localAccountId == selection.localAccountId
         }
+        return if (stillBound) copy(persistentNotificationWindowId = windowId) else this
+    }
+
+    private fun SettingsNotificationAccountSelection?.sameAccountAs(
+        other: SettingsNotificationAccountSelection?,
+    ): Boolean = when {
+        this == null -> other == null
+        other == null -> false
+        else -> providerId == other.providerId && localAccountId == other.localAccountId
     }
 
     fun setBackgroundRefreshEnabled(enabled: Boolean) {
+        notificationPreferenceWritesInFlight += 1
         update { state ->
             state.copy(refresh = state.refresh.copy(backgroundRefreshEnabled = enabled))
+        }
+        viewModelScope.launch {
+            val updated = persistNotificationPreferences(releasesLocalEdit = true) {
+                it.copy(backgroundRefreshEnabled = enabled)
+            } ?: latestNotificationPreferences
+            backgroundRefreshScheduler.applyIntervalMinutes(
+                if (enabled) updated.backgroundRefreshIntervalMinutes else 0,
+            )
         }
     }
 
     fun updateRefreshInterval(interval: SettingsRefreshInterval) {
         notificationPreferenceWritesInFlight += 1
+        val refreshEnabled = _uiState.value.refresh.backgroundRefreshEnabled
         update { state ->
             state.copy(
                 refresh = state.refresh.copy(interval = interval),
                 pendingChoiceDialog = null,
             )
         }
-        backgroundRefreshScheduler.applyIntervalMinutes(interval.minutes)
+        backgroundRefreshScheduler.applyIntervalMinutes(if (refreshEnabled) interval.minutes else 0)
         viewModelScope.launch {
-            persistNotificationPreferences(releasesLocalEdit = true) { it.copy(backgroundRefreshIntervalMinutes = interval.minutes) }
+            persistNotificationPreferences(releasesLocalEdit = true) {
+                it.copy(backgroundRefreshIntervalMinutes = interval.minutes)
+            }
         }
     }
 
@@ -512,7 +542,9 @@ class SettingsViewModel(
         currencyStoreWriteVersion += 1
         update { it.copy(currency = it.currency.copy(targetCurrency = currency), pendingChoiceDialog = null) }
         viewModelScope.launch {
-            currencyPreferenceStore.updateCurrencyPreferences(CurrencyPreferences(currency))
+            suspendRunCatching {
+                currencyPreferenceStore.updateCurrencyPreferences(CurrencyPreferences(currency))
+            }
         }
     }
 
@@ -520,14 +552,16 @@ class SettingsViewModel(
         themeStoreWriteVersion += 1
         update { it.copy(appearance = it.appearance.copy(themeMode = mode)) }
         viewModelScope.launch {
-            appearancePreferenceStore.setThemeMode(mode)
+            suspendRunCatching {
+                appearancePreferenceStore.setThemeMode(mode)
+            }
         }
     }
 
     fun loadSettings() {
         viewModelScope.launch {
             val retentionVersionBeforeRead = retentionStoreWriteVersion
-            runCatching {
+            suspendRunCatching {
                 retentionPreferenceStore.retentionPreference().toSettingsRetentionOption()
             }.onSuccess { retention ->
                 if (retentionStoreWriteVersion == retentionVersionBeforeRead) {
@@ -540,7 +574,7 @@ class SettingsViewModel(
                     }
                 }
             }
-            runCatching {
+            suspendRunCatching {
                 accountListUseCase.loadAccounts()
             }.onSuccess { accountList ->
                 update { state ->
@@ -564,7 +598,7 @@ class SettingsViewModel(
                     )
                 }
             }
-            runCatching {
+            suspendRunCatching {
                 backgroundRefreshStatusReader.latestBackgroundRefreshStatus()
             }.onSuccess { status ->
                 update { state ->
@@ -574,7 +608,7 @@ class SettingsViewModel(
                 }
             }
             val currencyVersionBeforeRead = currencyStoreWriteVersion
-            runCatching {
+            suspendRunCatching {
                 currencyPreferenceStore.currencyPreferences()
             }.onSuccess { currencyPreferences ->
                 if (currencyStoreWriteVersion == currencyVersionBeforeRead) {
@@ -586,7 +620,7 @@ class SettingsViewModel(
                 }
             }
             val themeVersionBeforeRead = themeStoreWriteVersion
-            runCatching {
+            suspendRunCatching {
                 appearancePreferenceStore.themeMode.first()
             }.onSuccess { themeMode ->
                 if (themeStoreWriteVersion == themeVersionBeforeRead) {
@@ -596,13 +630,14 @@ class SettingsViewModel(
                 }
             }
             val writesCommittedBeforeRead = notificationPreferenceWritesCommitted
-            runCatching {
+            suspendRunCatching {
                 notificationPreferenceStore.notificationPreferences()
             }.onSuccess { preferences ->
                 if (notificationPreferenceWritesInFlight == 0 &&
                     notificationPreferenceWritesCommitted == writesCommittedBeforeRead
                 ) {
                     latestNotificationPreferences = preferences
+                    notificationPreferencesLoaded = true
                     update { state ->
                         val resolvedAccountSelection = preferences.persistentNotificationAccount
                             .toSettingsNotificationAccountSelection(
@@ -616,6 +651,7 @@ class SettingsViewModel(
                             ),
                             alerts = preferences.toSettingsAlertsUi(),
                             refresh = state.refresh.copy(
+                                backgroundRefreshEnabled = preferences.backgroundRefreshEnabled,
                                 interval = SettingsRefreshInterval.fromMinutes(
                                     preferences.backgroundRefreshIntervalMinutes,
                                 ),
@@ -627,7 +663,7 @@ class SettingsViewModel(
                 }
             }
             val updatePrefsVersionBeforeRead = updatePrefsStoreWriteVersion
-            runCatching {
+            suspendRunCatching {
                 updatePreferenceStore.preferences()
             }.onSuccess { prefs ->
                 if (updatePrefsStoreWriteVersion == updatePrefsVersionBeforeRead) {
@@ -635,7 +671,7 @@ class SettingsViewModel(
                         AppVersionComparator.isRemoteVersionNewer(currentVersionName, it.versionName)
                     }
                     if (available == null && prefs.availableUpdate != null) {
-                        runCatching {
+                        suspendRunCatching {
                             updatePrefsStoreWriteVersion += 1
                             updatePreferenceStore.setAvailableUpdate(null)
                         }
@@ -657,7 +693,7 @@ class SettingsViewModel(
     fun updateRetention(retention: SettingsRetentionOption) {
         retentionStoreWriteVersion += 1
         viewModelScope.launch {
-            runCatching {
+            suspendRunCatching {
                 retentionPreferenceStore.updateRetentionPreference(retention.toRetentionPreference())
             }.onSuccess {
                 update { state ->
@@ -703,7 +739,7 @@ class SettingsViewModel(
     fun confirmDataAction() {
         val action = _uiState.value.data.pendingAction ?: return
         viewModelScope.launch {
-            val result = runCatching {
+            val result = suspendRunCatching {
                 when (action) {
                     SettingsPendingDataAction.ClearCurrentHistory ->
                         quotaHistoryClearUseCase.clearCurrentAccountHistory()
@@ -725,8 +761,11 @@ class SettingsViewModel(
         }
     }
 
-    suspend fun copyDiagnostics(): SettingsDiagnosticsCopyModel =
-        copyDiagnostics(diagnosticsReader.diagnosticsInput())
+    suspend fun copyDiagnostics(): SettingsDiagnosticsCopyModel {
+        val input = suspendRunCatching { diagnosticsReader.diagnosticsInput() }
+            .getOrElse { SettingsDiagnosticsInput() }
+        return copyDiagnostics(input)
+    }
 
     fun copyDiagnostics(input: SettingsDiagnosticsInput): SettingsDiagnosticsCopyModel {
         val copyModel = buildDiagnosticsCopyModel(input)
@@ -762,7 +801,7 @@ class SettingsViewModel(
             )
         }
         viewModelScope.launch {
-            val result = runCatching {
+            val result = suspendRunCatching {
                 appUpdateChecker.checkForUpdate(currentVersionName)
             }.getOrElse {
                 AppUpdateCheckResult.Failure("app_update_check_failed")
@@ -770,12 +809,12 @@ class SettingsViewModel(
             update { state -> state.copy(update = result.toSettingsUpdateUi(state.update)) }
             when (result) {
                 is AppUpdateCheckResult.UpdateAvailable ->
-                    runCatching {
+                    suspendRunCatching {
                         updatePrefsStoreWriteVersion += 1
                         updatePreferenceStore.setAvailableUpdate(result.update)
                     }
                 AppUpdateCheckResult.UpToDate ->
-                    runCatching {
+                    suspendRunCatching {
                         updatePrefsStoreWriteVersion += 1
                         updatePreferenceStore.setAvailableUpdate(null)
                     }
@@ -795,7 +834,7 @@ class SettingsViewModel(
         update { state -> state.copy(update = state.update.copy(autoCheckEnabled = enabled)) }
         updateCheckScheduler.setAutoCheckEnabled(enabled)
         viewModelScope.launch {
-            runCatching { updatePreferenceStore.setAutoCheckEnabled(enabled) }
+            suspendRunCatching { updatePreferenceStore.setAutoCheckEnabled(enabled) }
         }
     }
 
@@ -803,14 +842,22 @@ class SettingsViewModel(
         updatePrefsStoreWriteVersion += 1
         update { state -> state.copy(update = state.update.copy(notifyOnUpdateEnabled = enabled)) }
         viewModelScope.launch {
-            runCatching { updatePreferenceStore.setNotifyOnUpdateEnabled(enabled) }
+            suspendRunCatching { updatePreferenceStore.setNotifyOnUpdateEnabled(enabled) }
         }
     }
 
     fun showAvailableUpdateDialog() {
         viewModelScope.launch {
-            val available = runCatching { updatePreferenceStore.preferences().availableUpdate }
+            val available = suspendRunCatching { updatePreferenceStore.preferences().availableUpdate }
                 .getOrNull() ?: _uiState.value.update.availableUpdate ?: return@launch
+            if (!AppVersionComparator.isRemoteVersionNewer(currentVersionName, available.versionName)) {
+                suspendRunCatching {
+                    updatePrefsStoreWriteVersion += 1
+                    updatePreferenceStore.setAvailableUpdate(null)
+                }
+                update { state -> state.copy(update = state.update.copy(availableUpdate = null)) }
+                return@launch
+            }
             update { state ->
                 state.copy(update = state.update.copy(pendingUpdate = available))
             }
@@ -818,15 +865,21 @@ class SettingsViewModel(
     }
 
     fun downloadPendingUpdate() {
+        if (isDownloadingUpdate) return
         val pendingUpdate = _uiState.value.update.pendingUpdate ?: return
+        isDownloadingUpdate = true
         viewModelScope.launch {
-            val result = runCatching {
-                appUpdateDownloader.download(pendingUpdate)
-            }.getOrElse {
-                AppUpdateDownloadResult.Failure("app_update_download_failed")
-            }
-            update { state ->
-                state.copy(update = result.toSettingsUpdateUi(state.update))
+            try {
+                val result = suspendRunCatching {
+                    appUpdateDownloader.download(pendingUpdate)
+                }.getOrElse {
+                    AppUpdateDownloadResult.Failure("app_update_download_failed")
+                }
+                update { state ->
+                    state.copy(update = result.toSettingsUpdateUi(state.update))
+                }
+            } finally {
+                isDownloadingUpdate = false
             }
         }
     }
@@ -994,23 +1047,34 @@ class SettingsViewModel(
     private suspend fun persistNotificationPreferences(
         releasesLocalEdit: Boolean = false,
         transform: (NotificationPreferences) -> NotificationPreferences,
-    ) {
+    ): NotificationPreferences? =
         notificationPreferenceWriteMutex.withLock {
             try {
-                val nextPreferences = transform(latestNotificationPreferences)
-                runCatching {
-                    notificationPreferenceStore.updateNotificationPreferences(nextPreferences)
-                }.onSuccess {
-                    latestNotificationPreferences = nextPreferences
-                    notificationPreferenceWritesCommitted += 1
+                if (!notificationPreferencesLoaded) {
+                    suspendRunCatching {
+                        notificationPreferenceStore.notificationPreferences()
+                    }.onSuccess { stored ->
+                        latestNotificationPreferences = stored
+                        notificationPreferencesLoaded = true
+                    }
                 }
+                val nextPreferences = transform(latestNotificationPreferences)
+                suspendRunCatching {
+                    notificationPreferenceStore.updateNotificationPreferences(nextPreferences)
+                }.fold(
+                    onSuccess = {
+                        latestNotificationPreferences = nextPreferences
+                        notificationPreferenceWritesCommitted += 1
+                        nextPreferences
+                    },
+                    onFailure = { null },
+                )
             } finally {
                 if (releasesLocalEdit && notificationPreferenceWritesInFlight > 0) {
                     notificationPreferenceWritesInFlight -= 1
                 }
             }
         }
-    }
 }
 
 private fun AppUpdateCheckResult.toSettingsUpdateUi(previous: SettingsUpdateUi): SettingsUpdateUi =
@@ -1076,14 +1140,6 @@ private fun NotificationWindowChoice.toSettingsNotificationWindowChoice(): Setti
         windowId = windowId,
         labelResId = quotaWindowLabelRes(windowId.value, limitWindowSeconds),
     )
-
-private fun SettingsNotificationAccountSelection?.sameAccountAs(
-    other: SettingsNotificationAccountSelection?,
-): Boolean = when {
-    this == null -> other == null
-    other == null -> false
-    else -> providerId == other.providerId && localAccountId == other.localAccountId
-}
 
 private fun SettingsNotificationAccountSelection?.toNotificationAccountSelection(): NotificationAccountSelection? =
     this?.let {

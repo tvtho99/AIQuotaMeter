@@ -66,26 +66,43 @@ object DiagnosticsRedactor {
     )
 
     private val patterns = listOf(
+        Regex("eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{5,}"),
+        Regex("(?:sk|sess)-[A-Za-z0-9_-]{16,}"),
         Regex(
             "[^\\s?]*(?:auth|oauth|callback)[^\\s?]*\\?(?=[^\\s]*\\berror=)[^\\s]+",
             RegexOption.IGNORE_CASE,
         ),
         Regex(
-            "[^\\s?]+\\?(?=[^\\s]*\\b(code|state|access_token|refresh_token|id_token)=)[^\\s]+",
+            "[^\\s?]+\\?(?=[^\\s]*\\b(code|state|code_verifier|access_token|" +
+                "refresh_token|id_token|api_key|client_secret)=)[^\\s]+",
             RegexOption.IGNORE_CASE,
         ),
         Regex(
-            "(?=[^\\s]*(?<![A-Za-z0-9_])(code|access_token|refresh_token|id_token)=)([A-Za-z_][A-Za-z0-9_]*=[^&\\s]+&?)+",
+            "(?=[^\\s]*(?<![A-Za-z0-9_])(code|code_verifier|access_token|refresh_token|" +
+                "id_token|api_key|client_secret|device_code|device_auth_id)=)" +
+                "([A-Za-z_][A-Za-z0-9_]*=[^&\\s]+&?)+",
             RegexOption.IGNORE_CASE,
         ),
         Regex("\\b(auth(?:orization)? code)\\s*[:=]\\s*[^\\s,}]+", RegexOption.IGNORE_CASE),
-        Regex("Bearer\\s+[^\\s,}]+", RegexOption.IGNORE_CASE),
+        Regex("\\b(?:Bearer|Basic)\\s+[^\\s,}]+", RegexOption.IGNORE_CASE),
         Regex(
-            "\\\"(access_token|refresh_token|id_token|accessToken|refreshToken|idToken|code|cookie)\\\"\\s*:\\s*\\\"[^\\\"]*\\\"",
+            "\\\"(access_token|refresh_token|id_token|accessToken|refreshToken|idToken|" +
+                "api_key|apiKey|client_secret|clientSecret|code_verifier|codeVerifier|" +
+                "device_auth_id|deviceAuthId|device_code|deviceCode|session_token|" +
+                "sessionToken|password|code|cookie|set-cookie)\\\"\\s*:\\s*\\\"[^\\\"]*\\\"",
             RegexOption.IGNORE_CASE,
         ),
-        Regex("(Authorization|Cookie):\\s*[^\\n]+", RegexOption.IGNORE_CASE),
-        Regex("(?<![A-Za-z0-9_])(code|access_token|refresh_token|id_token)=([^&\\s]+)", RegexOption.IGNORE_CASE),
+        Regex(
+            "(Proxy-Authorization|Authorization|Set-Cookie|Cookie|X-Api-Key|Api-Key):\\s*[^\\n]+",
+            RegexOption.IGNORE_CASE,
+        ),
+        Regex(
+            "(?<![A-Za-z0-9_])(code|code_verifier|codeVerifier|access_token|refresh_token|" +
+                "id_token|api_key|apiKey|client_secret|clientSecret|device_auth_id|" +
+                "deviceAuthId|device_code|deviceCode|session_token|sessionToken|" +
+                "WorkosCursorSessionToken|kimi-auth)=([^&;\\s]+)",
+            RegexOption.IGNORE_CASE,
+        ),
     )
 
     fun redact(input: String): String {
@@ -113,7 +130,9 @@ object DiagnosticsRedactor {
                     }
                     text.contains(":") -> text.substringBefore(":") + ": $REDACTED"
                     text.contains("=") -> text.substringBefore("=") + "=$REDACTED"
-                    else -> "Bearer $REDACTED"
+                    text.startsWith("Bearer ", ignoreCase = true) -> "Bearer $REDACTED"
+                    text.startsWith("Basic ", ignoreCase = true) -> "Basic $REDACTED"
+                    else -> REDACTED
                 }
             }
         }

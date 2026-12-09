@@ -1,6 +1,7 @@
 package com.kmnexus.codexmeter.providers.kimi.network
 
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
+import com.kmnexus.codexmeter.core.network.sanitizeHeaderValue
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
 import com.kmnexus.codexmeter.providers.kimi.auth.KimiJwtClaims
 import com.kmnexus.codexmeter.providers.kimi.dto.KimiQuotaResponseDto
@@ -13,10 +14,19 @@ class KimiQuotaClient(private val httpClient: ProviderHttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun fetchQuota(authToken: String): Result {
-        val session = KimiJwtClaims.session(authToken)
+        val sanitizedToken = sanitizeHeaderValue(authToken)
+        return if (sanitizedToken == null) {
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "kimi_invalid_request"))
+        } else {
+            executeRequest(sanitizedToken)
+        }
+    }
+
+    private suspend fun executeRequest(sanitizedToken: String): Result {
+        val session = KimiJwtClaims.session(sanitizedToken)
         val headers = buildMap {
-            put("Authorization", "Bearer $authToken")
-            put("Cookie", "kimi-auth=$authToken")
+            put("Authorization", "Bearer $sanitizedToken")
+            put("Cookie", "kimi-auth=$sanitizedToken")
             put("Origin", ORIGIN)
             put("Referer", "$ORIGIN/code/console")
             put("Accept", "*/*")
@@ -25,29 +35,29 @@ class KimiQuotaClient(private val httpClient: ProviderHttpClient) {
             put("connect-protocol-version", "1")
             put("x-language", "en-US")
             put("x-msh-platform", "web")
-            put("r-timezone", TimeZone.getDefault().id)
-            session.deviceId?.let { put("x-msh-device-id", it) }
-            session.sessionId?.let { put("x-msh-session-id", it) }
-            session.trafficId?.let { put("x-traffic-id", it) }
+            sanitizeHeaderValue(TimeZone.getDefault().id)?.let { put("r-timezone", it) }
+            sanitizeHeaderValue(session.deviceId)?.let { put("x-msh-device-id", it) }
+            sanitizeHeaderValue(session.sessionId)?.let { put("x-msh-session-id", it) }
+            sanitizeHeaderValue(session.trafficId)?.let { put("x-traffic-id", it) }
         }
-
-        val response = try {
-            httpClient.postJson(url = USAGE_URL, jsonBody = REQUEST_BODY, headers = headers)
+        return try {
+            val response = httpClient.postJson(url = USAGE_URL, jsonBody = REQUEST_BODY, headers = headers)
+            when (response.statusCode) {
+                in HTTP_SUCCESS_RANGE -> decodeSuccess(response.body)
+                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> Result.Failure(
+                    QuotaError.AuthRequired(
+                        httpStatus = response.statusCode,
+                        diagnosticsDigest = "kimi_auth_required_${response.statusCode}",
+                    ),
+                )
+                else -> Result.Failure(
+                    QuotaError.Network(diagnosticsDigest = "kimi_http_${response.statusCode}"),
+                )
+            }
         } catch (_: IOException) {
-            return Result.Failure(QuotaError.Network(diagnosticsDigest = "kimi_network_error"))
-        }
-
-        return when (response.statusCode) {
-            in 200..299 -> decodeSuccess(response.body)
-            401, 403 -> Result.Failure(
-                QuotaError.AuthRequired(
-                    httpStatus = response.statusCode,
-                    diagnosticsDigest = "kimi_auth_required_${response.statusCode}",
-                ),
-            )
-            else -> Result.Failure(
-                QuotaError.Network(diagnosticsDigest = "kimi_http_${response.statusCode}"),
-            )
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "kimi_network_error"))
+        } catch (_: IllegalArgumentException) {
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "kimi_invalid_request"))
         }
     }
 
@@ -80,6 +90,9 @@ class KimiQuotaClient(private val httpClient: ProviderHttpClient) {
     }
 
     private companion object {
+        const val HTTP_UNAUTHORIZED = 401
+        const val HTTP_FORBIDDEN = 403
+        val HTTP_SUCCESS_RANGE = 200..299
         const val ORIGIN = "https://www.kimi.com"
         const val USAGE_URL =
             "https://www.kimi.com/apiv2/kimi.gateway.billing.v1.BillingService/GetUsages"

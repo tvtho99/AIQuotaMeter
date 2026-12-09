@@ -13,6 +13,7 @@ import com.kmnexus.codexmeter.domain.quota.QuotaWindowDisplayKind
 import com.kmnexus.codexmeter.providers.claude.dto.ClaudeUsageResponseDto
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.util.Locale
 
 object ClaudeUsageMapper {
     fun map(
@@ -39,11 +40,11 @@ object ClaudeUsageMapper {
         }
 
         if (windows.isEmpty()) {
-            return emptySnapshot(localAccountId, fetchedAt, source)
+            return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
         }
 
         return QuotaSnapshot(
-            snapshotId = SnapshotId("claude_${fetchedAt}"),
+            snapshotId = SnapshotId("claude_${localAccountId.value}-${fetchedAt}"),
             providerId = CLAUDE_PROVIDER_ID,
             localAccountId = localAccountId,
             providerAccountId = providerAccountId,
@@ -106,13 +107,13 @@ object ClaudeUsageMapper {
     }
 
     private fun formatSpend(usedCents: Double, limitCents: Double, currency: String?): String {
-        val symbol = when (currency?.uppercase()) {
+        val symbol = when (currency?.uppercase(Locale.ROOT)) {
             "USD" -> "$"
             "CNY", "RMB" -> "¥"
             null, "" -> "$"
             else -> "$currency "
         }
-        fun money(cents: Double) = symbol + String.format("%.2f", cents / 100.0)
+        fun money(cents: Double) = symbol + String.format(Locale.US, "%.2f", cents / CENTS_PER_UNIT)
         return "${money(usedCents)} / ${money(limitCents)}"
     }
 
@@ -124,13 +125,14 @@ object ClaudeUsageMapper {
 
     private fun emptySnapshot(
         localAccountId: LocalAccountId,
+        providerAccountId: ProviderAccountId?,
         fetchedAt: Instant,
         source: QuotaSnapshotSource,
     ): QuotaSnapshot = QuotaSnapshot(
-        snapshotId = SnapshotId("claude_empty_${fetchedAt}"),
+        snapshotId = SnapshotId("claude_empty_${localAccountId.value}-${fetchedAt}"),
         providerId = CLAUDE_PROVIDER_ID,
         localAccountId = localAccountId,
-        providerAccountId = null,
+        providerAccountId = providerAccountId,
         fetchedAt = fetchedAt,
         source = source,
         planType = null,
@@ -139,6 +141,7 @@ object ClaudeUsageMapper {
         responseDigest = null,
     )
 
+    private const val CENTS_PER_UNIT = 100.0
     private const val FIVE_HOUR_SECONDS = 5 * 3600
     private const val SEVEN_DAY_SECONDS = 7 * 86400
     private val CLAUDE_PROVIDER_ID = ProviderId("claude")

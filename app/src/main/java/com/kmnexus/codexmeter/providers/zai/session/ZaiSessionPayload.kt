@@ -7,4 +7,7 @@ data class ZaiSessionPayload(
     val apiKey: String,
     val accountId: String? = null,
     val apiBaseUrl: String? = null,
-)
+) {
+    override fun toString(): String =
+        "ZaiSessionPayload(apiKey=[REDACTED], accountId=[REDACTED], apiBaseUrl=$apiBaseUrl)"
+}

@@ -203,6 +203,7 @@ class GrokTokenRefresherTest {
                 .body(
                     """
                     {
+                      "issuer": "https://auth.x.ai",
                       "device_authorization_endpoint": "https://auth.x.ai/oauth2/device",
                       "token_endpoint": "https://auth.x.ai/oauth2/token"
                     }

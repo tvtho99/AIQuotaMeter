@@ -41,7 +41,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -512,29 +511,26 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `manual refresh propagates refresh use case infrastructure exceptions`() {
-        try {
-            runTest {
-                val viewModel = HomeViewModel(
-                    currentQuotaStateLoader = FakeHomeCurrentQuotaStateLoader(
-                        currentState(
-                            status = CurrentQuotaStatus.Fresh,
-                            freshness = CurrentQuotaFreshness.Fresh,
-                            snapshot = snapshot(fetchedAt = now.minus(Duration.ofMinutes(20))),
-                        ),
-                    ),
-                    refreshUseCase = ThrowingHomeRefreshUseCase(IllegalStateException("store failed")),
-                )
-                viewModel.loadCurrentState()
-                advanceUntilIdle()
+    fun `manual refresh clears refreshing flag and preserves state when refresh throws`() = runTest {
+        val viewModel = HomeViewModel(
+            currentQuotaStateLoader = FakeHomeCurrentQuotaStateLoader(
+                currentState(
+                    status = CurrentQuotaStatus.Fresh,
+                    freshness = CurrentQuotaFreshness.Fresh,
+                    snapshot = snapshot(fetchedAt = now.minus(Duration.ofMinutes(20))),
+                ),
+            ),
+            refreshUseCase = ThrowingHomeRefreshUseCase(IllegalStateException("store failed")),
+        )
+        viewModel.loadCurrentState()
+        advanceUntilIdle()
 
-                viewModel.refreshNow()
-                advanceUntilIdle()
-            }
-            fail("Expected infrastructure exception to propagate")
-        } catch (exception: IllegalStateException) {
-            assertEquals("store failed", exception.message)
-        }
+        viewModel.refreshNow()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isRefreshing)
+        assertEquals(now.minus(Duration.ofMinutes(20)), viewModel.uiState.value.refresh.lastSuccessfulRefreshAt)
+        assertEquals(0, viewModel.uiState.value.manualRefreshSuccessCount)
     }
 
     @Test

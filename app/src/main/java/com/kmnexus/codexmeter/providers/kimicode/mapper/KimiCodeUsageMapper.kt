@@ -68,7 +68,7 @@ object KimiCodeUsageMapper {
         fetchedAt: Instant,
         source: QuotaSnapshotSource,
     ): QuotaSnapshot = QuotaSnapshot(
-        snapshotId = SnapshotId("kimi_code_${fetchedAt}"),
+        snapshotId = SnapshotId("kimi_code_${localAccountId.value}-${fetchedAt}"),
         providerId = KIMI_CODE_PROVIDER_ID,
         localAccountId = localAccountId,
         providerAccountId = providerAccountId,
@@ -86,7 +86,8 @@ object KimiCodeUsageMapper {
         limitWindowSeconds: Int?,
         isPrimary: Boolean,
     ): QuotaWindow {
-        val usedPercent = (((ratio.usedRatio ?: 0.0) * 100).toInt()).coerceIn(0, 100)
+        val ratioValue = ratio.usedRatio?.takeIf { it.isFinite() } ?: 0.0
+        val usedPercent = ((ratioValue * PERCENT_SCALE).toInt()).coerceIn(0, PERCENT_MAX)
         return QuotaWindow(
             windowId = QuotaWindowId(windowId),
             titleKey = windowId,
@@ -138,7 +139,7 @@ object KimiCodeUsageMapper {
 
     private fun countValue(value: JsonPrimitive?): Double? {
         if (value == null || value is JsonNull) return null
-        return value.content.toDoubleOrNull()
+        return value.content.toDoubleOrNull()?.takeIf { it.isFinite() }
     }
 
     private fun WindowDto.windowSeconds(): Int? {
@@ -159,5 +160,7 @@ object KimiCodeUsageMapper {
             ?: runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
     }
 
+    private const val PERCENT_SCALE = 100
+    private const val PERCENT_MAX = 100
     private val KIMI_CODE_PROVIDER_ID = ProviderId("kimi_code")
 }

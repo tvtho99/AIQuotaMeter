@@ -8,6 +8,7 @@ import com.kmnexus.codexmeter.domain.quota.QuotaSnapshot
 import com.kmnexus.codexmeter.domain.quota.QuotaSnapshotSource
 import com.kmnexus.codexmeter.providers.SessionImporter
 import com.kmnexus.codexmeter.providers.ValidatedSessionImport
+import com.kmnexus.codexmeter.providers.common.auth.toSafeImporterMessageKey
 import com.kmnexus.codexmeter.providers.deepseek.mapper.DeepSeekBalanceMapper
 import com.kmnexus.codexmeter.providers.deepseek.network.DeepSeekBalanceClient
 import com.kmnexus.codexmeter.providers.deepseek.session.DeepSeekSessionPayload
@@ -30,11 +31,7 @@ class DeepSeekSessionImporter(
 
         return when (balanceResult) {
             is DeepSeekBalanceClient.Result.Failure ->
-                Result.failure(
-                    RuntimeException(
-                        "DeepSeek balance fetch failed: ${balanceResult.error.safeMessageKey}",
-                    ),
-                )
+                Result.failure(RuntimeException(balanceResult.error.toSafeImporterMessageKey()))
 
             is DeepSeekBalanceClient.Result.Success -> {
                 val now = clock.instant()

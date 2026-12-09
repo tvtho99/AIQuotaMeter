@@ -1,5 +1,6 @@
 package com.kmnexus.codexmeter.update
 
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.domain.update.AppUpdateCheckResult
 
 enum class UpdateCheckOutcome {
@@ -12,7 +13,7 @@ enum class UpdateCheckOutcome {
             val prefs = deps.updatePreferenceStore.preferences()
             if (!prefs.autoCheckEnabled) return Success
 
-            val result = runCatching {
+            val result = suspendRunCatching {
                 deps.appUpdateCheck.checkForUpdate(deps.currentVersionName)
             }.getOrElse { return Retry }
 

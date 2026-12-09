@@ -1,5 +1,6 @@
 package com.kmnexus.codexmeter.notification
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -67,6 +68,7 @@ private fun NotificationChannelDefinition.toAndroidChannel(context: Context): No
     ).apply {
         description = context.getString(descriptionResId)
         setShowBadge(showBadge)
+        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         if (id == NotificationChannels.STATUS_CHANNEL_ID) {
             setSound(null, null)
             enableVibration(false)

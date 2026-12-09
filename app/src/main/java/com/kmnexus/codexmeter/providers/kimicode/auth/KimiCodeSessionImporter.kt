@@ -8,6 +8,7 @@ import com.kmnexus.codexmeter.domain.quota.QuotaSnapshot
 import com.kmnexus.codexmeter.domain.quota.QuotaSnapshotSource
 import com.kmnexus.codexmeter.providers.SessionImporter
 import com.kmnexus.codexmeter.providers.ValidatedSessionImport
+import com.kmnexus.codexmeter.providers.common.auth.toSafeImporterMessageKey
 import com.kmnexus.codexmeter.providers.kimicode.mapper.KimiCodeUsageMapper
 import com.kmnexus.codexmeter.providers.kimicode.network.KimiCodeUsageClient
 import com.kmnexus.codexmeter.providers.kimicode.session.KimiCodeSessionPayload
@@ -18,6 +19,7 @@ class KimiCodeSessionImporter(
     private val usageClient: KimiCodeUsageClient,
     private val payloadCipher: PayloadCipher,
     private val clock: Clock = Clock.systemUTC(),
+    internal val allowInsecureBaseUrlForTests: Boolean = false,
 ) : SessionImporter {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -26,16 +28,18 @@ class KimiCodeSessionImporter(
         account: ProviderAccount,
         apiBaseUrl: String?,
     ): Result<ValidatedSessionImport> {
-        val baseUrl = apiBaseUrl ?: KimiCodeUsageClient.DEFAULT_BASE_URL
+        val rawBaseUrl = apiBaseUrl ?: KimiCodeUsageClient.DEFAULT_BASE_URL
+        val baseUrl = if (allowInsecureBaseUrlForTests) {
+            rawBaseUrl
+        } else {
+            KimiCodeUsageClient.canonicalBaseUrl(rawBaseUrl)
+                ?: return Result.failure(RuntimeException("error_network"))
+        }
         val usageResult = usageClient.fetchUsage(apiKey, baseUrl)
 
         return when (usageResult) {
             is KimiCodeUsageClient.Result.Failure ->
-                Result.failure(
-                    RuntimeException(
-                        "Kimi Code usage fetch failed: ${usageResult.error.safeMessageKey}",
-                    ),
-                )
+                Result.failure(RuntimeException(usageResult.error.toSafeImporterMessageKey()))
 
             is KimiCodeUsageClient.Result.Success -> {
                 val now = clock.instant()

@@ -5,15 +5,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.kmnexus.codexmeter.R
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.domain.auth.DeviceCodeLoginController
 import com.kmnexus.codexmeter.domain.auth.DeviceCodeLoginNotifier
 import com.kmnexus.codexmeter.domain.auth.DeviceCodeLoginResult
 import com.kmnexus.codexmeter.domain.auth.NoopDeviceCodeLoginNotifier
+import com.kmnexus.codexmeter.domain.model.LocalAccountId
 import com.kmnexus.codexmeter.domain.model.ProviderAccount
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +50,14 @@ data class DeviceCodeLoginUiState(
     @get:StringRes val errorMessageResId: Int?,
     val shouldNavigateHomeAfterSave: Boolean,
 ) {
+    override fun toString(): String =
+        "DeviceCodeLoginUiState(status=$status, attemptId=$attemptId, " +
+            "userCode=${if (userCode == null) "null" else "[REDACTED]"}, " +
+            "expiresAt=$expiresAt, pollIntervalSeconds=$pollIntervalSeconds, " +
+            "verificationUri=$verificationUri, connectedAccount=$connectedAccount, " +
+            "errorMessageResId=$errorMessageResId, " +
+            "shouldNavigateHomeAfterSave=$shouldNavigateHomeAfterSave)"
+
     companion object {
         val Empty = DeviceCodeLoginUiState(
             status = DeviceCodeLoginUiStatus.Idle,
@@ -69,6 +81,8 @@ class DeviceCodeLoginViewModel(
     val uiState: StateFlow<DeviceCodeLoginUiState> = _uiState.asStateFlow()
 
     private var appliedEntryMode: AddAccountEntryMode? = null
+    private var actionJob: Job? = null
+    private var actionGeneration: Long = 0L
     private var pollJob: Job? = null
 
     fun applyEntryMode(entryMode: AddAccountEntryMode) {
@@ -90,101 +104,96 @@ class DeviceCodeLoginViewModel(
     }
 
     fun startDeviceCodeLogin() {
-        pollJob?.cancel()
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                applyResult(controller.startLogin())
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
-                applyResult(DeviceCodeLoginResult.Failed(null, "error_unknown"))
-            }
+        if (actionJob?.isActive == true && _uiState.value.status == DeviceCodeLoginUiStatus.RequestingDeviceCode) {
+            return
+        }
+        launchAction(
+            immediateState = DeviceCodeLoginUiState.Empty.copy(status = DeviceCodeLoginUiStatus.RequestingDeviceCode),
+            onFailure = { DeviceCodeLoginResult.Failed(null, "error_unknown") },
+        ) {
+            controller.startLogin()
         }
     }
 
     fun startDeviceCodeRelogin(
         expectedProviderAccountId: String?,
-        reloginAccountId: com.kmnexus.codexmeter.domain.model.LocalAccountId? = null,
+        reloginAccountId: LocalAccountId? = null,
     ) {
-        pollJob?.cancel()
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                val result = if (expectedProviderAccountId.isNullOrBlank()) {
-                    controller.startLogin()
-                } else {
-                    controller.startRelogin(expectedProviderAccountId, reloginAccountId?.value)
-                }
-                applyResult(result)
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
-                applyResult(DeviceCodeLoginResult.Failed(null, "error_unknown"))
+        launchAction(
+            immediateState = DeviceCodeLoginUiState.Empty.copy(status = DeviceCodeLoginUiStatus.RequestingDeviceCode),
+            onFailure = { DeviceCodeLoginResult.Failed(null, "error_unknown") },
+        ) {
+            if (expectedProviderAccountId.isNullOrBlank()) {
+                controller.startLogin()
+            } else {
+                controller.startRelogin(expectedProviderAccountId, reloginAccountId?.value)
             }
         }
     }
 
     fun confirmAddAccountFromMismatch() {
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                applyResult(controller.confirmAddAccountFromMismatch())
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
-                applyResult(DeviceCodeLoginResult.Failed(_uiState.value.attemptId, "error_unknown"))
-            }
+        val currentAttemptId = _uiState.value.attemptId
+        launchAction(onFailure = { DeviceCodeLoginResult.Failed(currentAttemptId, "error_unknown") }) {
+            controller.confirmAddAccountFromMismatch()
         }
     }
 
     fun retryValidation() {
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                applyResult(controller.retryValidation())
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
-                applyResult(DeviceCodeLoginResult.Failed(_uiState.value.attemptId, "error_unknown"))
-            }
+        val currentAttemptId = _uiState.value.attemptId
+        launchAction(onFailure = { DeviceCodeLoginResult.Failed(currentAttemptId, "error_unknown") }) {
+            controller.retryValidation()
         }
     }
 
     fun cancelLogin() {
+        val currentAttemptId = _uiState.value.attemptId.orEmpty()
+        launchAction(onFailure = { DeviceCodeLoginResult.Cancelled(currentAttemptId) }) {
+            controller.cancelLatest()
+        }
+    }
+
+    private fun launchAction(
+        immediateState: DeviceCodeLoginUiState? = null,
+        onFailure: () -> DeviceCodeLoginResult,
+        block: suspend () -> DeviceCodeLoginResult,
+    ) {
         pollJob?.cancel()
         pollJob = null
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                applyResult(controller.cancelLatest())
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
-                applyResult(DeviceCodeLoginResult.Cancelled(_uiState.value.attemptId.orEmpty()))
+        actionJob?.cancel()
+        val generation = ++actionGeneration
+        if (immediateState != null) {
+            _uiState.value = immediateState
+        }
+        actionJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = suspendRunCatching { block() }.getOrElse { onFailure() }
+            if (generation == actionGeneration) {
+                applyResult(result)
             }
         }
     }
 
     private fun schedulePoll(result: DeviceCodeLoginResult.AwaitingUserAuthorization) {
+        val generation = actionGeneration
         pollJob?.cancel()
         pollJob = viewModelScope.launch {
             var nextPoll = result
             while (true) {
                 delay(nextPoll.pollIntervalSeconds.coerceAtLeast(1) * 1_000L)
-                if (_uiState.value.attemptId != nextPoll.attemptId) {
+                if (generation != actionGeneration || _uiState.value.attemptId != nextPoll.attemptId) {
                     return@launch
                 }
-                applyResult(DeviceCodeLoginResult.PollingAuthorization(
-                    attemptId = nextPoll.attemptId,
-                    userCode = nextPoll.userCode,
-                    verificationUri = nextPoll.verificationUri,
-                    pollIntervalSeconds = nextPoll.pollIntervalSeconds,
-                    expiresAt = nextPoll.expiresAt,
-                ))
-                val pollResult = try {
-                    controller.pollLatest()
-                } catch (exception: CancellationException) {
-                    throw exception
-                } catch (_: Exception) {
-                    DeviceCodeLoginResult.Failed(nextPoll.attemptId, "error_unknown")
-                }
-                if (_uiState.value.attemptId != nextPoll.attemptId) {
+                applyResult(
+                    DeviceCodeLoginResult.PollingAuthorization(
+                        attemptId = nextPoll.attemptId,
+                        userCode = nextPoll.userCode,
+                        verificationUri = nextPoll.verificationUri,
+                        pollIntervalSeconds = nextPoll.pollIntervalSeconds,
+                        expiresAt = nextPoll.expiresAt,
+                    ),
+                )
+                val pollResult = suspendRunCatching { controller.pollLatest() }
+                    .getOrElse { DeviceCodeLoginResult.Failed(nextPoll.attemptId, "error_unknown") }
+                if (generation != actionGeneration || _uiState.value.attemptId != nextPoll.attemptId) {
                     return@launch
                 }
                 if (pollResult is DeviceCodeLoginResult.AwaitingUserAuthorization) {
@@ -229,6 +238,7 @@ class DeviceCodeLoginViewModel(
                     verificationUri = result.verificationUri,
                     connectedAccount = null,
                     errorMessageResId = null,
+                    shouldNavigateHomeAfterSave = false,
                 )
                 notifier.waitingForAuthorization(result.attemptId, result.userCode, result.verificationUri)
                 schedulePoll(result)
@@ -274,6 +284,7 @@ class DeviceCodeLoginViewModel(
                 _uiState.value = _uiState.value.copy(
                     status = DeviceCodeLoginUiStatus.Saved,
                     attemptId = result.attemptId,
+                    userCode = null,
                     verificationUri = null,
                     connectedAccount = result.account,
                     errorMessageResId = null,
@@ -297,6 +308,7 @@ class DeviceCodeLoginViewModel(
                 _uiState.value = _uiState.value.copy(
                     status = DeviceCodeLoginUiStatus.Expired,
                     attemptId = result.attemptId,
+                    userCode = null,
                     verificationUri = null,
                     errorMessageResId = null,
                 )
@@ -322,6 +334,7 @@ class DeviceCodeLoginViewModel(
                 _uiState.value = _uiState.value.copy(
                     status = DeviceCodeLoginUiStatus.Failed,
                     attemptId = result.attemptId ?: _uiState.value.attemptId,
+                    userCode = null,
                     verificationUri = null,
                     errorMessageResId = result.safeMessageKey.toDeviceCodeLoginErrorResId(),
                 )
@@ -331,11 +344,27 @@ class DeviceCodeLoginViewModel(
     }
 
     override fun onCleared() {
+        val shouldCancelActive = _uiState.value.status !in TERMINAL_OR_IDLE_STATUSES
+        actionGeneration += 1
+        actionJob?.cancel()
         pollJob?.cancel()
+        if (shouldCancelActive) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                suspendRunCatching { controller.cancelLatest() }
+                notifier.cancelled()
+            }
+        }
         super.onCleared()
     }
 
     companion object {
+        private val TERMINAL_OR_IDLE_STATUSES = setOf(
+            DeviceCodeLoginUiStatus.Idle,
+            DeviceCodeLoginUiStatus.Saved,
+            DeviceCodeLoginUiStatus.Expired,
+            DeviceCodeLoginUiStatus.Cancelled,
+            DeviceCodeLoginUiStatus.Failed,
+        )
         fun factory(
             controller: DeviceCodeLoginController,
             notifier: DeviceCodeLoginNotifier = NoopDeviceCodeLoginNotifier,

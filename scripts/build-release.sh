@@ -39,9 +39,9 @@ if [[ -z "$apk_path" ]]; then
   exit 1
 fi
 
-# extract versionName from build.gradle.kts
-version=$(grep 'versionName\s*=' "$PROJECT_ROOT/app/build.gradle.kts" \
-  | grep -o '"[^"]*"' | tr -d '"' | head -1)
+# extract versionName from latest git tag (matching app/build.gradle.kts)
+tag=$(git -C "$PROJECT_ROOT" describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
+version="${tag#v}"
 dest="$PROJECT_ROOT/codexmeter-release-${version}.apk"
 
 cp "$apk_path" "$dest"

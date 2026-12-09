@@ -1,46 +1,62 @@
 package com.kmnexus.codexmeter.providers.minimax.network
 
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
+import com.kmnexus.codexmeter.core.network.canonicalAllowedOrigin
+import com.kmnexus.codexmeter.core.network.sanitizeHeaderValue
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
 import com.kmnexus.codexmeter.providers.minimax.dto.MiniMaxUsageResponseDto
 import java.io.IOException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-class MiniMaxUsageClient(private val httpClient: ProviderHttpClient) {
+class MiniMaxUsageClient(
+    private val httpClient: ProviderHttpClient,
+    internal val allowInsecureBaseUrlForTests: Boolean = false,
+) {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun fetchUsage(apiKey: String, baseUrl: String = DEFAULT_BASE_URL): Result {
-        val url = "${baseUrl.trimEnd('/')}$USAGE_PATH"
-        val response = try {
-            httpClient.get(
+        val sanitizedKey = sanitizeHeaderValue(apiKey)
+        val resolvedBase = if (allowInsecureBaseUrlForTests) {
+            baseUrl.trim().trimEnd('/')
+        } else {
+            canonicalAllowedOrigin(baseUrl, ALLOWED_ORIGINS)
+        }
+        return when {
+            sanitizedKey == null -> Result.Failure(QuotaError.Network(diagnosticsDigest = "minimax_invalid_request"))
+            resolvedBase == null -> Result.Failure(QuotaError.Network(diagnosticsDigest = "minimax_invalid_base_url"))
+            else -> executeRequest(sanitizedKey, "$resolvedBase$USAGE_PATH")
+        }
+    }
+
+    private suspend fun executeRequest(sanitizedKey: String, url: String): Result =
+        try {
+            val response = httpClient.get(
                 url = url,
                 headers = mapOf(
-                    "Authorization" to "Bearer $apiKey",
+                    "Authorization" to "Bearer $sanitizedKey",
                     "Accept" to "application/json",
                     "Content-Type" to "application/json",
                     "MM-API-Source" to "CodexMeter",
                 ),
             )
+            when (response.statusCode) {
+                in HTTP_SUCCESS_RANGE -> decodeSuccess(response.body)
+                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> Result.Failure(
+                    QuotaError.AuthRequired(
+                        httpStatus = response.statusCode,
+                        diagnosticsDigest = "minimax_auth_required_${response.statusCode}",
+                    ),
+                )
+                else -> Result.Failure(
+                    QuotaError.Network(diagnosticsDigest = "minimax_http_${response.statusCode}"),
+                )
+            }
         } catch (_: IOException) {
-            return Result.Failure(
-                QuotaError.Network(diagnosticsDigest = "minimax_network_error"),
-            )
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "minimax_network_error"))
+        } catch (_: IllegalArgumentException) {
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "minimax_invalid_request"))
         }
-
-        return when (response.statusCode) {
-            in 200..299 -> decodeSuccess(response.body)
-            401, 403 -> Result.Failure(
-                QuotaError.AuthRequired(
-                    httpStatus = response.statusCode,
-                    diagnosticsDigest = "minimax_auth_required_${response.statusCode}",
-                ),
-            )
-            else -> Result.Failure(
-                QuotaError.Network(diagnosticsDigest = "minimax_http_${response.statusCode}"),
-            )
-        }
-    }
 
     private fun decodeSuccess(body: String): Result =
         try {
@@ -77,6 +93,10 @@ class MiniMaxUsageClient(private val httpClient: ProviderHttpClient) {
 
     companion object {
         const val DEFAULT_BASE_URL = "https://api.minimax.io"
+        internal val ALLOWED_ORIGINS = setOf("https://api.minimax.io", "https://api.minimaxi.com")
         private const val USAGE_PATH = "/v1/api/openplatform/coding_plan/remains"
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val HTTP_FORBIDDEN = 403
+        private val HTTP_SUCCESS_RANGE = 200..299
     }
 }

@@ -59,10 +59,15 @@ android {
                     getProperty("antigravity.oauth.clientSecret")
                 }
                 ?: ""
+        val escapedAntigravitySecret = antigravityOauthClientSecret
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "")
+            .replace("\n", "")
         buildConfigField(
             "String",
             "ANTIGRAVITY_OAUTH_CLIENT_SECRET",
-            "\"$antigravityOauthClientSecret\"",
+            "\"$escapedAntigravitySecret\"",
         )
     }
 
@@ -84,7 +89,7 @@ android {
             } else {
                 val keystoreProps = Properties().also { props ->
                     val propsFile = file("${System.getProperty("user.home")}/.android/codexmeter-release-keystore.properties")
-                    if (propsFile.exists()) props.load(propsFile.inputStream())
+                    if (propsFile.exists()) propsFile.inputStream().use { props.load(it) }
                 }
                 storeFile     = keystoreProps.getProperty("storeFile")?.let { file(it) }
                 storePassword = keystoreProps.getProperty("storePassword")

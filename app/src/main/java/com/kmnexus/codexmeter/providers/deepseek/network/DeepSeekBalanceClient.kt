@@ -1,6 +1,7 @@
 package com.kmnexus.codexmeter.providers.deepseek.network
 
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
+import com.kmnexus.codexmeter.core.network.sanitizeHeaderValue
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
 import com.kmnexus.codexmeter.providers.deepseek.dto.DeepSeekBalanceResponseDto
 import java.io.IOException
@@ -12,28 +13,29 @@ class DeepSeekBalanceClient(private val httpClient: ProviderHttpClient) {
     private val url = "https://api.deepseek.com/user/balance"
 
     suspend fun fetchBalance(apiKey: String): Result {
-        val response = try {
-            httpClient.get(
+        val sanitizedKey = sanitizeHeaderValue(apiKey)
+            ?: return Result.Failure(QuotaError.Network(diagnosticsDigest = "deepseek_invalid_request"))
+        return try {
+            val response = httpClient.get(
                 url = url,
-                headers = mapOf("Authorization" to "Bearer $apiKey"),
+                headers = mapOf("Authorization" to "Bearer $sanitizedKey"),
             )
+            when (response.statusCode) {
+                in HTTP_SUCCESS_RANGE -> decodeSuccess(response.body)
+                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> Result.Failure(
+                    QuotaError.AuthRequired(
+                        httpStatus = response.statusCode,
+                        diagnosticsDigest = "deepseek_auth_required_${response.statusCode}",
+                    ),
+                )
+                else -> Result.Failure(
+                    QuotaError.Network(diagnosticsDigest = "deepseek_http_${response.statusCode}"),
+                )
+            }
         } catch (_: IOException) {
-            return Result.Failure(
-                QuotaError.Network(diagnosticsDigest = "deepseek_network_error"),
-            )
-        }
-
-        return when (response.statusCode) {
-            in 200..299 -> decodeSuccess(response.body)
-            401, 403 -> Result.Failure(
-                QuotaError.AuthRequired(
-                    httpStatus = response.statusCode,
-                    diagnosticsDigest = "deepseek_auth_required_${response.statusCode}",
-                ),
-            )
-            else -> Result.Failure(
-                QuotaError.Network(diagnosticsDigest = "deepseek_http_${response.statusCode}"),
-            )
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "deepseek_network_error"))
+        } catch (_: IllegalArgumentException) {
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "deepseek_invalid_request"))
         }
     }
 
@@ -53,5 +55,11 @@ class DeepSeekBalanceClient(private val httpClient: ProviderHttpClient) {
     sealed interface Result {
         data class Success(val dto: DeepSeekBalanceResponseDto) : Result
         data class Failure(val error: QuotaError) : Result
+    }
+
+    private companion object {
+        const val HTTP_UNAUTHORIZED = 401
+        const val HTTP_FORBIDDEN = 403
+        val HTTP_SUCCESS_RANGE = 200..299
     }
 }

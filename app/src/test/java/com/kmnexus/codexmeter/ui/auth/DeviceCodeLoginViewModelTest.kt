@@ -167,10 +167,19 @@ class DeviceCodeLoginViewModelTest {
         assertEquals(DeviceCodeLoginUiStatus.Saved, uiState.status)
         assertEquals(LocalAccountId("local-1"), uiState.connectedAccount?.localAccountId)
         assertEquals("Codex Main", uiState.connectedAccount?.displayName)
+        assertNull(uiState.userCode)
         assertNull(uiState.verificationUri)
         assertEquals(true, uiState.shouldNavigateHomeAfterSave)
         assertTrue(notifier.events.contains("connected:Codex Main"))
         assertEquals(1, controller.pollCount)
+    }
+
+    @Test
+    fun `ui state toString redacts user code`() {
+        val state = DeviceCodeLoginUiState.Empty.copy(userCode = "SECRET-CODE")
+        val rendered = state.toString()
+        assertTrue(rendered.contains("[REDACTED]"))
+        assertTrue(!rendered.contains("SECRET-CODE"))
     }
 
     @Test

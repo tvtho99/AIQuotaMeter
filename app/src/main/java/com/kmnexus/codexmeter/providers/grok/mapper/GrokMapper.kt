@@ -34,7 +34,7 @@ object GrokMapper {
             source = source,
             planType = null,
             windows = listOf(toUsageWindow(dto)),
-            credits = dto.prepaidBalance?.let { prepaidBalance ->
+            credits = dto.prepaidBalance?.takeIf { it.isFinite() }?.let { prepaidBalance ->
                 Credits(hasCredits = true, unlimited = false, balance = prepaidBalance)
             },
             responseDigest = null,
@@ -44,7 +44,8 @@ object GrokMapper {
         val period = dto.currentPeriod
         val end = period?.end
         val usedPercent = dto.creditUsagePercent
-            ?.coerceIn(0.0, 100.0)
+            ?.takeIf { it.isFinite() }
+            ?.coerceIn(0.0, PERCENT_SCALE)
             ?.toInt()
         val resetAt = parseIso(end)
         val resetDecodeFailed = !end.isNullOrBlank() && resetAt == null
@@ -80,6 +81,7 @@ object GrokMapper {
             ?: runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
     }
 
+    private const val PERCENT_SCALE = 100.0
     private const val WEEKLY_WINDOW_ID = "weekly"
     private const val MONTHLY_WINDOW_ID = "monthly"
     private const val GENERIC_PERIOD_WINDOW_ID = "grok_usage_period"

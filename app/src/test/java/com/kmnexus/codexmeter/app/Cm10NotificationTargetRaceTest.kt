@@ -255,6 +255,11 @@ class Cm10NotificationTargetRaceTest {
     }
 
     private class RaceHarness(val config: RaceConfig) {
+        init {
+            org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication())
+                .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+
         private val ctx = RuntimeEnvironment.getApplication() as Context
         val db = Room.inMemoryDatabaseBuilder(ctx, CodexMeterDatabase::class.java)
             .allowMainThreadQueries()

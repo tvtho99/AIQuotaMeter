@@ -2,6 +2,7 @@ package com.kmnexus.codexmeter.providers.grok.auth
 
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
+import com.kmnexus.codexmeter.providers.common.auth.safeTokenExpiresAtEpochSeconds
 import com.kmnexus.codexmeter.providers.grok.network.GrokOAuthDiscoveryClient
 import com.kmnexus.codexmeter.providers.grok.session.GrokSessionPayload
 import java.io.IOException
@@ -34,8 +35,10 @@ class GrokTokenRefresher(
             ?: return Result.Failure(
                 QuotaError.Network(diagnosticsDigest = "grok_refresh_discovery_failed"),
             )
-        val validatedEndpoint = validatedEndpoint(endpoint)
-            ?: return Result.Failure(lastEndpointError)
+        val validatedEndpoint = when (val validation = validatedEndpoint(endpoint)) {
+            is EndpointValidation.Invalid -> return Result.Failure(validation.error)
+            is EndpointValidation.Valid -> validation.url
+        }
 
         val response = try {
             httpClient.postForm(
@@ -71,26 +74,28 @@ class GrokTokenRefresher(
         }
     }
 
-    private var lastEndpointError: QuotaError = QuotaError.Network(
-        diagnosticsDigest = "grok_refresh_invalid_endpoint",
-    )
-
-    private fun validatedEndpoint(endpointUrl: String): String? {
-        val endpoint = endpointUrl.toHttpUrlOrNull()
-        if (endpoint == null) {
-            lastEndpointError = QuotaError.Network(diagnosticsDigest = "grok_refresh_invalid_endpoint")
-            return null
-        }
-        if (endpoint.scheme != HTTPS_SCHEME && !(allowInsecureHttpForTests && endpoint.scheme == HTTP_SCHEME)) {
-            lastEndpointError = QuotaError.Network(diagnosticsDigest = "grok_refresh_insecure_endpoint")
-            return null
-        }
-        if (!allowInsecureHttpForTests && endpoint.host != AUTHORITY_HOST) {
-            lastEndpointError = QuotaError.Network(diagnosticsDigest = "grok_refresh_untrusted_host")
-            return null
-        }
-        return endpoint.toString()
+    private sealed interface EndpointValidation {
+        data class Valid(val url: String) : EndpointValidation
+        data class Invalid(val error: QuotaError) : EndpointValidation
     }
+
+    private fun validatedEndpoint(endpointUrl: String): EndpointValidation {
+        val endpoint = endpointUrl.toHttpUrlOrNull()
+        val allowedHttp = allowInsecureHttpForTests && endpoint?.scheme == HTTP_SCHEME
+        val hasUserInfo = endpoint != null && (endpoint.username.isNotEmpty() || endpoint.password.isNotEmpty())
+        val hasBadPortOrAuth = !allowInsecureHttpForTests && (endpoint?.port != HTTPS_DEFAULT_PORT || hasUserInfo)
+        return when {
+            endpoint == null -> invalidEndpoint("grok_refresh_invalid_endpoint")
+            endpoint.scheme != HTTPS_SCHEME && !allowedHttp -> invalidEndpoint("grok_refresh_insecure_endpoint")
+            !allowInsecureHttpForTests && endpoint.host != AUTHORITY_HOST ->
+                invalidEndpoint("grok_refresh_untrusted_host")
+            hasBadPortOrAuth -> invalidEndpoint("grok_refresh_invalid_endpoint")
+            else -> EndpointValidation.Valid(endpoint.toString())
+        }
+    }
+
+    private fun invalidEndpoint(digest: String): EndpointValidation.Invalid =
+        EndpointValidation.Invalid(QuotaError.Network(diagnosticsDigest = digest))
 
     private fun decodeSuccess(
         body: String,
@@ -115,8 +120,10 @@ class GrokTokenRefresher(
                     idToken = idToken,
                     tokenEndpoint = tokenEndpoint,
                     lastRefreshEpochSeconds = now.epochSecond,
-                    tokenExpiresAtEpochSeconds = response.expiresIn.positiveSecondsOrNull()
-                        ?.let { now.epochSecond + it },
+                    tokenExpiresAtEpochSeconds = safeTokenExpiresAtEpochSeconds(
+                        now = now,
+                        expiresInSeconds = response.expiresIn.positiveSecondsOrNull(),
+                    ),
                 ),
             )
         } catch (_: SerializationException) {
@@ -171,10 +178,12 @@ class GrokTokenRefresher(
         (this as? JsonPrimitive)
             ?.let { primitive ->
                 primitive.longOrNull
-                    ?: primitive.doubleOrNull?.toLong()
+                    ?: primitive.doubleOrNull
+                        ?.takeIf { it.isFinite() && it > 0.0 && it < Long.MAX_VALUE.toDouble() }
+                        ?.toLong()
                     ?: primitive.contentOrNull?.trim()?.toLongOrNull()
             }
-            ?.takeIf { it > 0 }
+            ?.takeIf { it > 0L }
 
     sealed interface Result {
         data class Success(
@@ -189,6 +198,7 @@ class GrokTokenRefresher(
     }
 
     companion object {
+        private const val HTTPS_DEFAULT_PORT = 443
         private const val HTTPS_SCHEME = "https"
         private const val HTTP_SCHEME = "http"
         private const val HTTP_UNAUTHORIZED = 401

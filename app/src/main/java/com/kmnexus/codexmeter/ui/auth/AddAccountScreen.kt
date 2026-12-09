@@ -1,8 +1,12 @@
 package com.kmnexus.codexmeter.ui.auth
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -62,7 +65,10 @@ fun AddAccountRoute(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
+    BackHandler {
+        viewModel.cancelLogin()
+        onBackClick()
+    }
     LaunchedEffect(entryMode, viewModel) {
         viewModel.applyEntryMode(entryMode)
     }
@@ -82,7 +88,7 @@ fun AddAccountRoute(
         },
         onStartLoginClick = viewModel::startDeviceCodeLogin,
         onCopyCodeClick = { code -> context.copyToClipboard(code) },
-        onOpenVerificationClick = { uri -> uriHandler.openUri(uri) },
+        onOpenVerificationClick = { uri -> openSafeHttpsUrl(context, uri) },
         onRetryValidationClick = viewModel::retryValidation,
         onCancelLoginClick = viewModel::cancelLogin,
         onConfirmAddMismatchClick = viewModel::confirmAddAccountFromMismatch,
@@ -107,6 +113,7 @@ fun AddAccountScreen(
     onConfirmAddMismatchClick: () -> Unit = {},
     onCancelMismatchClick: () -> Unit = {},
 ) {
+    SecureScreenEffect()
     if (uiState.status == DeviceCodeLoginUiStatus.AccountMismatchDecision) {
         AccountMismatchDialog(
             onConfirm = onConfirmAddMismatchClick,
@@ -337,7 +344,19 @@ private fun AddAccountSurfaceCard(content: @Composable () -> Unit) {
     }
 }
 
+private const val CLIPBOARD_EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+
 private fun Context.copyToClipboard(text: String) {
     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.add_account_copy_code), text))
+    val sensitiveKey = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ClipDescription.EXTRA_IS_SENSITIVE
+    } else {
+        CLIPBOARD_EXTRA_IS_SENSITIVE
+    }
+    val clip = ClipData.newPlainText(getString(R.string.add_account_copy_code), text).apply {
+        description.extras = PersistableBundle().apply {
+            putBoolean(sensitiveKey, true)
+        }
+    }
+    clipboard.setPrimaryClip(clip)
 }

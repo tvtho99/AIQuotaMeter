@@ -233,6 +233,10 @@ class Cm10R5GrokIdentityTest {
                     tokenEndpoint: String?,
                 ) = importer.prepareDeviceCodeSession(oauthToken, identity, tokenEndpoint)
 
+                override suspend fun validatePreparedDeviceCodeSession(
+                    preparedImport: GrokSessionImporter.PreparedImport,
+                ) = importer.validatePreparedDeviceCodeSession(preparedImport)
+
                 override suspend fun commitPreparedDeviceCodeSession(
                     preparedImport: GrokSessionImporter.PreparedImport,
                     allowNewRow: Boolean,

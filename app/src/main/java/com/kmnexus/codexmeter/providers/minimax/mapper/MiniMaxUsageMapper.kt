@@ -13,6 +13,7 @@ import com.kmnexus.codexmeter.domain.quota.QuotaWindowAvailability
 import com.kmnexus.codexmeter.domain.quota.QuotaWindowDisplayKind
 import com.kmnexus.codexmeter.providers.minimax.dto.MiniMaxUsageResponseDto
 import com.kmnexus.codexmeter.providers.minimax.dto.MiniMaxUsageResponseDto.ModelRemain
+import java.time.DateTimeException
 import java.time.Instant
 
 object MiniMaxUsageMapper {
@@ -25,7 +26,7 @@ object MiniMaxUsageMapper {
     ): QuotaSnapshot {
         val modelRemains = dto.effectiveModelRemains.filter { it.current_interval_status != NO_PERMISSION_STATUS }
         if (modelRemains.isEmpty()) {
-            return emptySnapshot(localAccountId, fetchedAt, source)
+            return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
         }
 
         val textGenModels = modelRemains.filter { isTextGeneration(it.model_name) }
@@ -33,6 +34,7 @@ object MiniMaxUsageMapper {
 
         val modelBuckets = buildModelBuckets(nonTextGenModels)
         val primaryWindow = buildPrimaryWindow(textGenModels)?.copy(modelBuckets = modelBuckets)
+            ?: modelBuckets.takeIf { it.isNotEmpty() }?.let(::buildBucketsOnlyWindow)
         val secondaryWindow = buildSecondaryWindow(textGenModels)
 
         val windows = buildList {
@@ -40,12 +42,12 @@ object MiniMaxUsageMapper {
             if (secondaryWindow != null) add(secondaryWindow)
         }
 
-        if (windows.isEmpty() && modelBuckets.isEmpty()) {
-            return emptySnapshot(localAccountId, fetchedAt, source)
+        if (windows.isEmpty()) {
+            return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
         }
 
         return QuotaSnapshot(
-            snapshotId = SnapshotId("mm_${fetchedAt}"),
+            snapshotId = SnapshotId("mm_${localAccountId.value}-${fetchedAt}"),
             providerId = MINIMAX_PROVIDER_ID,
             localAccountId = localAccountId,
             providerAccountId = providerAccountId,
@@ -61,8 +63,8 @@ object MiniMaxUsageMapper {
     private fun buildPrimaryWindow(textGenModels: List<ModelRemain>): QuotaWindow? {
         if (textGenModels.isEmpty()) return null
 
-        val totalRemaining = textGenModels.sumOf { it.current_interval_usage_count ?: 0 }
-        val totalLimit = textGenModels.sumOf { it.current_interval_total_count ?: 0 }
+        val totalRemaining = textGenModels.sumOf { (it.current_interval_usage_count ?: 0).toLong() }
+        val totalLimit = textGenModels.sumOf { (it.current_interval_total_count ?: 0).toLong() }
         val usedPercent = usedPercentFor(
             totalRemaining = totalRemaining,
             totalLimit = totalLimit,
@@ -86,8 +88,8 @@ object MiniMaxUsageMapper {
     private fun buildSecondaryWindow(textGenModels: List<ModelRemain>): QuotaWindow? {
         if (textGenModels.isEmpty()) return null
 
-        val totalRemaining = textGenModels.sumOf { it.current_weekly_usage_count ?: 0 }
-        val totalLimit = textGenModels.sumOf { it.current_weekly_total_count ?: 0 }
+        val totalRemaining = textGenModels.sumOf { (it.current_weekly_usage_count ?: 0).toLong() }
+        val totalLimit = textGenModels.sumOf { (it.current_weekly_total_count ?: 0).toLong() }
         val usedPercent = usedPercentFor(
             totalRemaining = totalRemaining,
             totalLimit = totalLimit,
@@ -108,19 +110,44 @@ object MiniMaxUsageMapper {
         )
     }
 
-    private fun usedPercentFor(totalRemaining: Int, totalLimit: Int, remainingPercents: List<Int>): Int? =
+    private fun buildBucketsOnlyWindow(modelBuckets: List<QuotaModelBucket>): QuotaWindow {
+        val minRemaining = modelBuckets.minOf { it.remainingFraction }
+        val usedPercent = ((1.0 - minRemaining) * PERCENT_SCALE).coerceIn(0.0, PERCENT_SCALE).toInt()
+        val availability = if (minRemaining <= 0.0) {
+            QuotaWindowAvailability.Depleted
+        } else {
+            QuotaWindowAvailability.Available
+        }
+        return QuotaWindow(
+            windowId = QuotaWindowId("minimax_interval"),
+            titleKey = "minimax_interval_window",
+            usedPercent = usedPercent,
+            resetAt = modelBuckets.mapNotNull { it.resetAt }.minOrNull(),
+            limitWindowSeconds = INTERVAL_WINDOW_SECONDS,
+            isPrimaryCandidate = true,
+            availability = availability,
+            displayKind = QuotaWindowDisplayKind.MultiModelFraction,
+            modelBuckets = modelBuckets,
+            subLabel = "Interval · ${modelBuckets.size} models",
+        )
+    }
+
+    private fun usedPercentFor(totalRemaining: Long, totalLimit: Long, remainingPercents: List<Int>): Int? =
         when {
-            totalLimit > 0 -> (100 - (totalRemaining * 100.0 / totalLimit).coerceIn(0.0, 100.0)).toInt()
+            totalLimit > 0L -> {
+                val remainingPercent = (totalRemaining * PERCENT_SCALE / totalLimit).coerceIn(0.0, PERCENT_SCALE)
+                (PERCENT_MAX - remainingPercent).toInt()
+            }
             remainingPercents.isNotEmpty() ->
-                (100 - remainingPercents.average().coerceIn(0.0, 100.0)).toInt()
+                (PERCENT_MAX - remainingPercents.average().coerceIn(0.0, PERCENT_SCALE)).toInt()
             else -> null
         }
 
-    private fun availabilityFor(usedPercent: Int?, totalRemaining: Int, totalLimit: Int): QuotaWindowAvailability =
+    private fun availabilityFor(usedPercent: Int?, totalRemaining: Long, totalLimit: Long): QuotaWindowAvailability =
         when {
             usedPercent == null -> QuotaWindowAvailability.Missing
-            totalLimit > 0 && totalRemaining <= 0 -> QuotaWindowAvailability.Depleted
-            usedPercent >= 100 -> QuotaWindowAvailability.Depleted
+            totalLimit > 0L && totalRemaining <= 0L -> QuotaWindowAvailability.Depleted
+            usedPercent >= PERCENT_MAX -> QuotaWindowAvailability.Depleted
             else -> QuotaWindowAvailability.Available
         }
 
@@ -153,22 +180,27 @@ object MiniMaxUsageMapper {
     /** MiniMax epoch fields are sometimes seconds, sometimes milliseconds. */
     private fun epochToInstant(value: Long?): Instant? {
         if (value == null) return null
-        return when {
-            value > 1_000_000_000_000L -> Instant.ofEpochMilli(value)
-            value > 1_000_000_000L -> Instant.ofEpochSecond(value)
-            else -> null
+        return try {
+            when {
+                value > EPOCH_MILLIS_THRESHOLD -> Instant.ofEpochMilli(value)
+                value > EPOCH_SECONDS_THRESHOLD -> Instant.ofEpochSecond(value)
+                else -> null
+            }
+        } catch (_: DateTimeException) {
+            null
         }
     }
 
     private fun emptySnapshot(
         localAccountId: LocalAccountId,
+        providerAccountId: ProviderAccountId?,
         fetchedAt: Instant,
         source: QuotaSnapshotSource,
     ): QuotaSnapshot = QuotaSnapshot(
-        snapshotId = SnapshotId("mm_empty_${fetchedAt}"),
+        snapshotId = SnapshotId("mm_empty_${localAccountId.value}-${fetchedAt}"),
         providerId = MINIMAX_PROVIDER_ID,
         localAccountId = localAccountId,
-        providerAccountId = null,
+        providerAccountId = providerAccountId,
         fetchedAt = fetchedAt,
         source = source,
         planType = null,
@@ -178,6 +210,10 @@ object MiniMaxUsageMapper {
     )
 
     private const val NO_PERMISSION_STATUS = 3
+    private const val PERCENT_MAX = 100
+    private const val PERCENT_SCALE = 100.0
+    private const val EPOCH_MILLIS_THRESHOLD = 1_000_000_000_000L
+    private const val EPOCH_SECONDS_THRESHOLD = 1_000_000_000L
     private const val INTERVAL_WINDOW_SECONDS = 5 * 3600
     private const val WEEKLY_WINDOW_SECONDS = 7 * 86400
     private val MINIMAX_PROVIDER_ID = ProviderId("minimax")

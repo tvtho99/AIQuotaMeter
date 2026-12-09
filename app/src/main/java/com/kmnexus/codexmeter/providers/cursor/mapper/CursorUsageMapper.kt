@@ -23,7 +23,7 @@ object CursorUsageMapper {
         source: QuotaSnapshotSource,
     ): QuotaSnapshot {
         val usage = dto.individualUsage
-            ?: return emptySnapshot(localAccountId, fetchedAt, source)
+            ?: return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
 
         val windows = buildList {
             usage.plan?.let { plan ->
@@ -37,11 +37,11 @@ object CursorUsageMapper {
         }
 
         if (windows.isEmpty()) {
-            return emptySnapshot(localAccountId, fetchedAt, source)
+            return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
         }
 
         return QuotaSnapshot(
-            snapshotId = SnapshotId("cursor_${fetchedAt}"),
+            snapshotId = SnapshotId("cursor_${localAccountId.value}-${fetchedAt}"),
             providerId = CURSOR_PROVIDER_ID,
             localAccountId = localAccountId,
             providerAccountId = providerAccountId,
@@ -92,13 +92,14 @@ object CursorUsageMapper {
 
     private fun emptySnapshot(
         localAccountId: LocalAccountId,
+        providerAccountId: ProviderAccountId?,
         fetchedAt: Instant,
         source: QuotaSnapshotSource,
     ): QuotaSnapshot = QuotaSnapshot(
-        snapshotId = SnapshotId("cursor_empty_${fetchedAt}"),
+        snapshotId = SnapshotId("cursor_empty_${localAccountId.value}-${fetchedAt}"),
         providerId = CURSOR_PROVIDER_ID,
         localAccountId = localAccountId,
-        providerAccountId = null,
+        providerAccountId = providerAccountId,
         fetchedAt = fetchedAt,
         source = source,
         planType = null,

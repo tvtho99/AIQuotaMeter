@@ -6,4 +6,7 @@ import kotlinx.serialization.Serializable
 data class MiniMaxSessionPayload(
     val apiKey: String,
     val apiBaseUrl: String? = null,
-)
+) {
+    override fun toString(): String =
+        "MiniMaxSessionPayload(apiKey=[REDACTED], apiBaseUrl=$apiBaseUrl)"
+}

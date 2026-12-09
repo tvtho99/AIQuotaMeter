@@ -72,12 +72,7 @@ interface DeviceCodeLoginController {
     suspend fun startRelogin(
         expectedProviderAccountId: String,
         expectedLocalAccountId: String?,
-    ): DeviceCodeLoginResult =
-        if (expectedLocalAccountId == null) {
-            startRelogin(expectedProviderAccountId)
-        } else {
-            startRelogin(expectedProviderAccountId)
-        }
+    ): DeviceCodeLoginResult = startRelogin(expectedProviderAccountId)
 
     suspend fun confirmAddAccountFromMismatch(): DeviceCodeLoginResult =
         DeviceCodeLoginResult.Failed(null, "error_login_not_wired")

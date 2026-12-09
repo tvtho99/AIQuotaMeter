@@ -246,7 +246,7 @@ function pollFixtureMarker(args, scenario, nonce, timeoutMs = 20000) {
       const errLine = lines.find((l) => l.includes(errNeedle) && (!nonce || l.includes(nonceNeedle)));
       if (errLine) return { ok: false, error: errLine.trim() };
     }
-    spawnSync('sleep', ['1']);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
   }
   return { ok: false, error: 'timeout' };
 }
@@ -461,7 +461,8 @@ function cmdDoctor(args) {
 
 function cmdInstallLaunch(args) {
   requireDevice(args);
-  const gradlew = join(repoRoot(), 'gradlew');
+  const wrapperName = process.platform === 'win32' ? 'gradlew.bat' : 'gradlew';
+  const gradlew = join(repoRoot(), wrapperName);
   process.stderr.write('构建并安装 debug APK（可能需要几分钟）…\n');
   const build = spawnSync(gradlew, ['installDebug'], { cwd: repoRoot(), encoding: 'utf8', timeout: 600000 });
   if (build.status !== 0) {

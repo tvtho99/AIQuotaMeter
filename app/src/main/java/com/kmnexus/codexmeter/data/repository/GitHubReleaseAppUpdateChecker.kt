@@ -1,13 +1,17 @@
 package com.kmnexus.codexmeter.data.repository
 
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
 import com.kmnexus.codexmeter.domain.update.AppUpdateCheckResult
 import com.kmnexus.codexmeter.domain.update.AppUpdateCheckUseCase
 import com.kmnexus.codexmeter.domain.update.AppUpdateInfo
 import com.kmnexus.codexmeter.domain.update.AppVersionComparator
+import java.util.Locale
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class GitHubReleaseAppUpdateChecker(
     private val httpClient: ProviderHttpClient,
@@ -16,7 +20,7 @@ class GitHubReleaseAppUpdateChecker(
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : AppUpdateCheckUseCase {
     override suspend fun checkForUpdate(currentVersionName: String): AppUpdateCheckResult {
-        val response = runCatching {
+        val response = suspendRunCatching {
             httpClient.get(
                 url = latestReleaseApiUrl,
                 headers = mapOf(
@@ -33,9 +37,11 @@ class GitHubReleaseAppUpdateChecker(
             return AppUpdateCheckResult.Failure("github_release_http_${response.statusCode}")
         }
 
-        val release = runCatching {
+        val release = try {
             json.decodeFromString(GitHubLatestReleaseDto.serializer(), response.body)
-        }.getOrElse {
+        } catch (_: SerializationException) {
+            return AppUpdateCheckResult.Failure("github_release_parse_failed")
+        } catch (_: IllegalArgumentException) {
             return AppUpdateCheckResult.Failure("github_release_parse_failed")
         }
         val versionName = release.tagName?.takeIf { it.isNotBlank() }
@@ -46,16 +52,23 @@ class GitHubReleaseAppUpdateChecker(
             return AppUpdateCheckResult.UpToDate
         }
 
-        val apkAsset = release.assets.firstOrNull { asset ->
-            asset.name.endsWith(APK_SUFFIX, ignoreCase = true) && asset.browserDownloadUrl.isNotBlank()
+        val apkAsset = release.assets.firstNotNullOfOrNull { asset ->
+            val safeName = validatedApkFileName(asset.name) ?: return@firstNotNullOfOrNull null
+            val safeUrl = validatedTrustedUrl(asset.browserDownloadUrl, ALLOWED_DOWNLOAD_HOSTS)
+                ?: return@firstNotNullOfOrNull null
+            safeName to safeUrl
         } ?: return AppUpdateCheckResult.NoApkAsset
+
+        val safeReleasePageUrl = release.htmlUrl
+            ?.let { validatedTrustedUrl(it, ALLOWED_PAGE_HOSTS) }
+            ?: releasesPageUrl
 
         return AppUpdateCheckResult.UpdateAvailable(
             AppUpdateInfo(
                 versionName = versionName,
-                releasePageUrl = release.htmlUrl?.takeIf { it.isNotBlank() } ?: releasesPageUrl,
-                apkDownloadUrl = apkAsset.browserDownloadUrl,
-                apkFileName = apkAsset.name,
+                releasePageUrl = safeReleasePageUrl,
+                apkDownloadUrl = apkAsset.second,
+                apkFileName = apkAsset.first,
                 releaseNotes = release.body?.takeIf { it.isNotBlank() },
             ),
         )
@@ -80,7 +93,28 @@ class GitHubReleaseAppUpdateChecker(
         const val DEFAULT_LATEST_RELEASE_API_URL = "https://api.github.com/repos/KyoMio/CodexMeter/releases/latest"
         const val DEFAULT_RELEASES_PAGE_URL = "https://github.com/KyoMio/CodexMeter/releases"
         const val HTTP_NOT_FOUND = 404
+        const val HTTPS_DEFAULT_PORT = 443
         val HTTP_SUCCESS_RANGE = 200..299
-        const val APK_SUFFIX = ".apk"
+        val ALLOWED_PAGE_HOSTS = setOf("github.com")
+        val ALLOWED_DOWNLOAD_HOSTS = setOf(
+            "github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+        )
+        val SAFE_APK_FILENAME = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.apk$", RegexOption.IGNORE_CASE)
+
+        fun validatedTrustedUrl(rawUrl: String, allowedHosts: Set<String>): String? {
+            val parsed = rawUrl.trim().toHttpUrlOrNull()
+            val validTransport = parsed != null && parsed.scheme == "https" && parsed.port == HTTPS_DEFAULT_PORT
+            val noUserInfo = parsed != null && parsed.username.isEmpty() && parsed.password.isEmpty()
+            val hostAllowed = parsed != null && parsed.host.lowercase(Locale.ROOT) in allowedHosts
+            return if (validTransport && noUserInfo && hostAllowed) parsed.toString() else null
+        }
+
+        fun validatedApkFileName(rawName: String): String? {
+            val trimmed = rawName.trim()
+            if (trimmed.contains("..") || !SAFE_APK_FILENAME.matches(trimmed)) return null
+            return trimmed
+        }
     }
 }

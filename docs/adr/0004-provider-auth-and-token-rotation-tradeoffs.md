@@ -30,4 +30,5 @@
 - **bigmodel / z.ai**: `ZaiBalanceClient` 对 HTTP 200 下响应体返回 `1000` / `1001` / `401` 映射为重登错误；`ZaiBalanceMapper` 使用 `BigDecimal` 格式化两位小数以处理 `0E-9` 科学计数法。`ZaiQuotaClient` 与 `GrokBillingClient` 采用 JSON 树防御解析，容忍缺字段与数字/字符串类型漂移。
 - **MiniMax**: `current_*_usage_count` 表示剩余额度（`used = total - remaining`），`total_count == 0` 时改用百分比字段；过滤 `status == 3`（无权限能力，避免未订阅功能显示 100% 虚高）。
 - **Kimi / Kimi Code**: 周期配额在接口未上报真实周期长度时保持中性周期标签，不伪造周/月时长。
-- **遗留类型说明**: `ApiKeyLoginUseCase` 为旧路径保留类型，生产容器统一使用 `SessionLoginUseCase` 执行带边界锁的凭证提交；未经统一边界协议不得重新接入。
+- **高权限 OAuth scope 说明**：受限于上游官方第一方客户端注册约束，Claude 请求 `org:create_api_key user:profile user:inference`、Antigravity 请求 `cloud-platform` 与 `userinfo.email`、Grok 请求 `openid profile email offline_access grok-cli:access api:access`；这些刷新令牌在后台静默刷新需求下不启用逐次生物识别弹窗（见 ADR-0001），使用前应充分评估账户风险。
+- **已移除遗留类型**：旧路径 `ApiKeyLoginUseCase` 已删除，生产与测试统一使用 `SessionLoginUseCase` 执行带边界锁与 `NonCancellable` 补偿的凭证提交。

@@ -1,5 +1,6 @@
 package com.kmnexus.codexmeter.providers.grok.auth
 
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.data.secure.ProviderSessionEnvelope
 import com.kmnexus.codexmeter.domain.model.LocalAccountId
 import com.kmnexus.codexmeter.domain.model.ProviderAccount
@@ -56,15 +57,29 @@ class GrokSessionImporter(
             ),
         )
 
+    suspend fun validatePreparedDeviceCodeSession(preparedImport: PreparedImport): PreparedImport =
+        suspendRunCatching {
+            billingClient.fetchBilling(preparedImport.session.accessToken)
+        }.fold(
+            onSuccess = { result ->
+                preparedImport.copy(validatedBillingResult = result, billingValidationFailed = false)
+            },
+            onFailure = {
+                preparedImport.copy(validatedBillingResult = null, billingValidationFailed = true)
+            },
+        )
+
     suspend fun commitPreparedDeviceCodeSession(
         preparedImport: PreparedImport,
         allowNewRow: Boolean = true,
     ): Result {
-        val billingResult = try {
-            billingClient.fetchBilling(preparedImport.session.accessToken)
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (_: Exception) {
+        val validated = if (preparedImport.validatedBillingResult != null || preparedImport.billingValidationFailed) {
+            preparedImport
+        } else {
+            validatePreparedDeviceCodeSession(preparedImport)
+        }
+        val billingResult = validated.validatedBillingResult
+        if (validated.billingValidationFailed || billingResult == null) {
             val error = QuotaError.Network(
                 diagnosticsDigest = BILLING_VALIDATION_FAILURE_DIGEST,
             )
@@ -80,7 +95,7 @@ class GrokSessionImporter(
                 quotaError = billingResult.error,
             )
             is GrokBillingClient.Result.Success -> persistValidatedSession(
-                preparedImport = preparedImport,
+                preparedImport = validated,
                 billingResult = billingResult,
                 allowNewRow = allowNewRow,
             )
@@ -188,6 +203,8 @@ class GrokSessionImporter(
     data class PreparedImport(
         val session: GrokSessionPayload,
         val expectedLocalAccountId: LocalAccountId? = null,
+        val validatedBillingResult: GrokBillingClient.Result? = null,
+        val billingValidationFailed: Boolean = false,
     ) {
         override fun toString(): String = "PreparedImport(session=[REDACTED])"
     }

@@ -14,9 +14,12 @@ import com.kmnexus.codexmeter.providers.grok.network.GrokBillingClient
 import com.kmnexus.codexmeter.providers.grok.session.GrokSessionPayload
 import com.kmnexus.codexmeter.refresh.ProviderRefreshResult
 import com.kmnexus.codexmeter.refresh.RefreshProvider
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.time.Clock
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 class GrokRefreshProvider(
     private val sessionStore: SecureSessionStore,
@@ -49,7 +52,7 @@ class GrokRefreshProvider(
             billing.error is QuotaError.AuthRequired &&
             !alreadyRefreshed
         ) {
-            return retryAfterAuthFailure(session, loadedEnvelope, account, trigger, billing.error)
+            return retryAfterAuthFailure(session, loadedEnvelope, account, trigger)
         }
         return billing.toRefreshResult(session, account, trigger)
     }
@@ -59,16 +62,12 @@ class GrokRefreshProvider(
         envelope: ProviderSessionEnvelope,
         account: ProviderAccount,
         trigger: RefreshTrigger,
-        authError: QuotaError,
     ): ProviderRefreshResult {
         val rotated = when (val rotation = rotateToken(session, envelope, account)) {
             is TokenRotation.Failed -> return ProviderRefreshResult.Failure(rotation.error)
             is TokenRotation.Rotated -> rotation.session
         }
         val retry = billingFetcher.fetchBilling(rotated.accessToken)
-        if (retry is GrokBillingClient.Result.Failure && retry.error is QuotaError.AuthRequired) {
-            return ProviderRefreshResult.Failure(authError)
-        }
         return retry.toRefreshResult(rotated, account, trigger)
     }
 
@@ -84,7 +83,8 @@ class GrokRefreshProvider(
         val providerAccountId = refreshed.resolveProviderAccountId(account)
         val saveError = saveRefreshedSession(
             session = refreshed,
-            envelope = envelope.copy(providerAccountId = providerAccountId?.value),
+            expectedEnvelope = envelope,
+            targetEnvelope = envelope.copy(providerAccountId = providerAccountId?.value),
         )
         return saveError?.let(TokenRotation::Failed) ?: TokenRotation.Rotated(refreshed)
     }
@@ -134,20 +134,26 @@ class GrokRefreshProvider(
 
     private suspend fun saveRefreshedSession(
         session: GrokSessionPayload,
-        envelope: ProviderSessionEnvelope,
+        expectedEnvelope: ProviderSessionEnvelope,
+        targetEnvelope: ProviderSessionEnvelope,
     ): QuotaError? =
         try {
-            sessionStore.save(
-                sessionCipher.encrypt(
-                    session = session,
-                    envelope = envelope,
-                    updatedAt = clock.instant(),
-                ),
+            val updatedEnvelope = sessionCipher.encrypt(
+                session = session,
+                envelope = targetEnvelope,
+                updatedAt = clock.instant(),
             )
-            null
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (_: Exception) {
+            val replaced = withContext(NonCancellable) {
+                sessionStore.replaceIfMatches(expectedEnvelope, updatedEnvelope)
+            }
+            if (replaced) null else QuotaError.Network(diagnosticsDigest = "grok_refresh_session_save_failed")
+        } catch (_: GeneralSecurityException) {
+            QuotaError.Network(diagnosticsDigest = "grok_refresh_session_save_failed")
+        } catch (_: IOException) {
+            QuotaError.Network(diagnosticsDigest = "grok_refresh_session_save_failed")
+        } catch (_: IllegalArgumentException) {
+            QuotaError.Network(diagnosticsDigest = "grok_refresh_session_save_failed")
+        } catch (_: IllegalStateException) {
             QuotaError.Network(diagnosticsDigest = "grok_refresh_session_save_failed")
         }
 

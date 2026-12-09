@@ -14,9 +14,12 @@ import com.kmnexus.codexmeter.providers.codex.network.CodexUsageClient
 import com.kmnexus.codexmeter.providers.codex.session.CodexSessionPayload
 import com.kmnexus.codexmeter.refresh.ProviderRefreshResult
 import com.kmnexus.codexmeter.refresh.RefreshProvider
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.time.Clock
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 class CodexRefreshProvider(
     private val sessionStore: SecureSessionStore,
@@ -50,7 +53,7 @@ class CodexRefreshProvider(
             accountId = session.resolveProviderAccountId(account)?.value,
         )
         if (usage is CodexUsageClient.Result.Failure && usage.error is QuotaError.AuthRequired && !alreadyRefreshed) {
-            return retryAfterAuthFailure(session, loadedEnvelope, account, trigger, usage.error)
+            return retryAfterAuthFailure(session, loadedEnvelope, account, trigger)
         }
         return usage.toRefreshResult(session, account, trigger)
     }
@@ -60,7 +63,6 @@ class CodexRefreshProvider(
         envelope: ProviderSessionEnvelope,
         account: ProviderAccount,
         trigger: RefreshTrigger,
-        authError: QuotaError,
     ): ProviderRefreshResult {
         val rotated = when (val rotation = rotateToken(session, envelope, account)) {
             is TokenRotation.Failed -> return ProviderRefreshResult.Failure(rotation.error)
@@ -70,9 +72,6 @@ class CodexRefreshProvider(
             accessToken = rotated.accessToken,
             accountId = rotated.resolveProviderAccountId(account)?.value,
         )
-        if (retry is CodexUsageClient.Result.Failure && retry.error is QuotaError.AuthRequired) {
-            return ProviderRefreshResult.Failure(authError)
-        }
         return retry.toRefreshResult(rotated, account, trigger)
     }
 
@@ -88,7 +87,8 @@ class CodexRefreshProvider(
         val providerAccountId = refreshed.resolveProviderAccountId(account)
         val saveError = saveRefreshedSession(
             session = refreshed,
-            envelope = envelope.copy(providerAccountId = providerAccountId?.value),
+            expectedEnvelope = envelope,
+            targetEnvelope = envelope.copy(providerAccountId = providerAccountId?.value),
         )
         return saveError?.let(TokenRotation::Failed) ?: TokenRotation.Rotated(refreshed)
     }
@@ -138,20 +138,26 @@ class CodexRefreshProvider(
 
     private suspend fun saveRefreshedSession(
         session: CodexSessionPayload,
-        envelope: ProviderSessionEnvelope,
+        expectedEnvelope: ProviderSessionEnvelope,
+        targetEnvelope: ProviderSessionEnvelope,
     ): QuotaError? =
         try {
-            sessionStore.save(
-                sessionCipher.encrypt(
-                    session = session,
-                    envelope = envelope,
-                    updatedAt = clock.instant(),
-                ),
+            val updatedEnvelope = sessionCipher.encrypt(
+                session = session,
+                envelope = targetEnvelope,
+                updatedAt = clock.instant(),
             )
-            null
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (_: Exception) {
+            val replaced = withContext(NonCancellable) {
+                sessionStore.replaceIfMatches(expectedEnvelope, updatedEnvelope)
+            }
+            if (replaced) null else QuotaError.Network(diagnosticsDigest = "codex_refresh_session_save_failed")
+        } catch (_: GeneralSecurityException) {
+            QuotaError.Network(diagnosticsDigest = "codex_refresh_session_save_failed")
+        } catch (_: IOException) {
+            QuotaError.Network(diagnosticsDigest = "codex_refresh_session_save_failed")
+        } catch (_: IllegalArgumentException) {
+            QuotaError.Network(diagnosticsDigest = "codex_refresh_session_save_failed")
+        } catch (_: IllegalStateException) {
             QuotaError.Network(diagnosticsDigest = "codex_refresh_session_save_failed")
         }
 

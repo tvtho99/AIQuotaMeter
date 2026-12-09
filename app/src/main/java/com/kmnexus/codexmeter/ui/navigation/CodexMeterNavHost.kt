@@ -33,8 +33,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +49,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -55,15 +58,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import java.security.MessageDigest
-import java.security.SecureRandom
 import com.kmnexus.codexmeter.R
 import com.kmnexus.codexmeter.domain.auth.DeviceCodeLoginController
 import com.kmnexus.codexmeter.domain.auth.DeviceCodeLoginNotifier
 import com.kmnexus.codexmeter.domain.auth.NoopDeviceCodeLoginController
 import com.kmnexus.codexmeter.domain.auth.NoopDeviceCodeLoginNotifier
 import com.kmnexus.codexmeter.domain.model.ProviderId
-import com.kmnexus.codexmeter.domain.auth.ApiKeyLoginUseCase
 import com.kmnexus.codexmeter.domain.auth.SessionLoginUseCase
 import com.kmnexus.codexmeter.domain.account.AccountDeleteUseCase
 import com.kmnexus.codexmeter.domain.account.AccountListUseCase
@@ -85,6 +85,7 @@ import com.kmnexus.codexmeter.ui.auth.AddAccountRoute
 import com.kmnexus.codexmeter.ui.auth.ApiKeyAuthRegion
 import com.kmnexus.codexmeter.ui.auth.ApiKeyAuthScreen
 import com.kmnexus.codexmeter.refresh.RefreshWorkScheduler
+import com.kmnexus.codexmeter.ui.auth.PkceAttemptStore
 import com.kmnexus.codexmeter.ui.auth.ProviderSelectionScreen
 import com.kmnexus.codexmeter.ui.auth.ProviderSelectionSheet
 import com.kmnexus.codexmeter.ui.auth.WebViewAuthConfig
@@ -186,7 +187,8 @@ fun CodexMeterNavHost(
     }
 
     fun navigateBasedOnAuthType(providerId: com.kmnexus.codexmeter.domain.model.ProviderId) {
-        val config = com.kmnexus.codexmeter.providers.ProviderRegistry.configFor(providerId)
+        val config = com.kmnexus.codexmeter.providers.ProviderRegistry.all
+            .firstOrNull { it.providerId == providerId } ?: return
         val nextMode = when (config.authKind) {
             com.kmnexus.codexmeter.providers.ProviderAuthKind.OAuthWebView ->
                 AddAccountEntryMode.LoginToCodex
@@ -207,7 +209,8 @@ fun CodexMeterNavHost(
         localAccountId: com.kmnexus.codexmeter.domain.model.LocalAccountId,
         providerAccountId: String?,
     ) {
-        val config = com.kmnexus.codexmeter.providers.ProviderRegistry.configFor(providerId)
+        val config = com.kmnexus.codexmeter.providers.ProviderRegistry.all
+            .firstOrNull { it.providerId == providerId } ?: return
         val nextMode = when (config.authKind) {
             com.kmnexus.codexmeter.providers.ProviderAuthKind.OAuthWebView ->
                 AddAccountEntryMode.CodexRelogin(providerAccountId, localAccountId)
@@ -312,6 +315,7 @@ fun CodexMeterNavHost(
                             ApiKeyAuthScreen(
                                 providerId = entryMode.providerId,
                                 regions = regions,
+                                isRelogin = entryMode.reloginAccountId != null,
                                 onImportApiKey = { apiKey, label, apiBaseUrl ->
                                     val reloginAccountId = entryMode.reloginAccountId
                                     if (reloginAccountId != null) {
@@ -356,6 +360,7 @@ fun CodexMeterNavHost(
                                         loginUrl = "https://cursor.com",
                                         cookieDomain = "cursor.com",
                                         targetCookieNames = listOf("WorkosCursorSessionToken"),
+                                        allowedHostSuffixes = CURSOR_ALLOWED_HOSTS,
                                     )
                                     "kimi" -> WebViewAuthConfig.Cookie(
                                         providerId = entryMode.providerId,
@@ -370,13 +375,8 @@ fun CodexMeterNavHost(
                                         ),
                                         localStorageTokenKey = "access_token",
                                         tipResId = R.string.auth_tip_kimi,
-                                        injectOnLoadJs = """
-                                            if(!document.querySelector('input[type=tel]')){
-                                              var t=[].slice.call(document.querySelectorAll('a,button,[role=button]'))
-                                                .filter(function(e){return /登录|登入|log\s*in|sign\s*in/i.test(e.textContent||'')})[0];
-                                              if(t)t.click();
-                                            }
-                                        """.trimIndent(),
+                                        allowedHostSuffixes = KIMI_ALLOWED_HOSTS,
+                                        injectOnLoadJs = KIMI_AUTO_CLICK_LOGIN_JS,
                                     )
                                     else -> null
                                 }
@@ -424,57 +424,38 @@ fun CodexMeterNavHost(
                     ) {
                         val useCase = apiKeyLoginUseCase
                         if (useCase != null) {
-                            val pkceParams = remember {
-                                val verifier = generateCodeVerifier()
-                                val challenge = generateCodeChallenge(verifier)
-                                val state = generateRandomState()
-                                Triple(verifier, challenge, state)
+                            val pkceStore: PkceAttemptStore = viewModel()
+                            var attemptNonce by rememberSaveable(
+                                entryMode.providerId.value,
+                                entryMode.reloginAccountId?.value,
+                            ) { mutableIntStateOf(0) }
+                            val pkceParams = remember(
+                                entryMode.providerId,
+                                entryMode.reloginAccountId,
+                                attemptNonce,
+                            ) {
+                                pkceStore.paramsFor(
+                                    PkceAttemptStore.AttemptKey(
+                                        providerId = entryMode.providerId,
+                                        reloginAccountId = entryMode.reloginAccountId,
+                                        nonce = attemptNonce,
+                                    ),
+                                )
                             }
                             val (codeVerifier, codeChallenge, state) = pkceParams
 
-                            val pkceConfig = remember(entryMode.providerId) {
-                                when (entryMode.providerId.value) {
-                                    "claude" -> {
-                                        val authUrl = "https://claude.ai/oauth/authorize?" +
-                                            "code=true" +
-                                            "&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e" +
-                                            "&response_type=code" +
-                                            "&redirect_uri=" + java.net.URLEncoder.encode(
-                                                "https://console.anthropic.com/oauth/code/callback", "UTF-8") +
-                                            "&scope=" + java.net.URLEncoder.encode(
-                                                "org:create_api_key user:profile user:inference", "UTF-8") +
-                                            "&state=$state" +
-                                            "&code_challenge=$codeChallenge" +
-                                            "&code_challenge_method=S256"
-                                        WebViewAuthConfig.OAuthIntercept(
-                                            providerId = entryMode.providerId,
-                                            authorizationUrl = authUrl,
-                                            redirectUriPrefix = "https://console.anthropic.com/oauth/code/callback",
-                                            expectedState = state,
-                                            appendStateToCode = true,
-                                            manualPasteEnabled = true,
-                                            tipResId = R.string.auth_tip_claude,
-                                        )
-                                    }
-                                    "antigravity" -> {
-                                        val redirectUri = "http://127.0.0.1:8089/callback"
-                                        val authUrl = buildOAuthUrl(
-                                            "https://accounts.google.com/o/oauth2/v2/auth",
-                                            "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
-                                            redirectUri,
-                                            "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email",
-                                            codeChallenge,
-                                            state,
-                                        ) + "&access_type=offline"
-                                        WebViewAuthConfig.OAuthIntercept(
-                                            providerId = entryMode.providerId,
-                                            authorizationUrl = authUrl,
-                                            redirectUriPrefix = redirectUri,
-                                            expectedState = state,
-                                        )
-                                    }
-                                    else -> null
-                                }
+                            val pkceConfig = remember(
+                                entryMode.providerId,
+                                entryMode.reloginAccountId,
+                                attemptNonce,
+                                pkceParams,
+                            ) {
+                                buildPkceAuthConfig(
+                                    providerId = entryMode.providerId,
+                                    codeChallenge = codeChallenge,
+                                    state = state,
+                                    onSessionCleared = { attemptNonce += 1 },
+                                )
                             }
                             if (pkceConfig != null) {
                                 WebViewAuthScreen(
@@ -852,22 +833,102 @@ private fun RowScope.CodexMeterBottomBarItem(
     }
 }
 
-private fun generateCodeVerifier(): String {
-    val bytes = ByteArray(32)
-    SecureRandom().nextBytes(bytes)
-    return bytes.joinToString("") { "%02x".format(it) }
-}
+private val CURSOR_ALLOWED_HOSTS = setOf(
+    "cursor.com",
+    "cursor.sh",
+    "workos.com",
+    "workos.imgix.net",
+    "accounts.google.com",
+    "github.com",
+    "appleid.apple.com",
+    "challenges.cloudflare.com",
+    "hcaptcha.com",
+    "turnstile.com",
+    "gstatic.com",
+)
 
-private fun generateCodeChallenge(verifier: String): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray())
-    return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
-}
+private val KIMI_ALLOWED_HOSTS = setOf(
+    "kimi.com",
+    "moonshot.cn",
+    "accounts.google.com",
+    "appleid.apple.com",
+    "challenges.cloudflare.com",
+    "gstatic.com",
+)
 
-private fun generateRandomState(): String {
-    val bytes = ByteArray(16)
-    SecureRandom().nextBytes(bytes)
-    return bytes.joinToString("") { "%02x".format(it) }
-}
+private val CLAUDE_ALLOWED_HOSTS = setOf(
+    "claude.ai",
+    "anthropic.com",
+    "accounts.google.com",
+    "challenges.cloudflare.com",
+    "gstatic.com",
+    "stripe.com",
+)
+
+private val KIMI_AUTO_CLICK_LOGIN_JS = """
+    if(location.origin==='https://www.kimi.com'&&!document.querySelector('input[type=tel]')){
+      var t=[].slice.call(document.querySelectorAll('a,button,[role=button]'))
+        .filter(function(e){return /登录|登入|log\s*in|sign\s*in/i.test(e.textContent||'')})[0];
+      if(t)t.click();
+    }
+""".trimIndent()
+
+private const val CLAUDE_OAUTH_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
+private const val CLAUDE_OAUTH_REDIRECT_URI = "https://console.anthropic.com/oauth/code/callback"
+private const val CLAUDE_OAUTH_SCOPE = "org:create_api_key user:profile user:inference"
+private const val ANTIGRAVITY_OAUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
+private const val ANTIGRAVITY_OAUTH_CLIENT_ID =
+    "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
+private const val ANTIGRAVITY_OAUTH_SCOPE =
+    "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email"
+
+private fun buildPkceAuthConfig(
+    providerId: ProviderId,
+    codeChallenge: String,
+    state: String,
+    onSessionCleared: () -> Unit,
+): WebViewAuthConfig? =
+    when (providerId.value) {
+        "claude" -> {
+            val encodedRedirect = java.net.URLEncoder.encode(CLAUDE_OAUTH_REDIRECT_URI, Charsets.UTF_8.name())
+            val encodedScope = java.net.URLEncoder.encode(CLAUDE_OAUTH_SCOPE, Charsets.UTF_8.name())
+            val authUrl = "https://claude.ai/oauth/authorize?" +
+                "code=true" +
+                "&client_id=$CLAUDE_OAUTH_CLIENT_ID" +
+                "&response_type=code" +
+                "&redirect_uri=$encodedRedirect" +
+                "&scope=$encodedScope" +
+                "&state=$state" +
+                "&code_challenge=$codeChallenge" +
+                "&code_challenge_method=S256"
+            WebViewAuthConfig.OAuthIntercept(
+                providerId = providerId,
+                authorizationUrl = authUrl,
+                redirectUriPrefix = CLAUDE_OAUTH_REDIRECT_URI,
+                expectedState = state,
+                appendStateToCode = true,
+                manualPasteEnabled = true,
+                tipResId = R.string.auth_tip_claude,
+                allowedHostSuffixes = CLAUDE_ALLOWED_HOSTS,
+                onSessionCleared = onSessionCleared,
+            )
+        }
+        "antigravity" -> WebViewAuthConfig.OAuthLoopback(
+            providerId = providerId,
+            expectedState = state,
+            authorizationUrlForRedirect = { redirectUri ->
+                buildOAuthUrl(
+                    ANTIGRAVITY_OAUTH_ENDPOINT,
+                    ANTIGRAVITY_OAUTH_CLIENT_ID,
+                    redirectUri,
+                    ANTIGRAVITY_OAUTH_SCOPE,
+                    codeChallenge,
+                    state,
+                ) + "&access_type=offline"
+            },
+        )
+        else -> null
+    }
 
 private fun buildOAuthUrl(
     endpoint: String,

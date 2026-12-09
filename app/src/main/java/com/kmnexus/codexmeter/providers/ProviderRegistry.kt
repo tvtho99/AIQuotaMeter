@@ -131,6 +131,9 @@ object ProviderRegistry {
     fun configFor(providerId: ProviderId): ProviderConfig =
         all.first { it.providerId == providerId }
 
+    fun configForOrNull(providerId: ProviderId): ProviderConfig? =
+        all.firstOrNull { it.providerId == providerId }
+
     @androidx.annotation.DrawableRes
     fun iconFor(providerId: ProviderId): Int? =
         all.firstOrNull { it.providerId == providerId }?.iconResId

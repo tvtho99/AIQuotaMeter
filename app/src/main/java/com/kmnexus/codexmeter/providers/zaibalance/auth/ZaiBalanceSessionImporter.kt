@@ -7,6 +7,7 @@ import com.kmnexus.codexmeter.domain.quota.QuotaSnapshot
 import com.kmnexus.codexmeter.domain.quota.QuotaSnapshotSource
 import com.kmnexus.codexmeter.providers.SessionImporter
 import com.kmnexus.codexmeter.providers.ValidatedSessionImport
+import com.kmnexus.codexmeter.providers.common.auth.toSafeImporterMessageKey
 import com.kmnexus.codexmeter.providers.zaibalance.mapper.ZaiBalanceMapper
 import com.kmnexus.codexmeter.providers.zaibalance.network.ZaiBalanceClient
 import com.kmnexus.codexmeter.providers.zaibalance.session.ZaiBalanceSessionPayload
@@ -27,9 +28,7 @@ class ZaiBalanceSessionImporter(
     ): Result<ValidatedSessionImport> {
         return when (val result = client.fetchBalance(apiKey)) {
             is ZaiBalanceClient.Result.Failure ->
-                Result.failure(
-                    RuntimeException("z.ai API balance import failed: ${result.error.diagnosticsDigest}"),
-                )
+                Result.failure(RuntimeException(result.error.toSafeImporterMessageKey()))
             is ZaiBalanceClient.Result.Success -> {
                 val now = clock.instant()
                 val nowStr = now.toString()

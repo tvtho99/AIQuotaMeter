@@ -42,7 +42,11 @@
         <activity
             android:name=".widget.CodexMeterWidgetConfigurationActivity"
             android:exported="true"
-            android:theme="@style/Theme.CodexMeter.WidgetConfigurationDialog" />
+            android:theme="@style/Theme.CodexMeter.WidgetConfigurationDialog">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
 
         <receiver
             android:name=".notification.DeviceCodeLoginCopyCodeReceiver"

@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.kmnexus.codexmeter.BuildConfig
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.data.local.dao.ProviderAccountDao
 import com.kmnexus.codexmeter.data.local.dao.QuotaSnapshotDao
 import com.kmnexus.codexmeter.data.local.dao.RefreshAttemptDao
@@ -26,7 +27,9 @@ import com.kmnexus.codexmeter.ui.settings.DiagnosticsAccountSummary
 import com.kmnexus.codexmeter.ui.settings.SettingsDiagnosticsInput
 import com.kmnexus.codexmeter.ui.settings.SettingsDiagnosticsReader
 import com.kmnexus.codexmeter.ui.settings.WorkManagerDiagnostics
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -50,7 +53,7 @@ internal class SettingsDiagnosticsRepository(
     override suspend fun diagnosticsInput(): SettingsDiagnosticsInput {
         val selection = currentAccountReader.currentAccountSelection()
         val account = selection?.let { providerAccountDao.getById(it.localAccountId.value) }
-        val accountMatchesSelection = account != null && account.providerId == selection?.providerId?.value
+        val accountMatchesSelection = account != null && account.providerId == selection.providerId.value
         val selectedProviderId = selection?.providerId?.value ?: CODEX_PROVIDER_ID
         val selectedLocalAccountId = selection?.localAccountId?.value
         val latestSnapshot = if (accountMatchesSelection && selectedLocalAccountId != null) {
@@ -70,7 +73,7 @@ internal class SettingsDiagnosticsRepository(
             null
         }
         val sessionEnvelope = if (accountMatchesSelection && selectedLocalAccountId != null) {
-            runCatching {
+            suspendRunCatching {
                 sessionStore.load(
                     providerId = selectedProviderId,
                     localAccountId = selectedLocalAccountId,
@@ -79,7 +82,6 @@ internal class SettingsDiagnosticsRepository(
         } else {
             null
         }
-        val accountCount = providerAccountDao.listByProvider(CODEX_PROVIDER_ID).size
         val loginDiagnostics = deviceCodeLoginDiagnosticsReader.latestDeviceCodeLoginDiagnostics()
 
         val now = nowMillisProvider()
@@ -127,7 +129,7 @@ internal class SettingsDiagnosticsRepository(
                 accountMatchesSelection = accountMatchesSelection,
             ),
             accountStatus = account?.status,
-            accountCount = accountCount,
+            accountCount = accountSummaries.size,
             sessionEnvelopeStatus = when {
                 !accountMatchesSelection -> "not_checked"
                 sessionEnvelope == null -> "missing_or_unreadable"
@@ -247,9 +249,8 @@ private class AndroidWorkManagerStatusReader(
     override suspend fun status(): WorkManagerDiagnostics = withContext(Dispatchers.IO) {
         val wm = WorkManager.getInstance(appContext)
         val periodicName = RefreshWorkScheduler.UNIQUE_PERIODIC_WORK_NAME
-        val periodic = runCatching {
-            wm.getWorkInfosForUniqueWork(periodicName).get(750, TimeUnit.MILLISECONDS)
-        }.getOrNull()
+        val periodic = wm.queryUniqueWork(periodicName)
+        val once = wm.queryUniqueWork(UNIQUE_ONCE_WORK_NAME)
 
         WorkManagerDiagnostics(
             periodicStatus = periodic.formatStatus(periodicName),
@@ -267,9 +268,21 @@ private class AndroidWorkManagerStatusReader(
             } else {
                 null
             },
-            onceStatus = "not_enqueued:quota_refresh_once",
+            onceStatus = once.formatStatus(UNIQUE_ONCE_WORK_NAME),
         )
     }
+
+    private fun WorkManager.queryUniqueWork(uniqueName: String): List<WorkInfo>? =
+        try {
+            getWorkInfosForUniqueWork(uniqueName).get(WORK_QUERY_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            null
+        } catch (_: ExecutionException) {
+            null
+        } catch (_: TimeoutException) {
+            null
+        }
 
     private fun List<WorkInfo>?.formatStatus(uniqueName: String): String =
         when {
@@ -277,6 +290,11 @@ private class AndroidWorkManagerStatusReader(
             isEmpty() -> "not_enqueued:$uniqueName"
             else -> "$uniqueName:" + joinToString(separator = ",") { it.state.name.lowercase() }
         }
+
+    private companion object {
+        const val WORK_QUERY_TIMEOUT_MILLIS = 750L
+        const val UNIQUE_ONCE_WORK_NAME = "quota_refresh_once"
+    }
 }
 
 private class AndroidNotificationPermissionReader(

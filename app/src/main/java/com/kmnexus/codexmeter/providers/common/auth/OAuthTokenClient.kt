@@ -1,6 +1,7 @@
 package com.kmnexus.codexmeter.providers.common.auth
 
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
+import com.kmnexus.codexmeter.core.network.sanitizeHeaderValue
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
 import java.io.IOException
 import kotlinx.serialization.SerialName
@@ -30,7 +31,7 @@ class OAuthTokenClient(
             buildMap {
                 put("grant_type", "authorization_code")
                 put("client_id", clientId)
-                clientSecret?.let { put("client_secret", it) }
+                clientSecret?.takeIf { it.isNotBlank() }?.let { put("client_secret", it) }
                 put("code", code)
                 // Anthropic validates `state` in the token exchange (mirrors Hermes / Claude Code).
                 state?.let { put("state", it) }
@@ -45,40 +46,77 @@ class OAuthTokenClient(
             buildMap {
                 put("grant_type", "refresh_token")
                 put("client_id", clientId)
-                clientSecret?.let { put("client_secret", it) }
+                clientSecret?.takeIf { it.isNotBlank() }?.let { put("client_secret", it) }
                 put("refresh_token", refreshToken)
             },
             stage = "refresh",
         )
 
     private suspend fun post(fields: Map<String, String>, stage: String): Result {
+        val sanitizedUserAgent = sanitizeHeaderValue(userAgent, allowSpaces = true)
+        if (userAgent != null && sanitizedUserAgent == null) return invalidRequest(stage)
         val headers = buildMap {
             put("Accept", "application/json")
-            userAgent?.let { put("User-Agent", it) }
+            sanitizedUserAgent?.let { put("User-Agent", it) }
         }
-        val response = try {
-            if (useJsonBody) {
+        return try {
+            val response = if (useJsonBody) {
                 val body = JsonObject(fields.mapValues { JsonPrimitive(it.value) }).toString()
                 httpClient.postJson(url = tokenEndpoint, jsonBody = body, headers = headers)
             } else {
                 httpClient.postForm(url = tokenEndpoint, formFields = fields, headers = headers)
             }
+            mapResponse(response.statusCode, response.body, stage)
         } catch (_: IOException) {
-            return Result.Failure(QuotaError.Network(diagnosticsDigest = "${diagnosticsPrefix}_${stage}_network"))
-        }
-        return when (response.statusCode) {
-            in 200..299 -> parse(response.body, stage)
-            401, 403 -> Result.Failure(
-                QuotaError.AuthRequired(
-                    httpStatus = response.statusCode,
-                    diagnosticsDigest = "${diagnosticsPrefix}_${stage}_auth_${response.statusCode}",
-                ),
-            )
-            else -> Result.Failure(
-                QuotaError.Network(diagnosticsDigest = "${diagnosticsPrefix}_${stage}_http_${response.statusCode}"),
-            )
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "${diagnosticsPrefix}_${stage}_network"))
+        } catch (_: IllegalArgumentException) {
+            invalidRequest(stage)
         }
     }
+
+    private fun mapResponse(statusCode: Int, body: String, stage: String): Result =
+        when (statusCode) {
+            in HTTP_SUCCESS_RANGE -> parse(body, stage)
+            HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> Result.Failure(
+                QuotaError.AuthRequired(
+                    httpStatus = statusCode,
+                    diagnosticsDigest = "${diagnosticsPrefix}_${stage}_auth_$statusCode",
+                ),
+            )
+            in HTTP_CLIENT_ERROR_RANGE -> {
+                val errorCode = extractErrorCode(body)
+                if (errorCode in TERMINAL_AUTH_ERROR_CODES) {
+                    Result.Failure(
+                        QuotaError.AuthRequired(
+                            httpStatus = statusCode,
+                            diagnosticsDigest = "${diagnosticsPrefix}_${stage}_$errorCode",
+                        ),
+                    )
+                } else {
+                    Result.Failure(
+                        QuotaError.Network(diagnosticsDigest = "${diagnosticsPrefix}_${stage}_http_$statusCode"),
+                    )
+                }
+            }
+            else -> Result.Failure(
+                QuotaError.Network(diagnosticsDigest = "${diagnosticsPrefix}_${stage}_http_$statusCode"),
+            )
+        }
+
+    private fun extractErrorCode(body: String): String? =
+        try {
+            val root = json.parseToJsonElement(body) as? JsonObject ?: return null
+            val error = root["error"] as? JsonPrimitive ?: return null
+            if (!error.isString) return null
+            error.content.trim().takeIf { it.isNotEmpty() }
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+
+    private fun invalidRequest(stage: String): Result.Failure =
+        Result.Failure(QuotaError.Network(diagnosticsDigest = "${diagnosticsPrefix}_${stage}_invalid_request"))
 
     internal fun parse(body: String, stage: String): Result =
         try {
@@ -122,4 +160,19 @@ class OAuthTokenClient(
         @SerialName("expires_in") val expiresIn: Long? = null,
         @SerialName("id_token") val idToken: String? = null,
     )
+
+    private companion object {
+        const val HTTP_UNAUTHORIZED = 401
+        const val HTTP_FORBIDDEN = 403
+        val HTTP_SUCCESS_RANGE = 200..299
+        val HTTP_CLIENT_ERROR_RANGE = 400..499
+        val TERMINAL_AUTH_ERROR_CODES = setOf(
+            "invalid_grant",
+            "expired_token",
+            "refresh_token_reused",
+            "refresh_token_invalidated",
+            "refresh_token_expired",
+            "refresh_token_revoked",
+        )
+    }
 }

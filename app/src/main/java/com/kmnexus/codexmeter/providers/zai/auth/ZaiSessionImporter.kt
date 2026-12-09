@@ -1,5 +1,6 @@
 package com.kmnexus.codexmeter.providers.zai.auth
 
+import com.kmnexus.codexmeter.core.network.canonicalAllowedOrigin
 import com.kmnexus.codexmeter.data.secure.PayloadCipher
 import com.kmnexus.codexmeter.data.secure.ProviderSessionEnvelope
 import com.kmnexus.codexmeter.domain.model.ProviderAccount
@@ -7,6 +8,7 @@ import com.kmnexus.codexmeter.domain.quota.QuotaSnapshot
 import com.kmnexus.codexmeter.domain.quota.QuotaSnapshotSource
 import com.kmnexus.codexmeter.providers.SessionImporter
 import com.kmnexus.codexmeter.providers.ValidatedSessionImport
+import com.kmnexus.codexmeter.providers.common.auth.toSafeImporterMessageKey
 import com.kmnexus.codexmeter.providers.zai.mapper.ZaiQuotaMapper
 import com.kmnexus.codexmeter.providers.zai.network.ZaiQuotaClient
 import com.kmnexus.codexmeter.providers.zai.session.ZaiSessionPayload
@@ -17,6 +19,7 @@ class ZaiSessionImporter(
     private val client: ZaiQuotaClient,
     private val payloadCipher: PayloadCipher,
     private val clock: Clock = Clock.systemUTC(),
+    internal val allowInsecureBaseUrlForTests: Boolean = false,
 ) : SessionImporter {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -25,14 +28,16 @@ class ZaiSessionImporter(
         account: ProviderAccount,
         apiBaseUrl: String?,
     ): Result<ValidatedSessionImport> {
-        val baseUrl = apiBaseUrl ?: ZaiQuotaClient.DEFAULT_BASE_URL
+        val rawBaseUrl = apiBaseUrl ?: ZaiQuotaClient.DEFAULT_BASE_URL
+        val baseUrl = if (allowInsecureBaseUrlForTests) {
+            rawBaseUrl
+        } else {
+            canonicalAllowedOrigin(rawBaseUrl, ZaiQuotaClient.ALLOWED_ORIGINS)
+                ?: return Result.failure(RuntimeException("error_network"))
+        }
         return when (val result = client.fetchQuota(apiKey, baseUrl)) {
             is ZaiQuotaClient.Result.Failure ->
-                Result.failure(
-                    RuntimeException(
-                        "Zai API key import failed: ${result.error.diagnosticsDigest}",
-                    ),
-                )
+                Result.failure(RuntimeException(result.error.toSafeImporterMessageKey()))
             is ZaiQuotaClient.Result.Success -> {
                 val now = clock.instant()
                 val nowStr = now.toString()

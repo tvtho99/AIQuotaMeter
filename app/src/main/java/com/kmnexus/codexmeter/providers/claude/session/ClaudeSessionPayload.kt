@@ -9,4 +9,13 @@ data class ClaudeSessionPayload(
     val tokenExpiresAtEpochSeconds: Long? = null,
     val organizationId: String? = null,
     val accountId: String? = null,
-)
+) {
+    override fun toString(): String =
+        "ClaudeSessionPayload(" +
+            "accessToken=[REDACTED], " +
+            "refreshToken=[REDACTED], " +
+            "tokenExpiresAtEpochSeconds=$tokenExpiresAtEpochSeconds, " +
+            "organizationId=[REDACTED], " +
+            "accountId=[REDACTED]" +
+            ")"
+}

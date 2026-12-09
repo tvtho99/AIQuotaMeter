@@ -81,7 +81,7 @@ com.kmnexus.codexmeter
 │   └── secure
 ├── domain
 │   ├── account
-│   ├── auth          (ApiKeyLoginUseCase, SessionLoginUseCase, DeviceCodeLogin facade)
+│   ├── auth          (SessionLoginUseCase, DeviceCodeLogin facade)
 │   ├── currency      (BalanceConversion, CurrencyPreferences, ExchangeRates)
 │   ├── diagnostics
 │   ├── model
@@ -108,7 +108,7 @@ com.kmnexus.codexmeter
 │   ├── claude   / auth, dto, mapper, network, session
 │   ├── antigravity / auth, dto, mapper, network, session
 │   └── common
-│       └── auth  (LoopbackCallbackServer, OAuthTokenClient)
+│       └── auth  (OAuthTokenClient, JwtPayloadDecoder)
 ├── refresh
 ├── ui
 │   ├── account
@@ -221,8 +221,8 @@ Codex 是第一个 Provider，但公共架构不得写死 Codex。
 - 每个 Provider 的 `<Name>SessionImporter` 实现通用 `SessionImporter` 接口，并通过 `SessionImportRouter` 按 `ProviderAuthKind` 路由。
 - Codex 特有：`CodexDeviceCodeLoginUseCase` 负责 device-code 登录状态机；`CodexDeviceCodeLoginController` 暴露 domain facade。
 - Grok 设备码登录：`GrokDeviceCodeLoginController` 实现 provider 无关的 `DeviceCodeLoginController` facade，与 Codex 控制器一起注册进按 `ProviderId` 索引的 device-code 控制器 / 通知器 map（Grok 通知显示名 "Grok"，Codex 默认不变）。
-- 通用 domain 层：`ApiKeyLoginUseCase` 和 `SessionLoginUseCase` 供 API Key 和 WebView/OAuth 登录使用。
-- `providers/common/auth` 包含 `LoopbackCallbackServer`（Antigravity loopback）和 `OAuthTokenClient`（通用 token 换取）。
+- 通用 domain 层：`SessionLoginUseCase` 供 API Key、Cookie 和 OAuth PKCE 登录使用（带边界锁与补偿协议）。
+- `core/network/LoopbackCallbackServer` 负责 Antigravity loopback 回调，`providers/common/auth` 包含 `OAuthTokenClient` 与 `JwtPayloadDecoder`。
 
 不引入动态插件或用户自定义 Provider；新 Provider 通过手写实现注册进 `ProviderRegistry`。
 
@@ -588,7 +588,7 @@ MVP 不启用 per-use biometric / user-auth gating。
 **API Key（DeepSeek / z.ai Coding Plan / MiniMax）**
 
 - UI：`ApiKeyAuthScreen`（共用，AuthScaffold top bar）。
-- Domain use case：`ApiKeyLoginUseCase`。
+- Domain use case：`SessionLoginUseCase`。
 - 会话保存：`<Name>SessionImporter`。
 
 **Cookie（Cursor / Kimi）**
@@ -652,7 +652,7 @@ Android 流程：
 > **多 Provider 扩展豁免（非 Codex）**：上述「不内嵌 WebView / 不启动本地 server」约束只适用于 Codex。扩展 Provider 的认证按类型实现：
 > - **API Key**（DeepSeek / z.ai Coding Plan / MiniMax / z.ai API / Kimi Code API）：应用内输入框，无浏览器。
 > - **Cookie**（Kimi / Cursor）：内嵌 `WebView` 承载 Provider 登录页，登录完成后用 `CookieManager` 自动提取目标 cookie；不展示、不持久化浏览器地址栏 URL。z.ai 存在两个独立接入面，均用 API Key（Bearer）：编程额度（`open.bigmodel.cn/api/monitor/…`，Provider id `zai`）与账户余额（`open.bigmodel.cn/api/biz/account/query-customer-account-report`，Provider id `zai_balance`）。Kimi 同样存在两个独立接入面：Cookie 网页会话（Provider id `kimi`，短期 JWT）与 Kimi Code API Key（Provider id `kimi_code`，`GET <base>/coding/v1/usages` Bearer，长期 key，默认中国站 `https://api.kimi.com`，可选国际站 `https://api.kimi.ai`），两者互不影响。
-> - **OAuth PKCE — WebView 拦截**（Claude）：内嵌 `WebView` 在 `shouldOverrideUrlLoading` 拦截 `console.anthropic.com` 回调提取 `code`；**禁止**让用户手动粘贴 callback URL。
+> - **OAuth PKCE — WebView 拦截**（Claude）：内嵌 `WebView` 在 `shouldOverrideUrlLoading` 拦截 `console.anthropic.com` 回调提取 `code`；当内嵌 WebView 无法完成跳转时，允许通过受 `state` 校验且遮蔽输入的 `code#state` 手动粘贴回退（见 ADR-0004 §3）。
 > - **OAuth PKCE — loopback**（Antigravity）：Google 禁止在 WebView 内完成 OAuth，故使用外部浏览器 + 短暂的 loopback HTTP server（仅绑定 `127.0.0.1`、随机端口、单次请求、校验 `state`、收到 code 或离开页面即关闭）。`network_security_config` 仅对 `127.0.0.1` 放行明文，全局明文仍关闭。
 >
 > 所有非 Codex 凭证（API Key / Cookie / OAuth token）经 AES-GCM（Android Keystore）加密后落库，与 Codex session 同等保护；诊断与日志不输出凭证、cookie、token 或完整 callback URL。
@@ -699,7 +699,7 @@ App 不嵌入登录网页，不读取浏览器 Cookie，也不持有 OpenAI 登�
 `domain/currency` 包提供余额型 Provider 的货币转换能力：
 
 - `CurrencyPreferences`：用户选择的目标货币（默认跟随系统 locale）。
-- `ExchangeRates`：内置汇率表（静态，随版本更新）。
+- `ExchangeRates`：通过 `ExchangeRateClient` 请求公开匿名接口 `https://open.er-api.com/v6/latest/USD` 获取 USD 汇率并本地缓存 12 小时（不发送 PII 或账号凭据）。
 - `BalanceConversion`：将 `QuotaWindow.balanceAmount`（原始货币）转换为目标货币，结果写入 `originalBalanceAmount` / `originalBalanceCurrency` 字段（仅展示层，不持久化）。
 
 DeepSeek 支持余额明细展示：`grantedBalance`（赠送额度）和 `toppedUpBalance`（充值额度）从 Provider DTO 持久化到 `windowsJson`。

@@ -3,11 +3,13 @@ package com.kmnexus.codexmeter.refresh
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.domain.model.ProviderAccount
+import com.kmnexus.codexmeter.domain.refresh.QuotaError
 import com.kmnexus.codexmeter.domain.refresh.RefreshTrigger
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -22,9 +24,17 @@ class QuotaRefreshWorker(
     override suspend fun doWork(): Result {
         return when (QuotaRefreshWorkerOutcome.fromDependencies(applicationContext as? QuotaRefreshDependenciesProvider)) {
             QuotaRefreshWorkerOutcome.Success -> Result.success()
-            QuotaRefreshWorkerOutcome.Retry -> Result.retry()
+            QuotaRefreshWorkerOutcome.Retry -> if (runAttemptCount >= MAX_RETRY_ATTEMPTS) {
+                Result.success()
+            } else {
+                Result.retry()
+            }
             QuotaRefreshWorkerOutcome.Failure -> Result.failure()
         }
+    }
+
+    companion object {
+        const val MAX_RETRY_ATTEMPTS = 3
     }
 }
 
@@ -73,14 +83,21 @@ class MultiAccountRefreshRunner(
     suspend fun refresh(
         accounts: List<ProviderAccount>,
         trigger: RefreshTrigger,
-    ): List<RefreshResult> = coroutineScope {
-        runCatching { exchangeRateRefresher.refreshExchangeRates() }
+    ): List<RefreshResult> = supervisorScope {
+        suspendRunCatching { exchangeRateRefresher.refreshExchangeRates() }
         val semaphore = Semaphore(parallelism)
         accounts
             .map { account ->
                 async {
                     semaphore.withPermit {
-                        refreshCoordinator.refresh(account = account, trigger = trigger)
+                        suspendRunCatching {
+                            refreshCoordinator.refresh(account = account, trigger = trigger)
+                        }.getOrElse {
+                            RefreshResult.Failure(
+                                error = QuotaError.Network(diagnosticsDigest = UNEXPECTED_REFRESH_FAILURE_DIGEST),
+                                lastKnownGood = null,
+                            )
+                        }
                     }
                 }
             }
@@ -89,6 +106,7 @@ class MultiAccountRefreshRunner(
 
     companion object {
         const val DEFAULT_PARALLELISM = 4
+        private const val UNEXPECTED_REFRESH_FAILURE_DIGEST = "multi_account_refresh_unexpected_error"
     }
 }
 

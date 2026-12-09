@@ -25,12 +25,17 @@ class WidgetDeletedAccountStateCleaner(
         manager.getGlanceIds(CodexMeterWidget::class.java).forEach { glanceId ->
             updateAppWidgetState(appContext, glanceId) { preferences ->
                 val previousState = preferences.toWidgetQuotaState()
+                val previousConfiguration = preferences.toWidgetQuotaConfiguration()
                 val changed = preferences.clearWidgetQuotaStateIfAccountMatches(
                     providerId = providerId.value,
                     localAccountId = localAccountId.value,
                 )
                 if (changed) {
-                    clearedStates += WidgetStateSnapshot(glanceId, previousState)
+                    clearedStates += WidgetStateSnapshot(
+                        glanceId = glanceId,
+                        state = previousState,
+                        configuration = previousConfiguration,
+                    )
                 }
             }
         }
@@ -48,6 +53,7 @@ class WidgetDeletedAccountStateCleaner(
 private data class WidgetStateSnapshot(
     val glanceId: GlanceId,
     val state: WidgetQuotaState,
+    val configuration: WidgetQuotaConfiguration,
 )
 
 private class WidgetDeletedAccountStateCleanup(
@@ -59,6 +65,7 @@ private class WidgetDeletedAccountStateCleanup(
         snapshots.forEach { snapshot ->
             updateAppWidgetState(appContext, snapshot.glanceId) { preferences ->
                 preferences.writeWidgetQuotaState(snapshot.state)
+                preferences.writeWidgetQuotaConfiguration(snapshot.configuration)
             }
         }
         if (snapshots.isNotEmpty()) {

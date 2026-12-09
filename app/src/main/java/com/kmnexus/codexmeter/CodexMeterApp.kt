@@ -4,13 +4,13 @@ import android.app.Application
 import androidx.work.Configuration
 import com.kmnexus.codexmeter.BuildConfig
 import com.kmnexus.codexmeter.app.AppContainer
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.core.i18n.AppLocaleController
 import com.kmnexus.codexmeter.domain.account.AccountDeleteUseCase
 import com.kmnexus.codexmeter.domain.account.AccountListUseCase
 import com.kmnexus.codexmeter.domain.account.AccountRenameUseCase
 import com.kmnexus.codexmeter.domain.account.DefaultAccountSelectUseCase
 import com.kmnexus.codexmeter.data.currency.ExchangeRateReader
-import com.kmnexus.codexmeter.domain.auth.ApiKeyLoginUseCase
 import com.kmnexus.codexmeter.domain.auth.SessionLoginUseCase
 import com.kmnexus.codexmeter.domain.currency.CurrencyPreferenceReader
 import com.kmnexus.codexmeter.domain.currency.CurrencyPreferenceStore
@@ -173,18 +173,18 @@ class CodexMeterApp :
     override fun onCreate() {
         super.onCreate()
         AppLocaleController.ensureFollowsSystemLocale(this)
-        appContainer.startupMaintenance.start(applicationScope)
         val scheduler = RefreshWorkScheduler.from(this)
-        registerRefreshWork(scheduler)
         applicationScope.launch {
-            val minutes = runCatching {
-                appContainer.notificationPreferences.notificationPreferences().backgroundRefreshIntervalMinutes
+            appContainer.startupMaintenance.start(applicationScope)
+            val minutes = suspendRunCatching {
+                val prefs = appContainer.notificationPreferences.notificationPreferences()
+                if (prefs.backgroundRefreshEnabled) prefs.backgroundRefreshIntervalMinutes else 0
             }.getOrDefault(DEFAULT_REFRESH_INTERVAL_MINUTES)
             scheduler.applyIntervalMinutes(minutes)
         }
         val updateScheduler = UpdateCheckWorkScheduler.from(this)
         applicationScope.launch {
-            val autoCheck = runCatching {
+            val autoCheck = suspendRunCatching {
                 appContainer.updatePreferenceStore.preferences().autoCheckEnabled
             }.getOrDefault(true)
             updateScheduler.setAutoCheckEnabled(autoCheck)

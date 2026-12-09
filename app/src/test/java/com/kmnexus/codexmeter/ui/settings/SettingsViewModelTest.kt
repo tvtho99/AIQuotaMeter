@@ -1003,6 +1003,42 @@ class SettingsViewModelTest {
         assertEquals(true, store.clearedAvailable)
     }
 
+    @Test
+    fun `toggling background refresh persists flag and updates scheduler`() = runTest {
+        val store = RecordingNotificationPreferenceStore(
+            NotificationPreferences(backgroundRefreshIntervalMinutes = 30, backgroundRefreshEnabled = true),
+        )
+        val scheduledMinutes = mutableListOf<Int>()
+        val viewModel = SettingsViewModel(
+            notificationPreferenceStore = store,
+            backgroundRefreshScheduler = BackgroundRefreshScheduler { scheduledMinutes += it },
+        )
+
+        viewModel.setBackgroundRefreshEnabled(false)
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.refresh.backgroundRefreshEnabled)
+        assertFalse(store.updates.last().backgroundRefreshEnabled)
+        assertEquals(30, store.updates.last().backgroundRefreshIntervalMinutes)
+        assertEquals(listOf(0), scheduledMinutes)
+    }
+
+    @Test
+    fun `showAvailableUpdateDialog ignores stored update that is no longer newer`() = runTest {
+        val stale = AppUpdateInfo("0.1.0", "p", "a", "app.apk")
+        val store = RecordingUpdatePreferenceStore(initial = UpdatePreferences(availableUpdate = stale))
+        val viewModel = SettingsViewModel(
+            updatePreferenceStore = store,
+            currentVersionName = "0.2.0",
+        )
+
+        viewModel.showAvailableUpdateDialog()
+        runCurrent()
+
+        assertNull(viewModel.uiState.value.update.pendingUpdate)
+        assertEquals(true, store.clearedAvailable)
+    }
+
     private class RecordingUpdateCheckScheduler : UpdateCheckScheduler {
         val calls = mutableListOf<Boolean>()
         override fun setAutoCheckEnabled(enabled: Boolean) { calls += enabled }

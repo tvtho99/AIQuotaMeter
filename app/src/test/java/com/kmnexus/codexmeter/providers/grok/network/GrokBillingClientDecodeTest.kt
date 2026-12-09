@@ -19,7 +19,7 @@ class GrokBillingClientDecodeTest {
     @Before fun setUp() = server.start()
     @After fun tearDown() = server.close()
 
-    private fun client() = GrokBillingClient(ProviderHttpClient())
+    private fun client() = GrokBillingClient(ProviderHttpClient(), allowInsecureBaseUrlForTests = true)
     private fun baseUrl() = server.url("/").toString()
 
     /** Golden sample from docs/research/2026-09-10-grok-provider-login-research.md section 2.3. */

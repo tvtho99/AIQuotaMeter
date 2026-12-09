@@ -1,5 +1,6 @@
 package com.kmnexus.codexmeter.providers.grok.auth
 
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.domain.auth.DeviceCodeLoginController
 import com.kmnexus.codexmeter.domain.auth.DeviceCodeLoginDiagnosticsReader
 import com.kmnexus.codexmeter.domain.auth.DeviceCodeLoginDiagnosticsSnapshot
@@ -15,8 +16,10 @@ import com.kmnexus.codexmeter.providers.grok.network.GrokOAuthDiscoveryClient
 import java.time.Clock
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 @JvmInline
 value class GrokDeviceCodeLoginAttemptId(val value: String) {
@@ -116,6 +119,7 @@ class GrokDeviceCodeLoginController(
     private val clock: Clock = Clock.systemUTC(),
     private val onSaved: suspend (GrokDeviceCodeLoginState.Saved) -> Unit = {},
 ) : DeviceCodeLoginController, DeviceCodeLoginDiagnosticsReader {
+    @Volatile
     var currentState: GrokDeviceCodeLoginState = GrokDeviceCodeLoginState.Idle
         private set
 
@@ -124,12 +128,12 @@ class GrokDeviceCodeLoginController(
     private val stateMutex = Mutex()
 
     override suspend fun startLogin(): DeviceCodeLoginResult =
-        start(GrokDeviceCodeLoginMode.AddAccount).toDeviceCodeLoginResult(onSaved)
+        start(GrokDeviceCodeLoginMode.AddAccount).toDeviceCodeLoginResult()
 
     override suspend fun startRelogin(expectedProviderAccountId: String): DeviceCodeLoginResult =
         start(
             GrokDeviceCodeLoginMode.Relogin(ProviderAccountId(expectedProviderAccountId)),
-        ).toDeviceCodeLoginResult(onSaved)
+        ).toDeviceCodeLoginResult()
 
     override suspend fun startRelogin(
         expectedProviderAccountId: String,
@@ -141,126 +145,139 @@ class GrokDeviceCodeLoginController(
                 expectedLocalAccountId = expectedLocalAccountId
                     ?.let { com.kmnexus.codexmeter.domain.model.LocalAccountId(it) },
             ),
-        ).toDeviceCodeLoginResult(onSaved)
+        ).toDeviceCodeLoginResult()
 
     override suspend fun confirmAddAccountFromMismatch(): DeviceCodeLoginResult {
         val pending = stateMutex.withLock {
             activeAttempt as? ActiveAttempt.MismatchPending
-        } ?: return currentState.toDeviceCodeLoginResult(onSaved)
+        } ?: return currentState.toDeviceCodeLoginResult()
         return validateAndCommit(
             attemptId = pending.attemptId,
             oauthToken = pending.oauthToken,
             identity = pending.identity,
             tokenEndpoint = pending.tokenEndpoint,
             mode = GrokDeviceCodeLoginMode.AddAccount,
-        ).toDeviceCodeLoginResult(onSaved)
+        ).toDeviceCodeLoginResult()
     }
 
     override suspend fun pollLatest(): DeviceCodeLoginResult {
-        val awaiting = stateMutex.withLock {
-            val active = activeAttempt as? ActiveAttempt.Awaiting ?: return@withLock null
-            if (pollInFlightAttemptId == active.attemptId) {
-                return currentState.toDeviceCodeLoginResult(onSaved)
+        val awaiting = acquirePollingAttempt() ?: return currentState.toDeviceCodeLoginResult()
+        val finalState = try {
+            when (val result = deviceCodeClient.awaitAuthorization(awaiting.challenge, awaiting.tokenEndpoint)) {
+                is GrokDeviceCodeClient.Result.Failure -> handlePollFailure(awaiting, result.error)
+                GrokDeviceCodeClient.Result.Denied -> setFailedIfLatest(
+                    attemptId = awaiting.attemptId,
+                    safeMessageKey = ACCESS_DENIED_MESSAGE_KEY,
+                )
+                GrokDeviceCodeClient.Result.Expired -> markExpiredIfLatest(awaiting.attemptId)
+                is GrokDeviceCodeClient.Result.Success -> handleAuthorizedToken(awaiting, result.value)
             }
+        } finally {
+            withContext(NonCancellable) {
+                stateMutex.withLock {
+                    if (pollInFlightAttemptId == awaiting.attemptId) {
+                        pollInFlightAttemptId = null
+                    }
+                }
+            }
+        }
+        return finalState.toDeviceCodeLoginResult()
+    }
+
+    private suspend fun acquirePollingAttempt(): ActiveAttempt.Awaiting? =
+        stateMutex.withLock {
+            val active = activeAttempt as? ActiveAttempt.Awaiting ?: return@withLock null
+            if (pollInFlightAttemptId == active.attemptId) return@withLock null
             if (!clock.instant().isBefore(active.expiresAt)) {
                 currentState = GrokDeviceCodeLoginState.Expired(active.attemptId)
                 activeAttempt = null
                 pollInFlightAttemptId = null
-                return currentState.toDeviceCodeLoginResult(onSaved)
+                return@withLock null
             }
             pollInFlightAttemptId = active.attemptId
             currentState = active.toPollingState()
             active
-        } ?: return currentState.toDeviceCodeLoginResult(onSaved)
+        }
 
-        return try {
-            when (val result = deviceCodeClient.awaitAuthorization(awaiting.challenge, awaiting.tokenEndpoint)) {
-                is GrokDeviceCodeClient.Result.Failure -> {
-                    if (result.error.isTransientPollNetworkError()) {
-                        return stateMutex.withLock {
-                            if (isLatestLocked(awaiting.attemptId)) {
-                                currentState = awaiting.toAwaitingState()
-                            }
-                            currentState.toDeviceCodeLoginResult(onSaved)
-                        }
-                    }
-                    return setFailedIfLatest(
-                        attemptId = awaiting.attemptId,
-                        safeMessageKey = result.error.safeMessageKey,
-                    ).toDeviceCodeLoginResult(onSaved)
+    private suspend fun handlePollFailure(
+        awaiting: ActiveAttempt.Awaiting,
+        error: QuotaError,
+    ): GrokDeviceCodeLoginState =
+        if (error.isTransientPollNetworkError()) {
+            stateMutex.withLock {
+                if (isLatestLocked(awaiting.attemptId)) {
+                    currentState = awaiting.toAwaitingState()
                 }
-                GrokDeviceCodeClient.Result.Denied -> {
-                    return setFailedIfLatest(
-                        attemptId = awaiting.attemptId,
-                        safeMessageKey = ACCESS_DENIED_MESSAGE_KEY,
-                    ).toDeviceCodeLoginResult(onSaved)
-                }
-                GrokDeviceCodeClient.Result.Expired -> {
-                    return stateMutex.withLock {
-                        if (isLatestLocked(awaiting.attemptId)) {
-                            currentState = GrokDeviceCodeLoginState.Expired(awaiting.attemptId)
-                            activeAttempt = null
-                            pollInFlightAttemptId = null
-                        }
-                        currentState.toDeviceCodeLoginResult(onSaved)
-                    }
-                }
-                is GrokDeviceCodeClient.Result.Success -> result.value
-            }.let { oauthToken ->
-                val identity = identityFor(oauthToken)
-                stateMutex.withLock {
-                    if (!isLatestLocked(awaiting.attemptId)) {
-                        return currentState.toDeviceCodeLoginResult(onSaved)
-                    }
-                    val mismatchState = accountMismatchState(awaiting, identity)
-                    if (mismatchState != null) {
-                        currentState = mismatchState
-                        activeAttempt = ActiveAttempt.MismatchPending(
-                            attemptId = awaiting.attemptId,
-                            mode = awaiting.mode,
-                            oauthToken = oauthToken,
-                            identity = identity,
-                            tokenEndpoint = awaiting.tokenEndpoint,
-                        )
-                        pollInFlightAttemptId = null
-                        return currentState.toDeviceCodeLoginResult(onSaved)
-                    }
-                    activeAttempt = ActiveAttempt.ReadyToValidate(
-                        attemptId = awaiting.attemptId,
-                        mode = awaiting.mode,
-                        oauthToken = oauthToken,
-                        identity = identity,
-                        tokenEndpoint = awaiting.tokenEndpoint,
-                    )
-                }
-                validateAndCommit(
+                currentState
+            }
+        } else {
+            setFailedIfLatest(
+                attemptId = awaiting.attemptId,
+                safeMessageKey = error.safeMessageKey,
+            )
+        }
+
+    private suspend fun markExpiredIfLatest(
+        attemptId: GrokDeviceCodeLoginAttemptId,
+    ): GrokDeviceCodeLoginState =
+        stateMutex.withLock {
+            if (isLatestLocked(attemptId)) {
+                currentState = GrokDeviceCodeLoginState.Expired(attemptId)
+                activeAttempt = null
+                pollInFlightAttemptId = null
+            }
+            currentState
+        }
+
+    private suspend fun handleAuthorizedToken(
+        awaiting: ActiveAttempt.Awaiting,
+        oauthToken: GrokOAuthToken,
+    ): GrokDeviceCodeLoginState {
+        val identity = identityFor(oauthToken)
+        val earlyState = stateMutex.withLock {
+            if (!isLatestLocked(awaiting.attemptId)) return@withLock currentState
+            val mismatchState = accountMismatchState(awaiting, identity)
+            if (mismatchState != null) {
+                currentState = mismatchState
+                activeAttempt = ActiveAttempt.MismatchPending(
                     attemptId = awaiting.attemptId,
+                    mode = awaiting.mode,
                     oauthToken = oauthToken,
                     identity = identity,
                     tokenEndpoint = awaiting.tokenEndpoint,
-                    mode = awaiting.mode,
                 )
-            }.toDeviceCodeLoginResult(onSaved)
-        } finally {
-            stateMutex.withLock {
-                if (pollInFlightAttemptId == awaiting.attemptId) {
-                    pollInFlightAttemptId = null
-                }
+                pollInFlightAttemptId = null
+                return@withLock currentState
             }
+            activeAttempt = ActiveAttempt.ReadyToValidate(
+                attemptId = awaiting.attemptId,
+                mode = awaiting.mode,
+                oauthToken = oauthToken,
+                identity = identity,
+                tokenEndpoint = awaiting.tokenEndpoint,
+            )
+            null
         }
+        return earlyState ?: validateAndCommit(
+            attemptId = awaiting.attemptId,
+            oauthToken = oauthToken,
+            identity = identity,
+            tokenEndpoint = awaiting.tokenEndpoint,
+            mode = awaiting.mode,
+        )
     }
 
     override suspend fun retryValidation(): DeviceCodeLoginResult {
         val ready = stateMutex.withLock {
             activeAttempt as? ActiveAttempt.ReadyToValidate
-        } ?: return currentState.toDeviceCodeLoginResult(onSaved)
+        } ?: return currentState.toDeviceCodeLoginResult()
         return validateAndCommit(
             attemptId = ready.attemptId,
             oauthToken = ready.oauthToken,
             identity = ready.identity,
             tokenEndpoint = ready.tokenEndpoint,
             mode = ready.mode,
-        ).toDeviceCodeLoginResult(onSaved)
+        ).toDeviceCodeLoginResult()
     }
 
     override suspend fun cancelLatest(): DeviceCodeLoginResult =
@@ -270,7 +287,7 @@ class GrokDeviceCodeLoginController(
             pollInFlightAttemptId = null
             currentState = GrokDeviceCodeLoginState.Cancelled(attemptId)
             currentState
-        }.toDeviceCodeLoginResult(onSaved)
+        }.toDeviceCodeLoginResult()
 
     override fun latestDeviceCodeLoginDiagnostics(): DeviceCodeLoginDiagnosticsSnapshot =
         currentState.toDeviceCodeLoginDiagnosticsSnapshot()
@@ -287,36 +304,20 @@ class GrokDeviceCodeLoginController(
         }
 
         val endpoints = when (val result = discoveryClient.fetchEndpoints()) {
-            is GrokOAuthDiscoveryClient.Result.Failure -> {
-                return setFailedIfLatest(
-                    attemptId = attemptId,
-                    safeMessageKey = result.error.safeMessageKey,
-                )
-            }
+            is GrokOAuthDiscoveryClient.Result.Failure ->
+                return setFailedIfLatest(attemptId, result.error.safeMessageKey)
             is GrokOAuthDiscoveryClient.Result.Success -> result.value
         }
 
         val challenge = when (
             val result = deviceCodeClient.requestDeviceCode(endpoints.deviceAuthorizationEndpoint)
         ) {
-            is GrokDeviceCodeClient.Result.Failure -> {
-                return setFailedIfLatest(
-                    attemptId = attemptId,
-                    safeMessageKey = result.error.safeMessageKey,
-                )
-            }
-            GrokDeviceCodeClient.Result.Denied -> {
-                return setFailedIfLatest(
-                    attemptId = attemptId,
-                    safeMessageKey = ACCESS_DENIED_MESSAGE_KEY,
-                )
-            }
-            GrokDeviceCodeClient.Result.Expired -> {
-                return setFailedIfLatest(
-                    attemptId = attemptId,
-                    safeMessageKey = "error_network",
-                )
-            }
+            is GrokDeviceCodeClient.Result.Failure ->
+                return setFailedIfLatest(attemptId, result.error.safeMessageKey)
+            GrokDeviceCodeClient.Result.Denied ->
+                return setFailedIfLatest(attemptId, ACCESS_DENIED_MESSAGE_KEY)
+            GrokDeviceCodeClient.Result.Expired ->
+                return setFailedIfLatest(attemptId, "error_network")
             is GrokDeviceCodeClient.Result.Success -> result.value
         }
 
@@ -338,25 +339,6 @@ class GrokDeviceCodeLoginController(
         }
     }
 
-    private fun accountMismatchState(
-        attempt: ActiveAttempt.Awaiting,
-        identity: GrokLoginIdentity,
-    ): GrokDeviceCodeLoginState.AccountMismatchDecision? {
-        val mode = attempt.mode as? GrokDeviceCodeLoginMode.Relogin ?: return null
-        val actualProviderAccountId = identity.accountId
-            ?.takeIf { it.isNotBlank() }
-            ?.let(::ProviderAccountId)
-        return if (actualProviderAccountId == mode.expectedProviderAccountId) {
-            null
-        } else {
-            GrokDeviceCodeLoginState.AccountMismatchDecision(
-                attemptId = attempt.attemptId,
-                expectedProviderAccountId = mode.expectedProviderAccountId,
-                actualProviderAccountId = actualProviderAccountId,
-            )
-        }
-    }
-
     private suspend fun validateAndCommit(
         attemptId: GrokDeviceCodeLoginAttemptId,
         oauthToken: GrokOAuthToken,
@@ -372,87 +354,66 @@ class GrokDeviceCodeLoginController(
                 false
             }
         }
-        if (!isLatest) {
-            return stateMutex.withLock { currentState }
-        }
-
-        val prepared = prepareDeviceCodeSessionOrFail(
-            attemptId = attemptId,
-            oauthToken = oauthToken,
-            identity = identity,
-            tokenEndpoint = tokenEndpoint,
-        )
-        return if (prepared == null) {
+        return if (!isLatest) {
             stateMutex.withLock { currentState }
         } else {
-            commitPreparedAndUpdateState(
-                attemptId = attemptId,
-                prepared = prepared,
-                mode = mode,
-            )
+            val prepared = suspendRunCatching {
+                sessionImporter.prepareDeviceCodeSession(oauthToken, identity, tokenEndpoint)
+            }.getOrNull()
+            if (prepared == null) {
+                setValidationFailedIfLatest(attemptId)
+            } else {
+                commitPreparedAndUpdateState(attemptId, prepared, mode)
+            }
         }
     }
 
-    private suspend fun prepareDeviceCodeSessionOrFail(
+    private suspend fun setValidationFailedIfLatest(
         attemptId: GrokDeviceCodeLoginAttemptId,
-        oauthToken: GrokOAuthToken,
-        identity: GrokLoginIdentity,
-        tokenEndpoint: String,
-    ) = try {
-        sessionImporter.prepareDeviceCodeSession(
-            oauthToken = oauthToken,
-            identity = identity,
-            tokenEndpoint = tokenEndpoint,
-        )
-    } catch (exception: CancellationException) {
-        throw exception
-    } catch (_: Exception) {
+    ): GrokDeviceCodeLoginState =
         stateMutex.withLock {
             if (isLatestLocked(attemptId)) {
                 currentState = GrokDeviceCodeLoginState.ValidationFailed(attemptId, "error_network")
             }
+            currentState
         }
-        null
-    }
 
     private suspend fun commitPreparedAndUpdateState(
         attemptId: GrokDeviceCodeLoginAttemptId,
         prepared: GrokSessionImporter.PreparedImport,
         mode: GrokDeviceCodeLoginMode,
     ): GrokDeviceCodeLoginState {
-        val allowNewRow = mode !is GrokDeviceCodeLoginMode.Relogin
-        val expectedLocalAccountId = (mode as? GrokDeviceCodeLoginMode.Relogin)?.expectedLocalAccountId
-        val commitResult = try {
-            sessionImporter.commitPreparedDeviceCodeSession(
-                prepared.copy(expectedLocalAccountId = expectedLocalAccountId),
-                allowNewRow,
-            )
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (_: Exception) {
-            null
-        }
+        val validated = suspendRunCatching {
+            sessionImporter.validatePreparedDeviceCodeSession(prepared)
+        }.getOrNull() ?: return setValidationFailedIfLatest(attemptId)
 
-        return stateMutex.withLock {
-            if (!isLatestLocked(attemptId)) {
-                return@withLock currentState
-            }
-            when (commitResult) {
-                null ->
-                    GrokDeviceCodeLoginState.ValidationFailed(attemptId, "error_network")
-                is GrokSessionImporter.Result.Failure ->
-                    GrokDeviceCodeLoginState.ValidationFailed(attemptId, commitResult.message)
-                is GrokSessionImporter.Result.Success -> {
-                    activeAttempt = null
-                    pollInFlightAttemptId = null
-                    GrokDeviceCodeLoginState.Saved(
-                        attemptId = attemptId,
-                        account = commitResult.account,
-                        snapshot = commitResult.snapshot,
-                    )
+        val outcome = if (!stateMutex.withLock { isLatestLocked(attemptId) }) {
+            stateMutex.withLock { CommitOutcome(state = currentState, newlySaved = null) }
+        } else {
+            val allowNewRow = mode !is GrokDeviceCodeLoginMode.Relogin
+            val expectedLocalAccountId = (mode as? GrokDeviceCodeLoginMode.Relogin)?.expectedLocalAccountId
+            val commitResult = suspendRunCatching {
+                sessionImporter.commitPreparedDeviceCodeSession(
+                    validated.copy(expectedLocalAccountId = expectedLocalAccountId),
+                    allowNewRow,
+                )
+            }.getOrNull()
+            stateMutex.withLock {
+                if (!isLatestLocked(attemptId)) {
+                    CommitOutcome(state = currentState, newlySaved = null)
+                } else {
+                    val nextState = mapCommitResultToState(attemptId, commitResult)
+                    if (nextState is GrokDeviceCodeLoginState.Saved) {
+                        activeAttempt = null
+                        pollInFlightAttemptId = null
+                    }
+                    currentState = nextState
+                    CommitOutcome(state = nextState, newlySaved = nextState as? GrokDeviceCodeLoginState.Saved)
                 }
-            }.also { currentState = it }
+            }
         }
+        outcome.newlySaved?.let { onSaved(it) }
+        return outcome.state
     }
 
     private suspend fun setFailedIfLatest(
@@ -470,62 +431,6 @@ class GrokDeviceCodeLoginController(
 
     private fun isLatestLocked(attemptId: GrokDeviceCodeLoginAttemptId): Boolean =
         activeAttempt?.attemptId == attemptId
-
-    private fun QuotaError.isTransientPollNetworkError(): Boolean =
-        this is QuotaError.Network &&
-            diagnosticsDigest == TRANSIENT_TOKEN_POLL_DIGEST
-
-    private sealed interface ActiveAttempt {
-        val attemptId: GrokDeviceCodeLoginAttemptId
-        val mode: GrokDeviceCodeLoginMode
-
-        data class Requesting(
-            override val attemptId: GrokDeviceCodeLoginAttemptId,
-            override val mode: GrokDeviceCodeLoginMode,
-        ) : ActiveAttempt
-
-        data class Awaiting(
-            override val attemptId: GrokDeviceCodeLoginAttemptId,
-            override val mode: GrokDeviceCodeLoginMode,
-            val challenge: GrokDeviceCodeChallenge,
-            val tokenEndpoint: String,
-            val expiresAt: Instant,
-        ) : ActiveAttempt {
-            fun toAwaitingState(): GrokDeviceCodeLoginState.AwaitingUserAuthorization =
-                GrokDeviceCodeLoginState.AwaitingUserAuthorization(
-                    attemptId = attemptId,
-                    userCode = challenge.userCode,
-                    verificationUri = challenge.verificationUri,
-                    pollIntervalSeconds = challenge.intervalSeconds,
-                    expiresAt = expiresAt,
-                )
-
-            fun toPollingState(): GrokDeviceCodeLoginState.PollingAuthorization =
-                GrokDeviceCodeLoginState.PollingAuthorization(
-                    attemptId = attemptId,
-                    userCode = challenge.userCode,
-                    verificationUri = challenge.verificationUri,
-                    pollIntervalSeconds = challenge.intervalSeconds,
-                    expiresAt = expiresAt,
-                )
-        }
-
-        data class ReadyToValidate(
-            override val attemptId: GrokDeviceCodeLoginAttemptId,
-            override val mode: GrokDeviceCodeLoginMode,
-            val oauthToken: GrokOAuthToken,
-            val identity: GrokLoginIdentity,
-            val tokenEndpoint: String,
-        ) : ActiveAttempt
-
-        data class MismatchPending(
-            override val attemptId: GrokDeviceCodeLoginAttemptId,
-            override val mode: GrokDeviceCodeLoginMode,
-            val oauthToken: GrokOAuthToken,
-            val identity: GrokLoginIdentity,
-            val tokenEndpoint: String,
-        ) : ActiveAttempt
-    }
 
     fun interface DiscoveryClient {
         suspend fun fetchEndpoints(): GrokOAuthDiscoveryClient.Result<GrokOAuthEndpoints>
@@ -549,6 +454,10 @@ class GrokDeviceCodeLoginController(
             tokenEndpoint: String?,
         ): GrokSessionImporter.PreparedImport
 
+        suspend fun validatePreparedDeviceCodeSession(
+            preparedImport: GrokSessionImporter.PreparedImport,
+        ): GrokSessionImporter.PreparedImport = preparedImport
+
         suspend fun commitPreparedDeviceCodeSession(
             preparedImport: GrokSessionImporter.PreparedImport,
             allowNewRow: Boolean,
@@ -557,8 +466,103 @@ class GrokDeviceCodeLoginController(
 
     private companion object {
         const val ACCESS_DENIED_MESSAGE_KEY = "error_grok_access_denied"
-        const val TRANSIENT_TOKEN_POLL_DIGEST = "grok_token_network_error"
     }
+}
+
+private data class CommitOutcome(
+    val state: GrokDeviceCodeLoginState,
+    val newlySaved: GrokDeviceCodeLoginState.Saved?,
+)
+
+private const val GROK_TRANSIENT_TOKEN_POLL_DIGEST = "grok_token_network_error"
+
+private fun QuotaError.isTransientPollNetworkError(): Boolean =
+    this is QuotaError.Network && diagnosticsDigest == GROK_TRANSIENT_TOKEN_POLL_DIGEST
+
+private fun accountMismatchState(
+    attempt: ActiveAttempt.Awaiting,
+    identity: GrokLoginIdentity,
+): GrokDeviceCodeLoginState.AccountMismatchDecision? {
+    val mode = attempt.mode as? GrokDeviceCodeLoginMode.Relogin ?: return null
+    val actualProviderAccountId = identity.accountId
+        ?.takeIf { it.isNotBlank() }
+        ?.let(::ProviderAccountId)
+    return if (actualProviderAccountId == mode.expectedProviderAccountId) {
+        null
+    } else {
+        GrokDeviceCodeLoginState.AccountMismatchDecision(
+            attemptId = attempt.attemptId,
+            expectedProviderAccountId = mode.expectedProviderAccountId,
+            actualProviderAccountId = actualProviderAccountId,
+        )
+    }
+}
+
+private fun mapCommitResultToState(
+    attemptId: GrokDeviceCodeLoginAttemptId,
+    commitResult: GrokSessionImporter.Result?,
+): GrokDeviceCodeLoginState =
+    when (commitResult) {
+        null -> GrokDeviceCodeLoginState.ValidationFailed(attemptId, "error_network")
+        is GrokSessionImporter.Result.Failure ->
+            GrokDeviceCodeLoginState.ValidationFailed(attemptId, commitResult.message)
+        is GrokSessionImporter.Result.Success -> GrokDeviceCodeLoginState.Saved(
+            attemptId = attemptId,
+            account = commitResult.account,
+            snapshot = commitResult.snapshot,
+        )
+    }
+
+private sealed interface ActiveAttempt {
+    val attemptId: GrokDeviceCodeLoginAttemptId
+    val mode: GrokDeviceCodeLoginMode
+
+    data class Requesting(
+        override val attemptId: GrokDeviceCodeLoginAttemptId,
+        override val mode: GrokDeviceCodeLoginMode,
+    ) : ActiveAttempt
+
+    data class Awaiting(
+        override val attemptId: GrokDeviceCodeLoginAttemptId,
+        override val mode: GrokDeviceCodeLoginMode,
+        val challenge: GrokDeviceCodeChallenge,
+        val tokenEndpoint: String,
+        val expiresAt: Instant,
+    ) : ActiveAttempt {
+        fun toAwaitingState(): GrokDeviceCodeLoginState.AwaitingUserAuthorization =
+            GrokDeviceCodeLoginState.AwaitingUserAuthorization(
+                attemptId = attemptId,
+                userCode = challenge.userCode,
+                verificationUri = challenge.verificationUri,
+                pollIntervalSeconds = challenge.intervalSeconds,
+                expiresAt = expiresAt,
+            )
+
+        fun toPollingState(): GrokDeviceCodeLoginState.PollingAuthorization =
+            GrokDeviceCodeLoginState.PollingAuthorization(
+                attemptId = attemptId,
+                userCode = challenge.userCode,
+                verificationUri = challenge.verificationUri,
+                pollIntervalSeconds = challenge.intervalSeconds,
+                expiresAt = expiresAt,
+            )
+    }
+
+    data class ReadyToValidate(
+        override val attemptId: GrokDeviceCodeLoginAttemptId,
+        override val mode: GrokDeviceCodeLoginMode,
+        val oauthToken: GrokOAuthToken,
+        val identity: GrokLoginIdentity,
+        val tokenEndpoint: String,
+    ) : ActiveAttempt
+
+    data class MismatchPending(
+        override val attemptId: GrokDeviceCodeLoginAttemptId,
+        override val mode: GrokDeviceCodeLoginMode,
+        val oauthToken: GrokOAuthToken,
+        val identity: GrokLoginIdentity,
+        val tokenEndpoint: String,
+    ) : ActiveAttempt
 }
 
 private fun identityFor(oauthToken: GrokOAuthToken): GrokLoginIdentity =
@@ -622,9 +626,7 @@ private fun GrokDeviceCodeLoginState.toDeviceCodeLoginDiagnosticsSnapshot(): Dev
         )
     }
 
-private suspend fun GrokDeviceCodeLoginState.toDeviceCodeLoginResult(
-    onSaved: suspend (GrokDeviceCodeLoginState.Saved) -> Unit,
-): DeviceCodeLoginResult =
+private fun GrokDeviceCodeLoginState.toDeviceCodeLoginResult(): DeviceCodeLoginResult =
     when (this) {
         GrokDeviceCodeLoginState.Idle -> DeviceCodeLoginResult.Idle
         is GrokDeviceCodeLoginState.RequestingDeviceCode -> DeviceCodeLoginResult.RequestingDeviceCode(
@@ -651,13 +653,10 @@ private suspend fun GrokDeviceCodeLoginState.toDeviceCodeLoginResult(
             attemptId = attemptId.value,
             safeMessageKey = safeMessageKey,
         )
-        is GrokDeviceCodeLoginState.Saved -> {
-            onSaved(this)
-            DeviceCodeLoginResult.Saved(
-                attemptId = attemptId.value,
-                account = account,
-            )
-        }
+        is GrokDeviceCodeLoginState.Saved -> DeviceCodeLoginResult.Saved(
+            attemptId = attemptId.value,
+            account = account,
+        )
         is GrokDeviceCodeLoginState.AccountMismatchDecision -> DeviceCodeLoginResult.AccountMismatchDecision(
             attemptId = attemptId.value,
         )

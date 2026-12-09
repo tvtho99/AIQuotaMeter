@@ -18,7 +18,7 @@ class KimiCodeUsageClientTest {
     @Before fun setUp() = server.start()
     @After fun tearDown() = server.close()
 
-    private fun client() = KimiCodeUsageClient(ProviderHttpClient())
+    private fun client() = KimiCodeUsageClient(ProviderHttpClient(), allowInsecureBaseUrlForTests = true)
     private fun baseUrl() = server.url("/").toString()
 
     private fun okBody() =

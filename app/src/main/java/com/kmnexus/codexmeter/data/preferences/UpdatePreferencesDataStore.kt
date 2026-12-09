@@ -1,10 +1,12 @@
 package com.kmnexus.codexmeter.data.preferences
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kmnexus.codexmeter.domain.update.AppUpdateInfo
 import com.kmnexus.codexmeter.domain.update.UpdatePreferences
@@ -83,6 +85,11 @@ class UpdatePreferencesDataStore(
 
     companion object {
         fun create(file: File): UpdatePreferencesDataStore =
-            UpdatePreferencesDataStore(PreferenceDataStoreFactory.create(produceFile = { file }))
+            UpdatePreferencesDataStore(
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                    produceFile = { file },
+                ),
+            )
     }
 }

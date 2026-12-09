@@ -17,6 +17,7 @@ data class NotificationPreferences(
     val persistentNotificationAccount: NotificationAccountSelection? = null,
     val persistentNotificationWindowId: QuotaWindowId = DEFAULT_NOTIFICATION_WINDOW_ID,
     val accountQuotaAlertSettings: Map<AccountQuotaAlertKey, Boolean> = emptyMap(),
+    val backgroundRefreshEnabled: Boolean = true,
 ) {
     init {
         require(cautionThreshold in CAUTION_THRESHOLD_RANGE) { "caution threshold must be in 2..99" }

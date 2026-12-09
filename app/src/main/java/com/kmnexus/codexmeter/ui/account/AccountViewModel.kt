@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.kmnexus.codexmeter.R
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.domain.account.AccountDeleteUseCase
 import com.kmnexus.codexmeter.domain.account.AccountListUseCase
 import com.kmnexus.codexmeter.domain.account.AccountRenameUseCase
@@ -35,11 +36,12 @@ import com.kmnexus.codexmeter.domain.settings.NotificationPreferences
 import com.kmnexus.codexmeter.ui.providerPlanDisplayName
 import com.kmnexus.codexmeter.ui.quota.quotaWindowLabelRes
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 enum class AccountContentStatus {
     Unauthenticated,
@@ -165,7 +167,9 @@ class AccountViewModel(
     private val exchangeRateReader: ExchangeRateReader = NoopAccountExchangeRateReader,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AccountUiState.Empty)
+    private val quotaAlertMutex = Mutex()
     private var isRefreshing = false
+    private var isDeleting = false
     private var accounts: List<ProviderAccount> = emptyList()
     private var latestQuotaSnapshots: Map<LocalAccountId, QuotaSnapshot> = emptyMap()
     private var notificationPreferences = NotificationPreferences()
@@ -236,11 +240,12 @@ class AccountViewModel(
     }
 
     suspend fun loadAccounts() {
-        val result = accountListUseCase.loadAccounts()
-        notificationPreferences = notificationPreferenceStore.notificationPreferences()
-        targetCurrency = runCatching { currencyPreferenceReader.currencyPreferences().targetCurrency }
+        val result = suspendRunCatching { accountListUseCase.loadAccounts() }.getOrNull() ?: return
+        suspendRunCatching { notificationPreferenceStore.notificationPreferences() }
+            .onSuccess { notificationPreferences = it }
+        targetCurrency = suspendRunCatching { currencyPreferenceReader.currencyPreferences().targetCurrency }
             .getOrDefault(CurrencyPreferences.DEFAULT_TARGET_CURRENCY)
-        exchangeRates = runCatching { exchangeRateReader.currentRates() }.getOrNull()
+        exchangeRates = suspendRunCatching { exchangeRateReader.currentRates() }.getOrNull()
         setAccounts(
             accounts = result.accounts,
             defaultAccountId = result.defaultAccountId,
@@ -254,7 +259,7 @@ class AccountViewModel(
         publishState()
         viewModelScope.launch {
             try {
-                runCatching { refreshAllUseCase.refreshAll() }
+                suspendRunCatching { refreshAllUseCase.refreshAll() }
                 loadAccounts()
             } finally {
                 isRefreshing = false
@@ -263,22 +268,22 @@ class AccountViewModel(
         }
     }
 
+    fun submitRenameAccount(id: LocalAccountId, newName: String) {
+        viewModelScope.launch { renameAccount(id, newName) }
+    }
+
     suspend fun renameAccount(id: LocalAccountId, newName: String) {
-        val safeName = newName.trim()
+        val safeName = newName.filterNot { it.isISOControl() }.trim().take(MAX_ACCOUNT_NAME_LENGTH)
         if (safeName.isEmpty()) return
         val accountToRename = accounts.firstOrNull { it.localAccountId == id } ?: return
 
-        val renamedAccount = try {
+        val renamedAccount = suspendRunCatching {
             renameUseCase.renameAccount(
                 providerId = accountToRename.providerId,
                 localAccountId = accountToRename.localAccountId,
                 displayName = safeName,
             )
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (_: Exception) {
-            null
-        }
+        }.getOrNull()
         if (renamedAccount == null) {
             publishState()
             return
@@ -328,51 +333,56 @@ class AccountViewModel(
         publishState()
     }
 
+    fun submitQuotaAlertEnabled(
+        id: LocalAccountId,
+        windowId: QuotaWindowId,
+        enabled: Boolean,
+    ) {
+        viewModelScope.launch { setQuotaAlertEnabled(id, windowId, enabled) }
+    }
+
     suspend fun setQuotaAlertEnabled(
         id: LocalAccountId,
         windowId: QuotaWindowId,
         enabled: Boolean,
     ) {
         val account = accounts.firstOrNull { it.localAccountId == id } ?: return
-        val latestPreferences = try {
-            notificationPreferenceStore.notificationPreferences()
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (_: Exception) {
-            notificationPreferences
+        val updated = quotaAlertMutex.withLock {
+            val latestPreferences = suspendRunCatching {
+                notificationPreferenceStore.notificationPreferences()
+            }.getOrDefault(notificationPreferences)
+            val updatedPreferences = latestPreferences.withAccountQuotaAlertEnabled(
+                providerId = account.providerId,
+                localAccountId = account.localAccountId,
+                windowId = windowId,
+                enabled = enabled,
+            )
+            val saved = suspendRunCatching {
+                notificationPreferenceStore.updateNotificationPreferences(updatedPreferences)
+            }.isSuccess
+            if (saved) {
+                notificationPreferences = updatedPreferences
+                publishState()
+            }
+            saved
         }
-        val updatedPreferences = latestPreferences.withAccountQuotaAlertEnabled(
-            providerId = account.providerId,
-            localAccountId = account.localAccountId,
-            windowId = windowId,
-            enabled = enabled,
-        )
-
-        try {
-            notificationPreferenceStore.updateNotificationPreferences(updatedPreferences)
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (_: Exception) {
-            return
-        }
-
-        notificationPreferences = updatedPreferences
-        publishState()
-        if (enabled) {
-            try {
+        if (updated && enabled) {
+            suspendRunCatching {
                 quotaAlertEvaluationRequester.requestQuotaAlertEvaluation(
                     providerId = account.providerId,
                     localAccountId = account.localAccountId,
                     windowId = windowId,
                 )
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
             }
         }
     }
 
+    fun submitConfirmDelete() {
+        viewModelScope.launch { confirmDelete() }
+    }
+
     suspend fun confirmDelete() {
+        if (isDeleting) return
         val accountId = pendingDeleteAccountId ?: return
         val accountToDelete = accounts.firstOrNull { it.localAccountId == accountId }
         if (accountToDelete == null) {
@@ -381,31 +391,37 @@ class AccountViewModel(
             return
         }
 
+        isDeleting = true
         try {
-            deleteUseCase.deleteAccount(
-                providerId = accountToDelete.providerId,
-                localAccountId = accountToDelete.localAccountId,
-            )
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (_: Exception) {
-            publishState()
-            return
-        }
+            val deleted = suspendRunCatching {
+                deleteUseCase.deleteAccount(
+                    providerId = accountToDelete.providerId,
+                    localAccountId = accountToDelete.localAccountId,
+                )
+            }.isSuccess
+            if (!deleted) {
+                publishState()
+                return
+            }
 
-        accounts = accounts.filterNot { it.localAccountId == accountId }
-        pendingDeleteAccountId = null
-        if (pendingRenameAccountId == accountId) {
-            pendingRenameAccountId = null
+            accounts = accounts.filterNot { it.localAccountId == accountId }
+            pendingDeleteAccountId = null
+            if (pendingRenameAccountId == accountId) {
+                pendingRenameAccountId = null
+            }
+            expandedAccountIds = expandedAccountIds - accountId
+            if (defaultAccountId == accountId || accounts.none { it.localAccountId == defaultAccountId }) {
+                defaultAccountId = accounts.firstOrNull()?.localAccountId
+            }
+            publishState()
+        } finally {
+            isDeleting = false
         }
-        expandedAccountIds = expandedAccountIds - accountId
-        if (defaultAccountId == accountId || accounts.none { it.localAccountId == defaultAccountId }) {
-            defaultAccountId = accounts.firstOrNull()?.localAccountId
-        }
-        publishState()
     }
 
     companion object {
+        private const val MAX_ACCOUNT_NAME_LENGTH = 80
+        private const val PERCENT_SCALE = 100
         fun factory(
             deleteUseCase: AccountDeleteUseCase,
             accountListUseCase: AccountListUseCase,
@@ -517,9 +533,10 @@ class AccountViewModel(
                     models = familyBuckets
                         .sortedBy { it.displayName }
                         .map { bucket ->
+                            val fraction = bucket.remainingFraction.takeIf { it.isFinite() } ?: 0.0
                             AccountModelUi(
                                 displayName = bucket.displayName,
-                                remainingPercent = (bucket.remainingFraction * 100).roundToInt().coerceIn(0, 100),
+                                remainingPercent = (fraction * PERCENT_SCALE).roundToInt().coerceIn(0, PERCENT_SCALE),
                             )
                         },
                 )

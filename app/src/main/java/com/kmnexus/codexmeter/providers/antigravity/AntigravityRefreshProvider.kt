@@ -12,10 +12,17 @@ import com.kmnexus.codexmeter.providers.antigravity.mapper.AntigravityQuotaMappe
 import com.kmnexus.codexmeter.providers.antigravity.network.AntigravityQuotaClient
 import com.kmnexus.codexmeter.providers.antigravity.session.AntigravitySessionPayload
 import com.kmnexus.codexmeter.providers.common.auth.OAuthTokenClient
+import com.kmnexus.codexmeter.providers.common.auth.safeTokenExpiresAtEpochSeconds
 import com.kmnexus.codexmeter.refresh.ProviderRefreshResult
 import com.kmnexus.codexmeter.refresh.RefreshProvider
-import kotlinx.serialization.json.Json
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.time.Clock
+import java.time.Instant
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 
 class AntigravityRefreshProvider(
     private val client: AntigravityQuotaClient,
@@ -37,83 +44,166 @@ class AntigravityRefreshProvider(
                     diagnosticsDigest = "antigravity_session_missing",
                 ),
             )
-        var session = try {
+        val session = decodeSession(envelope)
+            ?: return authRequired("antigravity_session_decode_failed")
+        val prepared = prepareSession(session, envelope)
+        val activeSession = when (prepared) {
+            is PreparedSession.Failed -> return ProviderRefreshResult.Failure(prepared.error)
+            is PreparedSession.Ready -> prepared
+        }
+        return fetchWithOptionalRetry(activeSession.session, envelope, activeSession.alreadyRefreshed, account, trigger)
+    }
+
+    private suspend fun prepareSession(
+        session: AntigravitySessionPayload,
+        envelope: ProviderSessionEnvelope,
+    ): PreparedSession {
+        val nowEpoch = clock.instant().epochSecond
+        val expired = session.tokenExpiresAtEpochSeconds?.let { it <= nowEpoch + EXPIRY_SKEW_SECONDS } ?: false
+        val refreshToken = session.refreshToken?.takeIf { it.isNotBlank() }
+        return when {
+            !expired -> PreparedSession.Ready(session, alreadyRefreshed = false)
+            refreshToken == null -> PreparedSession.Failed(
+                QuotaError.AuthRequired(httpStatus = null, diagnosticsDigest = "antigravity_token_expired"),
+            )
+            else -> when (val rotated = refreshAndPersist(session, refreshToken, envelope)) {
+                is TokenRefreshOutcome.Failure -> PreparedSession.Failed(rotated.error)
+                is TokenRefreshOutcome.Success -> PreparedSession.Ready(rotated.session, alreadyRefreshed = true)
+            }
+        }
+    }
+
+    private suspend fun fetchWithOptionalRetry(
+        session: AntigravitySessionPayload,
+        envelope: ProviderSessionEnvelope,
+        alreadyRefreshed: Boolean,
+        account: ProviderAccount,
+        trigger: RefreshTrigger,
+    ): ProviderRefreshResult {
+        val initial = client.fetchQuota(session.accessToken)
+        val isAuthFailure = initial is AntigravityQuotaClient.Result.Failure && initial.error is QuotaError.AuthRequired
+        val refreshToken = session.refreshToken?.takeIf { it.isNotBlank() }
+        val shouldRetryAuth = isAuthFailure && !alreadyRefreshed && refreshToken != null
+        val finalResult = if (shouldRetryAuth) {
+            when (val outcome = refreshAndPersist(session, refreshToken, envelope)) {
+                is TokenRefreshOutcome.Failure -> return ProviderRefreshResult.Failure(outcome.error)
+                is TokenRefreshOutcome.Success -> client.fetchQuota(outcome.session.accessToken)
+            }
+        } else {
+            initial
+        }
+        return finalResult.toRefreshResult(account, trigger)
+    }
+
+    private fun authRequired(diagnosticsDigest: String): ProviderRefreshResult.Failure =
+        ProviderRefreshResult.Failure(QuotaError.AuthRequired(httpStatus = null, diagnosticsDigest = diagnosticsDigest))
+
+    private sealed interface PreparedSession {
+        data class Ready(val session: AntigravitySessionPayload, val alreadyRefreshed: Boolean) : PreparedSession
+        data class Failed(val error: QuotaError) : PreparedSession
+    }
+
+    private fun decodeSession(envelope: ProviderSessionEnvelope): AntigravitySessionPayload? =
+        try {
             json.decodeFromString<AntigravitySessionPayload>(
                 payloadCipher.decrypt(envelope.payloadCiphertext, envelope.payloadNonce).decodeToString(),
             )
-        } catch (_: Exception) {
-            return ProviderRefreshResult.Failure(
-                QuotaError.AuthRequired(
-                    httpStatus = null,
-                    diagnosticsDigest = "antigravity_session_decode_failed",
-                ),
+        } catch (_: GeneralSecurityException) {
+            null
+        } catch (_: IOException) {
+            null
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: IllegalStateException) {
+            null
+        }
+
+    private suspend fun refreshAndPersist(
+        session: AntigravitySessionPayload,
+        refreshToken: String,
+        expectedEnvelope: ProviderSessionEnvelope,
+    ): TokenRefreshOutcome {
+        val refreshed = when (val outcome = tokenClient.refresh(refreshToken)) {
+            is OAuthTokenClient.Result.Failure -> return TokenRefreshOutcome.Failure(outcome.error)
+            is OAuthTokenClient.Result.Success -> outcome.tokens
+        }
+        val now = clock.instant()
+        val updatedSession = session.copy(
+            accessToken = refreshed.accessToken,
+            refreshToken = refreshed.refreshToken ?: session.refreshToken,
+            tokenExpiresAtEpochSeconds = safeTokenExpiresAtEpochSeconds(now, refreshed.expiresInSeconds),
+        )
+        val saveError = persist(updatedSession, expectedEnvelope, now)
+        return saveError?.let(TokenRefreshOutcome::Failure) ?: TokenRefreshOutcome.Success(updatedSession)
+    }
+
+    private suspend fun persist(
+        session: AntigravitySessionPayload,
+        expected: ProviderSessionEnvelope,
+        now: Instant,
+    ): QuotaError? =
+        try {
+            val jsonBytes = json.encodeToString(AntigravitySessionPayload.serializer(), session)
+                .encodeToByteArray()
+            val encrypted = payloadCipher.encrypt(jsonBytes)
+            val updated = expected.copy(
+                payloadCiphertext = encrypted.ciphertext,
+                payloadNonce = encrypted.nonce,
+                updatedAt = now.toString(),
+            )
+            val replaced = withContext(NonCancellable) {
+                sessionStore.replaceIfMatches(expected, updated)
+            }
+            if (replaced) null else QuotaError.Network(diagnosticsDigest = "antigravity_refresh_session_save_failed")
+        } catch (_: GeneralSecurityException) {
+            QuotaError.Network(diagnosticsDigest = "antigravity_refresh_session_save_failed")
+        } catch (_: IOException) {
+            QuotaError.Network(diagnosticsDigest = "antigravity_refresh_session_save_failed")
+        } catch (_: IllegalArgumentException) {
+            QuotaError.Network(diagnosticsDigest = "antigravity_refresh_session_save_failed")
+        }
+
+    private fun AntigravityQuotaClient.Result.toRefreshResult(
+        account: ProviderAccount,
+        trigger: RefreshTrigger,
+    ): ProviderRefreshResult =
+        when (this) {
+            is AntigravityQuotaClient.Result.Failure -> ProviderRefreshResult.Failure(error)
+            is AntigravityQuotaClient.Result.Success -> ProviderRefreshResult.Success(
+                if (summary != null) {
+                    AntigravityQuotaMapper.mapSummary(
+                        dto = summary,
+                        tier = tier,
+                        localAccountId = account.localAccountId,
+                        providerAccountId = account.providerAccountId,
+                        fetchedAt = clock.instant(),
+                        source = trigger.toSnapshotSource(),
+                    )
+                } else {
+                    AntigravityQuotaMapper.map(
+                        tier = tier,
+                        models = models,
+                        localAccountId = account.localAccountId,
+                        providerAccountId = account.providerAccountId,
+                        fetchedAt = clock.instant(),
+                        source = trigger.toSnapshotSource(),
+                    )
+                },
             )
         }
 
-        val nowEpoch = clock.instant().epochSecond
-        val expired = session.tokenExpiresAtEpochSeconds?.let { it <= nowEpoch + EXPIRY_SKEW_SECONDS } ?: false
-        if (expired) {
-            val refreshToken = session.refreshToken
-                ?: return ProviderRefreshResult.Failure(
-                    QuotaError.AuthRequired(httpStatus = null, diagnosticsDigest = "antigravity_token_expired"),
-                )
-            when (val refreshed = tokenClient.refresh(refreshToken)) {
-                is OAuthTokenClient.Result.Failure ->
-                    return ProviderRefreshResult.Failure(refreshed.error)
-                is OAuthTokenClient.Result.Success -> {
-                    val now = clock.instant()
-                    session = session.copy(
-                        accessToken = refreshed.tokens.accessToken,
-                        refreshToken = refreshed.tokens.refreshToken ?: session.refreshToken,
-                        tokenExpiresAtEpochSeconds = refreshed.tokens.expiresInSeconds?.let { now.epochSecond + it },
-                    )
-                    val jsonBytes = json.encodeToString(AntigravitySessionPayload.serializer(), session)
-                        .encodeToByteArray()
-                    val encrypted = payloadCipher.encrypt(jsonBytes)
-                    sessionStore.save(
-                        envelope.copy(
-                            payloadCiphertext = encrypted.ciphertext,
-                            payloadNonce = encrypted.nonce,
-                            updatedAt = now.toString(),
-                        ),
-                    )
-                }
-            }
-        }
-
-        return when (val result = client.fetchQuota(session.accessToken)) {
-            is AntigravityQuotaClient.Result.Failure ->
-                ProviderRefreshResult.Failure(result.error)
-            is AntigravityQuotaClient.Result.Success ->
-                ProviderRefreshResult.Success(
-                    if (result.summary != null) {
-                        AntigravityQuotaMapper.mapSummary(
-                            dto = result.summary,
-                            tier = result.tier,
-                            localAccountId = account.localAccountId,
-                            providerAccountId = account.providerAccountId,
-                            fetchedAt = clock.instant(),
-                            source = trigger.toSnapshotSource(),
-                        )
-                    } else {
-                        AntigravityQuotaMapper.map(
-                            tier = result.tier,
-                            models = result.models,
-                            localAccountId = account.localAccountId,
-                            providerAccountId = account.providerAccountId,
-                            fetchedAt = clock.instant(),
-                            source = trigger.toSnapshotSource(),
-                        )
-                    },
-                )
-        }
+    private sealed interface TokenRefreshOutcome {
+        data class Success(val session: AntigravitySessionPayload) : TokenRefreshOutcome
+        data class Failure(val error: QuotaError) : TokenRefreshOutcome
     }
 
     private fun RefreshTrigger.toSnapshotSource(): QuotaSnapshotSource = when (this) {
         RefreshTrigger.AppOpen -> QuotaSnapshotSource.AppOpenRefresh
         RefreshTrigger.Manual -> QuotaSnapshotSource.ManualRefresh
         RefreshTrigger.Widget -> QuotaSnapshotSource.WidgetRefresh
-        RefreshTrigger.ImportValidation -> QuotaSnapshotSource.OAuthWebView
+        RefreshTrigger.ImportValidation -> QuotaSnapshotSource.OAuthPkceLogin
         RefreshTrigger.AccountSwitch -> QuotaSnapshotSource.ManualRefresh
         RefreshTrigger.Periodic -> QuotaSnapshotSource.BackgroundRefresh
     }

@@ -115,9 +115,9 @@ internal data class WidgetConfigurationAccountSelection(
 @Composable
 internal fun WidgetConfigurationRoute(
     appWidgetId: Int,
-    loadState: suspend () -> WidgetConfigurationScreenState,
+    loadState: suspend () -> WidgetConfigurationScreenState?,
     onCancel: () -> Unit,
-    onSave: (WidgetConfigurationAccountSelection?, List<String>) -> Unit,
+    onSave: (WidgetConfigurationAccountSelection?, List<String>, onFailure: () -> Unit) -> Unit,
 ) {
     var state by remember(appWidgetId) { mutableStateOf<WidgetConfigurationScreenState?>(null) }
     var isSaving by remember(appWidgetId) { mutableStateOf(false) }
@@ -164,7 +164,9 @@ internal fun WidgetConfigurationRoute(
             onCancel = onCancel,
             onSave = {
                 isSaving = true
-                onSave(currentState.selectedAccount, currentState.selectedWindowIds)
+                onSave(currentState.selectedAccount, currentState.selectedWindowIds) {
+                    isSaving = false
+                }
             },
         )
     }

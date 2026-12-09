@@ -21,6 +21,8 @@ import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -49,7 +51,22 @@ class RefreshCoordinator(
         trigger: RefreshTrigger,
     ): RefreshResult {
         val key = RefreshKey(account.providerId, account.localAccountId)
-        val flight = inFlightMutex.withLock {
+        while (true) {
+            val flight = acquireOrJoinFlight(key)
+            if (flight.owner) {
+                return runOwnedFlight(
+                    key = key,
+                    deferred = flight.deferred,
+                    account = account,
+                    trigger = trigger,
+                )
+            }
+            awaitSharedFlightOrNull(flight.deferred)?.let { return it }
+        }
+    }
+
+    private suspend fun acquireOrJoinFlight(key: RefreshKey): RefreshFlight =
+        inFlightMutex.withLock {
             val existing = inFlight[key]
             if (existing != null) {
                 RefreshFlight(deferred = existing, owner = false)
@@ -60,17 +77,19 @@ class RefreshCoordinator(
             }
         }
 
-        if (!flight.owner) {
-            return flight.deferred.await()
-        }
-
+    private suspend fun runOwnedFlight(
+        key: RefreshKey,
+        deferred: CompletableDeferred<RefreshResult>,
+        account: ProviderAccount,
+        trigger: RefreshTrigger,
+    ): RefreshResult {
         val epoch = stateGuard.captureReadToken(account.localAccountId)
         try {
             val result = executeRefresh(account = account, trigger = trigger, epoch = epoch)
-            completeFlight(key = key, deferred = flight.deferred, result = result)
+            completeFlight(key = key, deferred = deferred, result = result)
             return result
         } catch (throwable: Throwable) {
-            completeFlightExceptionally(key = key, deferred = flight.deferred, throwable = throwable)
+            completeFlightExceptionally(key = key, deferred = deferred, throwable = throwable)
             throw throwable
         }
     }
@@ -101,10 +120,13 @@ class RefreshCoordinator(
         key: RefreshKey,
         deferred: CompletableDeferred<RefreshResult>,
     ) {
-        beforeFlightRemoval()
-        inFlightMutex.withLock {
-            if (inFlight[key] === deferred) {
-                inFlight.remove(key)
+        try {
+            beforeFlightRemoval()
+        } finally {
+            inFlightMutex.withLock {
+                if (inFlight[key] === deferred) {
+                    inFlight.remove(key)
+                }
             }
         }
     }
@@ -141,32 +163,35 @@ class RefreshCoordinator(
         snapshot: QuotaSnapshot,
         epoch: SnapshotEpoch,
     ): RefreshResult.Success {
-        if (!accountStatusStore.existsAndNotDeleted(account)) {
-            return RefreshResult.Success(snapshot = snapshot)
+        var persistedAttempt: RefreshAttempt? = null
+        var recoveredAccount = account
+        accountStatusStore.withAccountWriteLock {
+            if (accountStatusStore.existsAndNotDeleted(account)) {
+                snapshotStore.save(snapshot)
+                val finishedAt = clock.instant()
+                val attempt = RefreshAttempt(
+                    attemptId = attemptIdProvider.nextId(),
+                    providerId = account.providerId,
+                    localAccountId = account.localAccountId,
+                    trigger = trigger,
+                    startedAt = startedAt,
+                    finishedAt = finishedAt,
+                    status = RefreshAttemptStatus.Success,
+                    errorCode = null,
+                    httpStatus = null,
+                    retryable = null,
+                    userActionRequired = null,
+                    diagnosticsDigest = null,
+                )
+                attemptStore.save(attempt)
+                if (account.status == AccountStatus.NeedsReauth) {
+                    accountStatusStore.markActive(account = account, updatedAt = finishedAt)
+                    recoveredAccount = account.copy(status = AccountStatus.Active, updatedAt = finishedAt)
+                }
+                persistedAttempt = attempt
+            }
         }
-        snapshotStore.save(snapshot)
-        val finishedAt = clock.instant()
-        val attempt = RefreshAttempt(
-            attemptId = attemptIdProvider.nextId(),
-            providerId = account.providerId,
-            localAccountId = account.localAccountId,
-            trigger = trigger,
-            startedAt = startedAt,
-            finishedAt = finishedAt,
-            status = RefreshAttemptStatus.Success,
-            errorCode = null,
-            httpStatus = null,
-            retryable = null,
-            userActionRequired = null,
-            diagnosticsDigest = null,
-        )
-        attemptStore.save(attempt)
-        val recoveredAccount = if (account.status == AccountStatus.NeedsReauth) {
-            accountStatusStore.markActive(account = account, updatedAt = finishedAt)
-            account.copy(status = AccountStatus.Active, updatedAt = finishedAt)
-        } else {
-            account
-        }
+        val attempt = persistedAttempt ?: return RefreshResult.Success(snapshot = snapshot)
         publishCurrentState(
             account = recoveredAccount,
             latestSnapshot = snapshot,
@@ -183,32 +208,40 @@ class RefreshCoordinator(
         error: QuotaError,
         epoch: SnapshotEpoch,
     ): RefreshResult.Failure {
-        val lastKnownGood = snapshotStore.latestFor(account)
-        if (!accountStatusStore.existsAndNotDeleted(account)) {
-            return RefreshResult.Failure(error = error, lastKnownGood = lastKnownGood)
+        var lastKnownGood: QuotaSnapshot? = null
+        var persistedAttempt: RefreshAttempt? = null
+        var updatedAccount = account
+        accountStatusStore.withAccountWriteLock {
+            lastKnownGood = snapshotStore.latestFor(account)
+            if (accountStatusStore.existsAndNotDeleted(account)) {
+                val previousAttempt = attemptStore.latestFor(account)
+                val finishedAt = clock.instant()
+                val attempt = RefreshAttempt(
+                    attemptId = attemptIdProvider.nextId(),
+                    providerId = account.providerId,
+                    localAccountId = account.localAccountId,
+                    trigger = trigger,
+                    startedAt = startedAt,
+                    finishedAt = finishedAt,
+                    status = RefreshAttemptStatus.Failed,
+                    errorCode = error.safeMessageKey,
+                    httpStatus = error.httpStatus,
+                    retryable = error.retryable,
+                    userActionRequired = error.userActionRequired,
+                    diagnosticsDigest = error.diagnosticsDigest,
+                )
+                attemptStore.save(attempt)
+                if (error.userActionRequired && needsReauthAfterAuthFailure(previousAttempt, error)) {
+                    accountStatusStore.markNeedsReauth(account = account, updatedAt = finishedAt)
+                    updatedAccount = account.copy(status = AccountStatus.NeedsReauth, updatedAt = finishedAt)
+                }
+                persistedAttempt = attempt
+            }
         }
-        val previousAttempt = attemptStore.latestFor(account)
-        val finishedAt = clock.instant()
-        val attempt = RefreshAttempt(
-            attemptId = attemptIdProvider.nextId(),
-            providerId = account.providerId,
-            localAccountId = account.localAccountId,
-            trigger = trigger,
-            startedAt = startedAt,
-            finishedAt = finishedAt,
-            status = RefreshAttemptStatus.Failed,
-            errorCode = error.safeMessageKey,
-            httpStatus = error.httpStatus,
-            retryable = error.retryable,
-            userActionRequired = error.userActionRequired,
-            diagnosticsDigest = error.diagnosticsDigest,
-        )
-        attemptStore.save(attempt)
-        if (error.userActionRequired && needsReauthAfterAuthFailure(previousAttempt, error)) {
-            accountStatusStore.markNeedsReauth(account = account, updatedAt = finishedAt)
-        }
+        val attempt = persistedAttempt
+            ?: return RefreshResult.Failure(error = error, lastKnownGood = lastKnownGood)
         publishCurrentState(
-            account = account,
+            account = updatedAccount,
             latestSnapshot = lastKnownGood,
             latestAttempt = attempt,
             epoch = epoch,
@@ -264,6 +297,18 @@ class RefreshCoordinator(
     )
 }
 
+private suspend fun awaitSharedFlightOrNull(
+    deferred: CompletableDeferred<RefreshResult>,
+): RefreshResult? =
+    try {
+        deferred.await()
+    } catch (cancellation: CancellationException) {
+        if (!currentCoroutineContext().isActive) {
+            throw cancellation
+        }
+        null
+    }
+
 fun interface SelectedAccountReader {
     suspend fun selectedAccountId(): LocalAccountId?
 }
@@ -301,6 +346,8 @@ interface RefreshAttemptStore {
 }
 
 interface RefreshAccountStatusStore {
+    suspend fun <T> withAccountWriteLock(block: suspend () -> T): T = block()
+
     suspend fun existsAndNotDeleted(account: ProviderAccount): Boolean = true
 
     suspend fun markNeedsReauth(account: ProviderAccount, updatedAt: Instant)

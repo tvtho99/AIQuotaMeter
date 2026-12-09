@@ -225,7 +225,7 @@ class CurrentQuotaStateFactoryTest {
     }
 
     @Test
-    fun `balance window with zero amount is not alertable`() {
+    fun `balance window with zero amount is alertable`() {
         val primaryWindowId = QuotaWindowId("balance")
         val state = factory.create(
             account = account(),
@@ -248,7 +248,7 @@ class CurrentQuotaStateFactoryTest {
             primaryWindowId = primaryWindowId,
         )
 
-        assertEquals(false, state.primaryWindowCanAlert)
+        assertEquals(true, state.primaryWindowCanAlert)
     }
 
     @Test

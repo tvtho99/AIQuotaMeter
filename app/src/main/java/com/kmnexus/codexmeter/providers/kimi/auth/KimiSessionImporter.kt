@@ -7,6 +7,7 @@ import com.kmnexus.codexmeter.domain.quota.QuotaSnapshot
 import com.kmnexus.codexmeter.domain.quota.QuotaSnapshotSource
 import com.kmnexus.codexmeter.providers.SessionImporter
 import com.kmnexus.codexmeter.providers.ValidatedSessionImport
+import com.kmnexus.codexmeter.providers.common.auth.toSafeImporterMessageKey
 import com.kmnexus.codexmeter.providers.kimi.mapper.KimiQuotaMapper
 import com.kmnexus.codexmeter.providers.kimi.network.KimiQuotaClient
 import com.kmnexus.codexmeter.providers.kimi.session.KimiSessionPayload
@@ -26,16 +27,15 @@ class KimiSessionImporter(
     ): Result<ValidatedSessionImport> {
         return when (val result = client.fetchQuota(cookieJson)) {
             is KimiQuotaClient.Result.Failure ->
-                Result.failure(
-                    RuntimeException(
-                        "Kimi cookie import failed: ${result.error.diagnosticsDigest}",
-                    ),
-                )
+                Result.failure(RuntimeException(result.error.toSafeImporterMessageKey()))
             is KimiQuotaClient.Result.Success -> {
                 val now = clock.instant()
                 val nowStr = now.toString()
 
-                val payload = KimiSessionPayload(cookieValue = cookieJson)
+                val payload = KimiSessionPayload(
+                    cookieValue = cookieJson,
+                    jwtExpiryEpochSeconds = KimiJwtClaims.expirationEpochSeconds(cookieJson),
+                )
                 val jsonBytes = json.encodeToString(KimiSessionPayload.serializer(), payload)
                     .encodeToByteArray()
 

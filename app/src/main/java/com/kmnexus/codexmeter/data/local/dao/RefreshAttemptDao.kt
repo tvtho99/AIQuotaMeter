@@ -62,7 +62,15 @@ interface RefreshAttemptDao {
 
     @Query(
         "DELETE FROM " + REFRESH_ATTEMPTS_TABLE_NAME +
-            " WHERE started_at < :cutoffMillis AND status = 'success'",
+            " WHERE started_at < :cutoffMillis" +
+            " AND attempt_id NOT IN (" +
+            " SELECT r2.attempt_id FROM " + REFRESH_ATTEMPTS_TABLE_NAME + " r2" +
+            " WHERE r2.provider_id = " + REFRESH_ATTEMPTS_TABLE_NAME + ".provider_id" +
+            " AND r2.local_account_id = " + REFRESH_ATTEMPTS_TABLE_NAME + ".local_account_id" +
+            " AND r2.status = 'success'" +
+            " ORDER BY r2.started_at DESC, r2.attempt_id DESC" +
+            " LIMIT 1" +
+            ")",
     )
     suspend fun deleteStartedBefore(cutoffMillis: Long): Int
 }

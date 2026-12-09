@@ -103,6 +103,11 @@ class Cm10R4GapTest {
     }
 
     private class GapEnv(private val existing: Boolean) {
+        init {
+            org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication())
+                .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+
         private val ctx: Context = RuntimeEnvironment.getApplication()
         private val dir = File(ctx.filesDir, UUID.randomUUID().toString())
         val db = Room.inMemoryDatabaseBuilder(ctx, CodexMeterDatabase::class.java)

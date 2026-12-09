@@ -10,15 +10,18 @@ import com.kmnexus.codexmeter.ui.theme.CodexMeterTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 internal fun formattedInstant(instant: Instant): String {
-    val locale = LocalConfiguration.current.locales[0]
-    return remember(instant, locale) {
+    val locales = LocalConfiguration.current.locales
+    val locale = (if (!locales.isEmpty) locales[0] else null) ?: Locale.getDefault()
+    val zoneId = ZoneId.systemDefault()
+    return remember(instant, locale, zoneId) {
         val pattern = DateFormat.getBestDateTimePattern(locale, "yMdjm")
         DateTimeFormatter
             .ofPattern(pattern, locale)
-            .withZone(ZoneId.systemDefault())
+            .withZone(zoneId)
             .format(instant)
     }
 }

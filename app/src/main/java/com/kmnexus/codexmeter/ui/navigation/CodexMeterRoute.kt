@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.kmnexus.codexmeter.R
 import com.kmnexus.codexmeter.ui.auth.AddAccountEntryMode
+import com.kmnexus.codexmeter.ui.auth.encodeRouteSegment
 
 sealed interface CodexMeterRoute {
     val route: String
@@ -51,7 +52,7 @@ sealed interface CodexMeterRoute {
         fun routeFor(entryMode: AddAccountEntryMode): String =
             when (entryMode) {
                 is AddAccountEntryMode.ProviderSelection -> route
-                else -> "$BASE_ROUTE/${entryMode.routeValue}"
+                else -> "$BASE_ROUTE/${encodeRouteSegment(entryMode.routeValue)}"
             }
     }
 

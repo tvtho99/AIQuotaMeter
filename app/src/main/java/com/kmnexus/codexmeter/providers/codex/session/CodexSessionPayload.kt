@@ -10,4 +10,15 @@ data class CodexSessionPayload(
     val accountEmail: String? = null,
     val lastRefresh: Instant?,
     val tokenExpiresAtEpochSeconds: Long? = null,
-)
+) {
+    override fun toString(): String =
+        "CodexSessionPayload(" +
+            "accessToken=[REDACTED], " +
+            "refreshToken=[REDACTED], " +
+            "idToken=[REDACTED], " +
+            "accountId=[REDACTED], " +
+            "accountEmail=[REDACTED], " +
+            "lastRefresh=$lastRefresh, " +
+            "tokenExpiresAtEpochSeconds=$tokenExpiresAtEpochSeconds" +
+            ")"
+}
