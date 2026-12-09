@@ -1,0 +1,137 @@
+package com.kmnexus.quotameter.widget
+
+import com.kmnexus.quotameter.domain.quota.CurrentQuotaState
+import com.kmnexus.quotameter.domain.quota.CurrentQuotaStatus
+import com.kmnexus.quotameter.domain.quota.QuotaWindow
+import com.kmnexus.quotameter.domain.quota.QuotaWindowAvailability
+import com.kmnexus.quotameter.domain.quota.QuotaWindowDisplayKind
+import com.kmnexus.quotameter.domain.quota.hasDisplayableValue
+import com.kmnexus.quotameter.domain.settings.NotificationPreferences
+import com.kmnexus.quotameter.providers.ProviderRegistry
+
+class WidgetQuotaStateFactory(
+    private val providerDisplayName: String = UNCONFIGURED_HEADER,
+) {
+    fun unconfigured(hasAccounts: Boolean): WidgetQuotaState =
+        WidgetQuotaState(
+            status = WidgetQuotaStatus.NoAccount,
+            providerName = providerDisplayName,
+            providerId = null,
+            localAccountId = null,
+            accountName = null,
+            tone = WidgetQuotaTone.Neutral,
+            clickTarget = WidgetClickTarget.Home,
+            fields = emptyList(),
+            isUnconfigured = true,
+            hasAccounts = hasAccounts,
+        )
+
+    fun create(
+        state: CurrentQuotaState,
+        notificationPreferences: NotificationPreferences = NotificationPreferences(),
+        selectedWindowIds: List<String> = emptyList(),
+    ): WidgetQuotaState {
+        val account = state.account
+        if (account == null) {
+            return unconfigured(hasAccounts = false)
+        }
+        val fields = state.buildFields(selectedWindowIds, notificationPreferences)
+        val firstField = fields.firstOrNull()
+        return WidgetQuotaState(
+            status = state.status.toWidgetStatus(),
+            providerName = ProviderRegistry.displayNameFor(account.providerId),
+            providerIconRes = ProviderRegistry.iconFor(account.providerId),
+            providerId = account.providerId.value,
+            localAccountId = account.localAccountId.value,
+            accountName = account.displayName,
+            tone = state.headerTone(firstField),
+            clickTarget = WidgetClickTarget.Home,
+            fields = fields,
+            isUnconfigured = false,
+            hasAccounts = true,
+        )
+    }
+
+    private fun CurrentQuotaState.buildFields(
+        selectedWindowIds: List<String>,
+        notificationPreferences: NotificationPreferences,
+    ): List<WidgetField> {
+        val windows = snapshot?.windows.orEmpty()
+        val selected = if (selectedWindowIds.isEmpty()) {
+            windows
+        } else {
+            windows.filter { selectedWindowIds.contains(it.windowId.value) }
+        }
+        return selected
+            .filter { it.isWidgetDisplayable() }
+            .take(WIDGET_MAX_FIELDS)
+            .map { window ->
+                val isBalance = window.displayKind == QuotaWindowDisplayKind.Balance
+                WidgetField(
+                    windowId = window.windowId.value,
+                    isBalance = isBalance,
+                    percent = if (isBalance) null else window.displayPercent,
+                    balanceAmount = if (isBalance) window.balanceAmount else null,
+                    balanceCurrency = if (isBalance) window.balanceCurrency else null,
+                    resetAt = window.resetAt,
+                    tone = window.percentTone(notificationPreferences),
+                    limitWindowSeconds = window.limitWindowSeconds,
+                )
+            }
+    }
+
+    private fun CurrentQuotaStatus.toWidgetStatus(): WidgetQuotaStatus =
+        when (this) {
+            CurrentQuotaStatus.Unauthenticated -> WidgetQuotaStatus.NoAccount
+            CurrentQuotaStatus.Loading,
+            CurrentQuotaStatus.Fresh -> WidgetQuotaStatus.Fresh
+            CurrentQuotaStatus.PossiblyStale -> WidgetQuotaStatus.PossiblyStale
+            CurrentQuotaStatus.Expired -> WidgetQuotaStatus.Expired
+            CurrentQuotaStatus.AuthRequired -> WidgetQuotaStatus.AuthRequired
+            CurrentQuotaStatus.ErrorWithLastKnownGood -> WidgetQuotaStatus.ErrorWithLastKnownGood
+            CurrentQuotaStatus.NoData -> WidgetQuotaStatus.NoData
+        }
+
+    private fun CurrentQuotaState.headerTone(firstField: WidgetField?): WidgetQuotaTone =
+        when (status) {
+            CurrentQuotaStatus.Unauthenticated,
+            CurrentQuotaStatus.PossiblyStale,
+            CurrentQuotaStatus.Expired,
+            CurrentQuotaStatus.NoData -> WidgetQuotaTone.Neutral
+            CurrentQuotaStatus.AuthRequired -> WidgetQuotaTone.Danger
+            CurrentQuotaStatus.ErrorWithLastKnownGood -> WidgetQuotaTone.Warning
+            CurrentQuotaStatus.Loading,
+            CurrentQuotaStatus.Fresh -> firstField?.tone ?: WidgetQuotaTone.Neutral
+        }
+
+    private fun QuotaWindow.percentTone(notificationPreferences: NotificationPreferences): WidgetQuotaTone {
+        if (displayKind == QuotaWindowDisplayKind.Balance) {
+            val amount = balanceAmount?.toDoubleOrNull()
+            return when {
+                !availability.isPresentable || amount == null -> WidgetQuotaTone.Neutral
+                availability == QuotaWindowAvailability.Depleted -> WidgetQuotaTone.Danger
+                amount <= 0.0 -> WidgetQuotaTone.Danger
+                amount <= notificationPreferences.balanceWarningThreshold -> WidgetQuotaTone.Danger
+                amount <= notificationPreferences.balanceCautionThreshold -> WidgetQuotaTone.Warning
+                else -> WidgetQuotaTone.Success
+            }
+        }
+        val percent = displayPercent
+        return when {
+            !availability.isPresentable || percent == null -> WidgetQuotaTone.Neutral
+            availability == QuotaWindowAvailability.Depleted -> WidgetQuotaTone.Danger
+            percent <= notificationPreferences.limitThreshold -> WidgetQuotaTone.Danger
+            percent <= notificationPreferences.warningThreshold -> WidgetQuotaTone.Danger
+            percent <= notificationPreferences.cautionThreshold -> WidgetQuotaTone.Warning
+            else -> WidgetQuotaTone.Success
+        }
+    }
+
+    private companion object {
+        const val UNCONFIGURED_HEADER = "QuotaMeter"
+    }
+}
+
+internal fun QuotaWindow.isWidgetDisplayable(): Boolean =
+    hasDisplayableValue() &&
+        (displayKind == QuotaWindowDisplayKind.Balance || displayPercent != null)

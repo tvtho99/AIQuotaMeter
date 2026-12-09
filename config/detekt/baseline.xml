@@ -46,7 +46,7 @@
     <ID>CyclomaticComplexMethod:AntigravityQuotaClient.kt$AntigravityQuotaClient$private suspend fun resolveProject( codeAssist: CodeAssistResponse?, headers: Map&lt;String, String&gt;, ): ProjectResolution</ID>
     <ID>CyclomaticComplexMethod:AntigravityQuotaClient.kt$AntigravityQuotaClient$suspend fun fetchQuota(accessToken: String): Result</ID>
     <ID>CyclomaticComplexMethod:ApiKeyAuthScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun ApiKeyAuthScreen( providerId: ProviderId, onImportApiKey: suspend (apiKey: String, label: String?, apiBaseUrl: String?) -&gt; Result&lt;Unit&gt;, onBack: () -&gt; Unit, modifier: Modifier = Modifier, regions: List&lt;ApiKeyAuthRegion&gt; = emptyList(), onSaved: () -&gt; Unit = onBack, )</ID>
-    <ID>CyclomaticComplexMethod:CodexMeterNavHost.kt$@Composable fun CodexMeterNavHost( modifier: Modifier = Modifier, navController: NavHostController = rememberNavController(), startDestination: String = CodexMeterRoute.Home.route, deviceCodeLoginControllers: Map&lt;ProviderId, DeviceCodeLoginController&gt; = emptyMap(), deviceCodeLoginNotifiers: Map&lt;ProviderId, DeviceCodeLoginNotifier&gt; = emptyMap(), deviceCodeLoginNotifier: DeviceCodeLoginNotifier = NoopDeviceCodeLoginNotifier, accountListUseCase: AccountListUseCase, accountDeleteUseCase: AccountDeleteUseCase, defaultAccountSelectUseCase: DefaultAccountSelectUseCase = NoopDefaultAccountSelectUseCase, accountRenameUseCase: AccountRenameUseCase = NoopAccountRenameUseCase, accountQuotaAlertEvaluationRequester: AccountQuotaAlertEvaluationRequester = NoopAccountQuotaAlertEvaluationRequester, accountRefreshAllUseCase: AccountRefreshAllUseCase = NoopAccountRefreshAllUseCase, homeCurrentQuotaStateLoader: HomeCurrentQuotaStateLoader, homeRefreshUseCase: HomeRefreshUseCase, homeTrendHistoryLoader: HomeTrendHistoryLoader = HomeTrendHistoryLoader { _, _ -&gt; emptyList() }, currencyPreferenceReader: CurrencyPreferenceReader = object : CurrencyPreferenceReader { override suspend fun currencyPreferences() = CurrencyPreferences() }, exchangeRateReader: ExchangeRateReader = object : ExchangeRateReader { override suspend fun currentRates() = null }, retentionPreferenceStore: RetentionPreferenceStore = InMemoryRetentionPreferenceStore(), notificationPreferenceStore: NotificationPreferenceStore = InMemoryNotificationPreferenceStore(), backgroundRefreshStatusReader: com.kmnexus.codexmeter.ui.settings.SettingsBackgroundRefreshStatusReader = com.kmnexus.codexmeter.ui.settings.InMemoryBackgroundRefreshStatusReader(), settingsDiagnosticsReader: SettingsDiagnosticsReader = DefaultSettingsDiagnosticsReader, quotaHistoryClearUseCase: QuotaHistoryClearUseCase = NoopQuotaHistoryClearUseCase, appUpdateChecker: AppUpdateCheckUseCase = NoopAppUpdateCheckUseCase, appUpdateDownloader: AppUpdateDownloadUseCase = NoopAppUpdateDownloadUseCase, apiKeyLoginUseCase: SessionLoginUseCase? = null, notificationWindowChoicesLoader: NotificationWindowChoicesLoader = NotificationWindowChoicesLoader { _, _ -&gt; emptyList() }, currencyPreferenceStore: CurrencyPreferenceStore = NoopCurrencyPreferenceStore, appearancePreferenceStore: AppearancePreferenceStore = NoopAppearancePreferenceStore, updatePreferenceStore: UpdatePreferenceStore = NoopUpdatePreferenceStore, launchDestinationValue: String? = null, )</ID>
+    <ID>CyclomaticComplexMethod:QuotaMeterNavHost.kt$@Composable fun QuotaMeterNavHost( modifier: Modifier = Modifier, navController: NavHostController = rememberNavController(), startDestination: String = QuotaMeterRoute.Home.route, deviceCodeLoginControllers: Map&lt;ProviderId, DeviceCodeLoginController&gt; = emptyMap(), deviceCodeLoginNotifiers: Map&lt;ProviderId, DeviceCodeLoginNotifier&gt; = emptyMap(), deviceCodeLoginNotifier: DeviceCodeLoginNotifier = NoopDeviceCodeLoginNotifier, accountListUseCase: AccountListUseCase, accountDeleteUseCase: AccountDeleteUseCase, defaultAccountSelectUseCase: DefaultAccountSelectUseCase = NoopDefaultAccountSelectUseCase, accountRenameUseCase: AccountRenameUseCase = NoopAccountRenameUseCase, accountQuotaAlertEvaluationRequester: AccountQuotaAlertEvaluationRequester = NoopAccountQuotaAlertEvaluationRequester, accountRefreshAllUseCase: AccountRefreshAllUseCase = NoopAccountRefreshAllUseCase, homeCurrentQuotaStateLoader: HomeCurrentQuotaStateLoader, homeRefreshUseCase: HomeRefreshUseCase, homeTrendHistoryLoader: HomeTrendHistoryLoader = HomeTrendHistoryLoader { _, _ -&gt; emptyList() }, currencyPreferenceReader: CurrencyPreferenceReader = object : CurrencyPreferenceReader { override suspend fun currencyPreferences() = CurrencyPreferences() }, exchangeRateReader: ExchangeRateReader = object : ExchangeRateReader { override suspend fun currentRates() = null }, retentionPreferenceStore: RetentionPreferenceStore = InMemoryRetentionPreferenceStore(), notificationPreferenceStore: NotificationPreferenceStore = InMemoryNotificationPreferenceStore(), backgroundRefreshStatusReader: com.kmnexus.quotameter.ui.settings.SettingsBackgroundRefreshStatusReader = com.kmnexus.quotameter.ui.settings.InMemoryBackgroundRefreshStatusReader(), settingsDiagnosticsReader: SettingsDiagnosticsReader = DefaultSettingsDiagnosticsReader, quotaHistoryClearUseCase: QuotaHistoryClearUseCase = NoopQuotaHistoryClearUseCase, appUpdateChecker: AppUpdateCheckUseCase = NoopAppUpdateCheckUseCase, appUpdateDownloader: AppUpdateDownloadUseCase = NoopAppUpdateDownloadUseCase, apiKeyLoginUseCase: SessionLoginUseCase? = null, notificationWindowChoicesLoader: NotificationWindowChoicesLoader = NotificationWindowChoicesLoader { _, _ -&gt; emptyList() }, currencyPreferenceStore: CurrencyPreferenceStore = NoopCurrencyPreferenceStore, appearancePreferenceStore: AppearancePreferenceStore = NoopAppearancePreferenceStore, updatePreferenceStore: UpdatePreferenceStore = NoopUpdatePreferenceStore, launchDestinationValue: String? = null, )</ID>
     <ID>CyclomaticComplexMethod:GrokDeviceCodeLoginController.kt$GrokDeviceCodeLoginController$override suspend fun pollLatest(): DeviceCodeLoginResult</ID>
     <ID>CyclomaticComplexMethod:HomeViewModel.kt$HomeViewModel$private fun QuotaWindow.toQuotaStatus(): HomeQuotaStatus</ID>
     <ID>CyclomaticComplexMethod:QmLiquidGlassSurface.kt$QmLiquidGlassHostView$fun configure( role: LiquidGlassSurfaceRole, cornerRadiusPx: Float, isDark: Boolean, )</ID>
@@ -58,7 +58,7 @@
     <ID>CyclomaticComplexMethod:WebViewAuthScreen.kt$@Composable private fun CookieAuthBody( config: WebViewAuthConfig.Cookie, isVerifying: Boolean, errorMessage: String?, onCredential: (String, String?) -&gt; Unit, onError: (String) -&gt; Unit, onClearAction: (() -&gt; Unit) -&gt; Unit, onConfirmAction: (() -&gt; Unit) -&gt; Unit, modifier: Modifier = Modifier, )</ID>
     <ID>CyclomaticComplexMethod:WidgetQuotaStateFactory.kt$WidgetQuotaStateFactory$private fun QuotaWindow.percentTone(notificationPreferences: NotificationPreferences): WidgetQuotaTone</ID>
     <ID>CyclomaticComplexMethod:ZaiQuotaMapper.kt$ZaiQuotaMapper$private fun ZaiQuotaResponseDto.LimitItem.toQuotaWindow(isPrimary: Boolean): QuotaWindow</ID>
-    <ID>FunctionOnlyReturningConstant:CodexMeterMotion.kt$CodexMeterMotion$fun bottomTabPressIndicationEnabled(): Boolean</ID>
+    <ID>FunctionOnlyReturningConstant:QuotaMeterMotion.kt$QuotaMeterMotion$fun bottomTabPressIndicationEnabled(): Boolean</ID>
     <ID>FunctionOnlyReturningConstant:HomeViewModel.kt$HomeViewModel$private fun CurrentQuotaState.secondaryAction(): HomeActionUi?</ID>
     <ID>FunctionOnlyReturningConstant:KimiCodeUsageClientTest.kt$KimiCodeUsageClientTest$private fun okBody()</ID>
     <ID>ImplicitDefaultLocale:ClaudeUsageMapper.kt$ClaudeUsageMapper$String.format("%.2f", cents / 100.0)</ID>
@@ -68,7 +68,7 @@
     <ID>LargeClass:AppContainer.kt$AppContainer$Companion</ID>
     <ID>LargeClass:ArchitectureGuardrailsTest.kt$ArchitectureGuardrailsTest</ID>
     <ID>LargeClass:CodexDeviceCodeLoginUseCaseTest.kt$CodexDeviceCodeLoginUseCaseTest</ID>
-    <ID>LargeClass:CodexMeterDatabaseTest.kt$CodexMeterDatabaseTest</ID>
+    <ID>LargeClass:QuotaMeterDatabaseTest.kt$QuotaMeterDatabaseTest</ID>
     <ID>LargeClass:CurrentQuotaStateFactoryTest.kt$CurrentQuotaStateFactoryTest</ID>
     <ID>LargeClass:DiagnosticsRedactorTest.kt$DiagnosticsRedactorTest</ID>
     <ID>LargeClass:HomeViewModel.kt$HomeViewModel : ViewModel</ID>
@@ -86,14 +86,14 @@
     <ID>LongMethod:AntigravityRefreshProvider.kt$AntigravityRefreshProvider$override suspend fun refresh( account: ProviderAccount, trigger: RefreshTrigger, ): ProviderRefreshResult</ID>
     <ID>LongMethod:ApiKeyAuthScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun ApiKeyAuthScreen( providerId: ProviderId, onImportApiKey: suspend (apiKey: String, label: String?, apiBaseUrl: String?) -&gt; Result&lt;Unit&gt;, onBack: () -&gt; Unit, modifier: Modifier = Modifier, regions: List&lt;ApiKeyAuthRegion&gt; = emptyList(), onSaved: () -&gt; Unit = onBack, )</ID>
     <ID>LongMethod:AppContainer.kt$AppContainer.Companion$fun create(context: Context): AppContainer</ID>
-    <ID>LongMethod:AppContainer.kt$AppContainer.Companion$private fun fromDatabase( appContext: Context, sharedStateGuard: VersionedStateGuard, database: CodexMeterDatabase, currentAccountReader: CurrentAccountReader, currentAccountPreferences: CurrentAccountPreferences, retentionPreferences: RetentionPreferences, notificationPreferences: NotificationPreferencesDataStore, primaryQuotaWindowPreferences: PrimaryQuotaWindowPreferences, sessionStore: FileSecureSessionStore, sessionCipher: CodexSessionCipher, refreshProvider: RefreshProvider, usageClient: CodexUsageClient, deepseekSessionImporter: DeepSeekSessionImporter, minimaxSessionImporter: MiniMaxSessionImporter, zaiSessionImporter: ZaiSessionImporter, cursorSessionImporter: CursorSessionImporter, kimiSessionImporter: KimiSessionImporter, kimiCodeSessionImporter: KimiCodeSessionImporter, zaiBalanceSessionImporter: ZaiBalanceSessionImporter, claudeSessionImporter: ClaudeSessionImporter, antigravitySessionImporter: AntigravitySessionImporter, deviceCodeLoginNotifier: DeviceCodeLoginNotifier, grokSessionCipher: GrokSessionCipher, grokBillingClient: GrokBillingClient, grokDeviceCodeLoginNotifier: DeviceCodeLoginNotifier, currentQuotaStatePublisher: CurrentQuotaStatePublisher, currentQuotaStateRepository: CurrentQuotaStateRepository, accountListRepository: AccountListRepository, accountDeletionRepository: AccountDeletionRepository, retentionCleanupRepository: RetentionCleanupRepository, quotaHistoryClearRepository: QuotaHistoryClearRepository, currentQuotaStateFactory: CurrentQuotaStateFactory, widgetQuotaStateRepository: WidgetQuotaStateRepository, defaultAccountDisplayName: String, httpClient: ProviderHttpClient, clock: Clock, appearancePreferences: AppearancePreferenceStore, initialThemeMode: ThemeMode, currencyPreferences: CurrencyPreferencesDataStore, exchangeRateRepository: ExchangeRateRepository, exchangeRateRefresher: ExchangeRateRefresher, updatePreferences: UpdatePreferenceStore, appUpdateNotifier: AppUpdateNotifier, ): AppContainer</ID>
+    <ID>LongMethod:AppContainer.kt$AppContainer.Companion$private fun fromDatabase( appContext: Context, sharedStateGuard: VersionedStateGuard, database: QuotaMeterDatabase, currentAccountReader: CurrentAccountReader, currentAccountPreferences: CurrentAccountPreferences, retentionPreferences: RetentionPreferences, notificationPreferences: NotificationPreferencesDataStore, primaryQuotaWindowPreferences: PrimaryQuotaWindowPreferences, sessionStore: FileSecureSessionStore, sessionCipher: CodexSessionCipher, refreshProvider: RefreshProvider, usageClient: CodexUsageClient, deepseekSessionImporter: DeepSeekSessionImporter, minimaxSessionImporter: MiniMaxSessionImporter, zaiSessionImporter: ZaiSessionImporter, cursorSessionImporter: CursorSessionImporter, kimiSessionImporter: KimiSessionImporter, kimiCodeSessionImporter: KimiCodeSessionImporter, zaiBalanceSessionImporter: ZaiBalanceSessionImporter, claudeSessionImporter: ClaudeSessionImporter, antigravitySessionImporter: AntigravitySessionImporter, deviceCodeLoginNotifier: DeviceCodeLoginNotifier, grokSessionCipher: GrokSessionCipher, grokBillingClient: GrokBillingClient, grokDeviceCodeLoginNotifier: DeviceCodeLoginNotifier, currentQuotaStatePublisher: CurrentQuotaStatePublisher, currentQuotaStateRepository: CurrentQuotaStateRepository, accountListRepository: AccountListRepository, accountDeletionRepository: AccountDeletionRepository, retentionCleanupRepository: RetentionCleanupRepository, quotaHistoryClearRepository: QuotaHistoryClearRepository, currentQuotaStateFactory: CurrentQuotaStateFactory, widgetQuotaStateRepository: WidgetQuotaStateRepository, defaultAccountDisplayName: String, httpClient: ProviderHttpClient, clock: Clock, appearancePreferences: AppearancePreferenceStore, initialThemeMode: ThemeMode, currencyPreferences: CurrencyPreferencesDataStore, exchangeRateRepository: ExchangeRateRepository, exchangeRateRefresher: ExchangeRateRefresher, updatePreferences: UpdatePreferenceStore, appUpdateNotifier: AppUpdateNotifier, ): AppContainer</ID>
     <ID>LongMethod:ArchitectureGuardrailsTest.kt$ArchitectureGuardrailsTest$@Test fun `ui layer never imports persistence networking keystore or provider internals`()</ID>
     <ID>LongMethod:CodexDeviceCodeClient.kt$CodexDeviceCodeClient$suspend fun pollAuthorization(challenge: DeviceCodeChallenge): Result&lt;DeviceCodeAuthorization&gt;</ID>
-    <ID>LongMethod:CodexMeterNavHost.kt$@Composable fun AddAccountDestination(entryMode: AddAccountEntryMode)</ID>
-    <ID>LongMethod:CodexMeterNavHost.kt$@Composable fun CodexMeterNavHost( modifier: Modifier = Modifier, navController: NavHostController = rememberNavController(), startDestination: String = CodexMeterRoute.Home.route, deviceCodeLoginControllers: Map&lt;ProviderId, DeviceCodeLoginController&gt; = emptyMap(), deviceCodeLoginNotifiers: Map&lt;ProviderId, DeviceCodeLoginNotifier&gt; = emptyMap(), deviceCodeLoginNotifier: DeviceCodeLoginNotifier = NoopDeviceCodeLoginNotifier, accountListUseCase: AccountListUseCase, accountDeleteUseCase: AccountDeleteUseCase, defaultAccountSelectUseCase: DefaultAccountSelectUseCase = NoopDefaultAccountSelectUseCase, accountRenameUseCase: AccountRenameUseCase = NoopAccountRenameUseCase, accountQuotaAlertEvaluationRequester: AccountQuotaAlertEvaluationRequester = NoopAccountQuotaAlertEvaluationRequester, accountRefreshAllUseCase: AccountRefreshAllUseCase = NoopAccountRefreshAllUseCase, homeCurrentQuotaStateLoader: HomeCurrentQuotaStateLoader, homeRefreshUseCase: HomeRefreshUseCase, homeTrendHistoryLoader: HomeTrendHistoryLoader = HomeTrendHistoryLoader { _, _ -&gt; emptyList() }, currencyPreferenceReader: CurrencyPreferenceReader = object : CurrencyPreferenceReader { override suspend fun currencyPreferences() = CurrencyPreferences() }, exchangeRateReader: ExchangeRateReader = object : ExchangeRateReader { override suspend fun currentRates() = null }, retentionPreferenceStore: RetentionPreferenceStore = InMemoryRetentionPreferenceStore(), notificationPreferenceStore: NotificationPreferenceStore = InMemoryNotificationPreferenceStore(), backgroundRefreshStatusReader: com.kmnexus.codexmeter.ui.settings.SettingsBackgroundRefreshStatusReader = com.kmnexus.codexmeter.ui.settings.InMemoryBackgroundRefreshStatusReader(), settingsDiagnosticsReader: SettingsDiagnosticsReader = DefaultSettingsDiagnosticsReader, quotaHistoryClearUseCase: QuotaHistoryClearUseCase = NoopQuotaHistoryClearUseCase, appUpdateChecker: AppUpdateCheckUseCase = NoopAppUpdateCheckUseCase, appUpdateDownloader: AppUpdateDownloadUseCase = NoopAppUpdateDownloadUseCase, apiKeyLoginUseCase: SessionLoginUseCase? = null, notificationWindowChoicesLoader: NotificationWindowChoicesLoader = NotificationWindowChoicesLoader { _, _ -&gt; emptyList() }, currencyPreferenceStore: CurrencyPreferenceStore = NoopCurrencyPreferenceStore, appearancePreferenceStore: AppearancePreferenceStore = NoopAppearancePreferenceStore, updatePreferenceStore: UpdatePreferenceStore = NoopUpdatePreferenceStore, launchDestinationValue: String? = null, )</ID>
-    <ID>LongMethod:CodexMeterNavHost.kt$@Composable private fun CodexMeterBottomBar( modifier: Modifier = Modifier, tabs: List&lt;CodexMeterRoute&gt;, currentRoute: String, onTabSelected: (CodexMeterRoute) -&gt; Unit, )</ID>
-    <ID>LongMethod:CodexMeterNavHost.kt$@Composable private fun RowScope.CodexMeterBottomBarItem( tab: CodexMeterRoute, selected: Boolean, onClick: () -&gt; Unit, )</ID>
-    <ID>LongMethod:CodexMeterWidget.kt$@Composable private fun GridFieldCell( context: Context, field: WidgetField?, modifier: GlanceModifier, stacked: Boolean = false, )</ID>
+    <ID>LongMethod:QuotaMeterNavHost.kt$@Composable fun AddAccountDestination(entryMode: AddAccountEntryMode)</ID>
+    <ID>LongMethod:QuotaMeterNavHost.kt$@Composable fun QuotaMeterNavHost( modifier: Modifier = Modifier, navController: NavHostController = rememberNavController(), startDestination: String = QuotaMeterRoute.Home.route, deviceCodeLoginControllers: Map&lt;ProviderId, DeviceCodeLoginController&gt; = emptyMap(), deviceCodeLoginNotifiers: Map&lt;ProviderId, DeviceCodeLoginNotifier&gt; = emptyMap(), deviceCodeLoginNotifier: DeviceCodeLoginNotifier = NoopDeviceCodeLoginNotifier, accountListUseCase: AccountListUseCase, accountDeleteUseCase: AccountDeleteUseCase, defaultAccountSelectUseCase: DefaultAccountSelectUseCase = NoopDefaultAccountSelectUseCase, accountRenameUseCase: AccountRenameUseCase = NoopAccountRenameUseCase, accountQuotaAlertEvaluationRequester: AccountQuotaAlertEvaluationRequester = NoopAccountQuotaAlertEvaluationRequester, accountRefreshAllUseCase: AccountRefreshAllUseCase = NoopAccountRefreshAllUseCase, homeCurrentQuotaStateLoader: HomeCurrentQuotaStateLoader, homeRefreshUseCase: HomeRefreshUseCase, homeTrendHistoryLoader: HomeTrendHistoryLoader = HomeTrendHistoryLoader { _, _ -&gt; emptyList() }, currencyPreferenceReader: CurrencyPreferenceReader = object : CurrencyPreferenceReader { override suspend fun currencyPreferences() = CurrencyPreferences() }, exchangeRateReader: ExchangeRateReader = object : ExchangeRateReader { override suspend fun currentRates() = null }, retentionPreferenceStore: RetentionPreferenceStore = InMemoryRetentionPreferenceStore(), notificationPreferenceStore: NotificationPreferenceStore = InMemoryNotificationPreferenceStore(), backgroundRefreshStatusReader: com.kmnexus.quotameter.ui.settings.SettingsBackgroundRefreshStatusReader = com.kmnexus.quotameter.ui.settings.InMemoryBackgroundRefreshStatusReader(), settingsDiagnosticsReader: SettingsDiagnosticsReader = DefaultSettingsDiagnosticsReader, quotaHistoryClearUseCase: QuotaHistoryClearUseCase = NoopQuotaHistoryClearUseCase, appUpdateChecker: AppUpdateCheckUseCase = NoopAppUpdateCheckUseCase, appUpdateDownloader: AppUpdateDownloadUseCase = NoopAppUpdateDownloadUseCase, apiKeyLoginUseCase: SessionLoginUseCase? = null, notificationWindowChoicesLoader: NotificationWindowChoicesLoader = NotificationWindowChoicesLoader { _, _ -&gt; emptyList() }, currencyPreferenceStore: CurrencyPreferenceStore = NoopCurrencyPreferenceStore, appearancePreferenceStore: AppearancePreferenceStore = NoopAppearancePreferenceStore, updatePreferenceStore: UpdatePreferenceStore = NoopUpdatePreferenceStore, launchDestinationValue: String? = null, )</ID>
+    <ID>LongMethod:QuotaMeterNavHost.kt$@Composable private fun QuotaMeterBottomBar( modifier: Modifier = Modifier, tabs: List&lt;QuotaMeterRoute&gt;, currentRoute: String, onTabSelected: (QuotaMeterRoute) -&gt; Unit, )</ID>
+    <ID>LongMethod:QuotaMeterNavHost.kt$@Composable private fun RowScope.QuotaMeterBottomBarItem( tab: QuotaMeterRoute, selected: Boolean, onClick: () -&gt; Unit, )</ID>
+    <ID>LongMethod:QuotaMeterWidget.kt$@Composable private fun GridFieldCell( context: Context, field: WidgetField?, modifier: GlanceModifier, stacked: Boolean = false, )</ID>
     <ID>LongMethod:DeviceCodeLoginViewModel.kt$DeviceCodeLoginViewModel$private fun applyResult(result: DeviceCodeLoginResult)</ID>
     <ID>LongMethod:GrokDeviceCodeLoginController.kt$GrokDeviceCodeLoginController$override suspend fun pollLatest(): DeviceCodeLoginResult</ID>
     <ID>LongMethod:HomeHeroGlassLayer.kt$@Composable internal fun HomeHeroGlassLayer(uiState: HomeUiState)</ID>
@@ -124,13 +124,13 @@
     <ID>LongParameterList:AntigravityQuotaMapper.kt$AntigravityQuotaMapper$( dto: AntigravityQuotaSummaryDto, tier: String?, localAccountId: LocalAccountId, providerAccountId: ProviderAccountId?, fetchedAt: Instant, source: QuotaSnapshotSource, )</ID>
     <ID>LongParameterList:AntigravityQuotaMapper.kt$AntigravityQuotaMapper$( tier: String?, models: List&lt;AntigravityModelQuota&gt;, localAccountId: LocalAccountId, providerAccountId: ProviderAccountId?, fetchedAt: Instant, source: QuotaSnapshotSource, )</ID>
     <ID>LongParameterList:AppContainer.kt$AppContainer$( val refreshCoordinator: RefreshCoordinator, val accountListUseCase: AccountListUseCase, val accountDeleteUseCase: AccountDeleteUseCase, val defaultAccountSelectUseCase: DefaultAccountSelectUseCase, val accountRenameUseCase: AccountRenameUseCase, val accountQuotaAlertEvaluationRequester: AccountQuotaAlertEvaluationRequester, val homeCurrentQuotaStateLoader: HomeCurrentQuotaStateLoader, val homeRefreshUseCase: HomeRefreshUseCase, val deviceCodeLoginController: DeviceCodeLoginController, val deviceCodeLoginControllers: Map&lt;ProviderId, DeviceCodeLoginController&gt;, val deviceCodeLoginNotifiers: Map&lt;ProviderId, DeviceCodeLoginNotifier&gt;, val deviceCodeLoginNotifier: DeviceCodeLoginNotifier, val retentionPreferences: RetentionPreferences, val notificationPreferences: NotificationPreferenceStore, val primaryQuotaWindowPreferences: PrimaryQuotaWindowPreferenceStore, val quotaHistoryClearUseCase: QuotaHistoryClearUseCase, val homeTrendHistoryLoader: HomeTrendHistoryLoader, val backgroundRefreshStatusReader: SettingsBackgroundRefreshStatusReader, val settingsDiagnosticsReader: SettingsDiagnosticsReader, val appUpdateChecker: AppUpdateCheckUseCase, val appUpdateDownloader: AppUpdateDownloadUseCase, val updatePreferenceStore: UpdatePreferenceStore, val appUpdateNotifier: AppUpdateNotifier, val widgetQuotaStateLoader: WidgetQuotaStateLoader, val startupMaintenance: StartupMaintenance, val apiKeyLoginUseCase: SessionLoginUseCase, val appearancePreferences: AppearancePreferenceStore, val initialThemeMode: ThemeMode, val currencyPreferences: CurrencyPreferencesDataStore, val exchangeRateRepository: ExchangeRateRepository, private val currentAccountStore: CurrentQuotaRefreshAccountStore, val exchangeRateRefresher: ExchangeRateRefresher, val notificationWindowChoicesLoader: NotificationWindowChoicesLoader, )</ID>
-    <ID>LongParameterList:AppContainer.kt$AppContainer.Companion$( appContext: Context, sharedStateGuard: VersionedStateGuard, database: CodexMeterDatabase, currentAccountReader: CurrentAccountReader, currentAccountPreferences: CurrentAccountPreferences, retentionPreferences: RetentionPreferences, notificationPreferences: NotificationPreferencesDataStore, primaryQuotaWindowPreferences: PrimaryQuotaWindowPreferences, sessionStore: FileSecureSessionStore, sessionCipher: CodexSessionCipher, refreshProvider: RefreshProvider, usageClient: CodexUsageClient, deepseekSessionImporter: DeepSeekSessionImporter, minimaxSessionImporter: MiniMaxSessionImporter, zaiSessionImporter: ZaiSessionImporter, cursorSessionImporter: CursorSessionImporter, kimiSessionImporter: KimiSessionImporter, kimiCodeSessionImporter: KimiCodeSessionImporter, zaiBalanceSessionImporter: ZaiBalanceSessionImporter, claudeSessionImporter: ClaudeSessionImporter, antigravitySessionImporter: AntigravitySessionImporter, deviceCodeLoginNotifier: DeviceCodeLoginNotifier, grokSessionCipher: GrokSessionCipher, grokBillingClient: GrokBillingClient, grokDeviceCodeLoginNotifier: DeviceCodeLoginNotifier, currentQuotaStatePublisher: CurrentQuotaStatePublisher, currentQuotaStateRepository: CurrentQuotaStateRepository, accountListRepository: AccountListRepository, accountDeletionRepository: AccountDeletionRepository, retentionCleanupRepository: RetentionCleanupRepository, quotaHistoryClearRepository: QuotaHistoryClearRepository, currentQuotaStateFactory: CurrentQuotaStateFactory, widgetQuotaStateRepository: WidgetQuotaStateRepository, defaultAccountDisplayName: String, httpClient: ProviderHttpClient, clock: Clock, appearancePreferences: AppearancePreferenceStore, initialThemeMode: ThemeMode, currencyPreferences: CurrencyPreferencesDataStore, exchangeRateRepository: ExchangeRateRepository, exchangeRateRefresher: ExchangeRateRefresher, updatePreferences: UpdatePreferenceStore, appUpdateNotifier: AppUpdateNotifier, )</ID>
-    <ID>LongParameterList:CodexMeterNavHost.kt$( endpoint: String, clientId: String, redirectUri: String, scope: String, codeChallenge: String, state: String, )</ID>
+    <ID>LongParameterList:AppContainer.kt$AppContainer.Companion$( appContext: Context, sharedStateGuard: VersionedStateGuard, database: QuotaMeterDatabase, currentAccountReader: CurrentAccountReader, currentAccountPreferences: CurrentAccountPreferences, retentionPreferences: RetentionPreferences, notificationPreferences: NotificationPreferencesDataStore, primaryQuotaWindowPreferences: PrimaryQuotaWindowPreferences, sessionStore: FileSecureSessionStore, sessionCipher: CodexSessionCipher, refreshProvider: RefreshProvider, usageClient: CodexUsageClient, deepseekSessionImporter: DeepSeekSessionImporter, minimaxSessionImporter: MiniMaxSessionImporter, zaiSessionImporter: ZaiSessionImporter, cursorSessionImporter: CursorSessionImporter, kimiSessionImporter: KimiSessionImporter, kimiCodeSessionImporter: KimiCodeSessionImporter, zaiBalanceSessionImporter: ZaiBalanceSessionImporter, claudeSessionImporter: ClaudeSessionImporter, antigravitySessionImporter: AntigravitySessionImporter, deviceCodeLoginNotifier: DeviceCodeLoginNotifier, grokSessionCipher: GrokSessionCipher, grokBillingClient: GrokBillingClient, grokDeviceCodeLoginNotifier: DeviceCodeLoginNotifier, currentQuotaStatePublisher: CurrentQuotaStatePublisher, currentQuotaStateRepository: CurrentQuotaStateRepository, accountListRepository: AccountListRepository, accountDeletionRepository: AccountDeletionRepository, retentionCleanupRepository: RetentionCleanupRepository, quotaHistoryClearRepository: QuotaHistoryClearRepository, currentQuotaStateFactory: CurrentQuotaStateFactory, widgetQuotaStateRepository: WidgetQuotaStateRepository, defaultAccountDisplayName: String, httpClient: ProviderHttpClient, clock: Clock, appearancePreferences: AppearancePreferenceStore, initialThemeMode: ThemeMode, currencyPreferences: CurrencyPreferencesDataStore, exchangeRateRepository: ExchangeRateRepository, exchangeRateRefresher: ExchangeRateRefresher, updatePreferences: UpdatePreferenceStore, appUpdateNotifier: AppUpdateNotifier, )</ID>
+    <ID>LongParameterList:QuotaMeterNavHost.kt$( endpoint: String, clientId: String, redirectUri: String, scope: String, codeChallenge: String, state: String, )</ID>
     <ID>LongParameterList:CodexSessionImporter.kt$CodexSessionImporter$( private val usageClient: UsageClient, private val mapper: CodexUsageMapper, private val importPersistence: ImportPersistence, private val sessionEnvelopeFactory: SessionEnvelopeFactory, private val localAccountIdProvider: LocalAccountIdProvider, private val defaultDisplayName: String, private val clock: Clock, )</ID>
     <ID>LongParameterList:HomeStatusCards.kt$( left: Float, top: Float, right: Float, bottom: Float, radius: Float, color: Color, )</ID>
     <ID>LongParameterList:SettingsCards.kt$( alerts: SettingsAlertsUi, targetCurrency: String, onAccountErrorsChanged: (Boolean) -&gt; Unit, onCautionThresholdChanged: (Int) -&gt; Unit, onWarningThresholdChanged: (Int) -&gt; Unit, onBalanceCautionChanged: (Double) -&gt; Unit, onBalanceWarningChanged: (Double) -&gt; Unit, onCurrencyTargetClick: () -&gt; Unit, )</ID>
     <ID>LongParameterList:SettingsCards.kt$( titleResId: Int, color: Color, currencySymbol: String, value: Double, onDecrement: () -&gt; Unit, onIncrement: () -&gt; Unit, )</ID>
-    <ID>LongParameterList:SettingsDiagnosticsRepository.kt$SettingsDiagnosticsRepository$( private val context: Context, private val currentAccountReader: CurrentAccountReader, private val providerAccountDao: ProviderAccountDao, private val quotaSnapshotDao: QuotaSnapshotDao, private val refreshAttemptDao: RefreshAttemptDao, private val sessionStore: SecureSessionStore, private val deviceCodeLoginDiagnosticsReader: DeviceCodeLoginDiagnosticsReader, private val workManagerStatusReader: WorkManagerStatusReader = AndroidWorkManagerStatusReader(context), private val notificationPermissionReader: NotificationPermissionReader = AndroidNotificationPermissionReader(context), private val notificationPreferenceReader: NotificationPreferenceReader, private val retentionPreferenceReader: RetentionPreferenceReader, private val deviceEnvironmentReader: DeviceEnvironmentReader = AndroidDeviceEnvironmentReader(context), private val widgetCountReader: WidgetCountReader = GlanceWidgetCountReader(context), private val roomSchemaVersion: Int = CODEXMETER_DB_SCHEMA_VERSION, private val nowMillisProvider: () -&gt; Long = { System.currentTimeMillis() }, )</ID>
+    <ID>LongParameterList:SettingsDiagnosticsRepository.kt$SettingsDiagnosticsRepository$( private val context: Context, private val currentAccountReader: CurrentAccountReader, private val providerAccountDao: ProviderAccountDao, private val quotaSnapshotDao: QuotaSnapshotDao, private val refreshAttemptDao: RefreshAttemptDao, private val sessionStore: SecureSessionStore, private val deviceCodeLoginDiagnosticsReader: DeviceCodeLoginDiagnosticsReader, private val workManagerStatusReader: WorkManagerStatusReader = AndroidWorkManagerStatusReader(context), private val notificationPermissionReader: NotificationPermissionReader = AndroidNotificationPermissionReader(context), private val notificationPreferenceReader: NotificationPreferenceReader, private val retentionPreferenceReader: RetentionPreferenceReader, private val deviceEnvironmentReader: DeviceEnvironmentReader = AndroidDeviceEnvironmentReader(context), private val widgetCountReader: WidgetCountReader = GlanceWidgetCountReader(context), private val roomSchemaVersion: Int = QUOTAMETER_DB_SCHEMA_VERSION, private val nowMillisProvider: () -&gt; Long = { System.currentTimeMillis() }, )</ID>
     <ID>LongParameterList:SettingsScreen.kt$( dialog: SettingsChoiceDialog, uiState: SettingsUiState, onPersistentNotificationAccountSelected: (SettingsNotificationAccountSelection) -&gt; Unit, onPersistentNotificationWindowSelected: (QuotaWindowId) -&gt; Unit, onRetentionSelected: (SettingsRetentionOption) -&gt; Unit, onRefreshIntervalSelected: (SettingsRefreshInterval) -&gt; Unit, onCurrencyTargetSelected: (String) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
     <ID>LongParameterList:UiGoldenScreenshotTest.kt$UiGoldenScreenshotTest$( id: String, name: String, isDefault: Boolean, status: AccountStatus, tone: AccountStatusTone, badgeLabelResId: Int, statusLabelResId: Int, )</ID>
     <ID>LongParameterList:WebViewAuthScreen.kt$( config: WebViewAuthConfig.Cookie, isVerifying: Boolean, errorMessage: String?, onCredential: (String, String?) -&gt; Unit, onError: (String) -&gt; Unit, onClearAction: (() -&gt; Unit) -&gt; Unit, onConfirmAction: (() -&gt; Unit) -&gt; Unit, modifier: Modifier = Modifier, )</ID>
@@ -159,89 +159,89 @@
     <ID>MagicNumber:ClaudeUsageClient.kt$ClaudeUsageClient$403</ID>
     <ID>MagicNumber:ClaudeUsageMapper.kt$ClaudeUsageMapper$100</ID>
     <ID>MagicNumber:ClaudeUsageMapper.kt$ClaudeUsageMapper$100.0</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF0071E3</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF060810</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF0E1218</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF10151D</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF141B25</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF14271E</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF151821</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF15314F</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF17181C</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF171F2B</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF18A058</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF1C2636</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF28313F</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF2A2012</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF2B1517</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF35C77D</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF3E5A7A</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF4C9EFF</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF5DB8FF</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF6A7280</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF6B7484</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF7EF4E8</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF8A94A6</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF8AA9D6</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF9AA4B2</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFF9D8CFF</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFB9D8FF</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFD97706</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFDC2626</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFE5EAF2</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFEAF3FF</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFEAF7F0</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFEEF1F6</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFEEF2F8</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFF0A63E</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFF2564B</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFF5F7FB</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFF8FBFF</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFFAFCFF</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFFEEDEE</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFFFF4E4</ID>
-    <ID>MagicNumber:CodexMeterColors.kt$0xFFFFFFFF</ID>
-    <ID>MagicNumber:CodexMeterMotion.kt$CodexMeterMotion$0xFFF5F7FB</ID>
-    <ID>MagicNumber:CodexMeterMotion.kt$CodexMeterMotion$1.06f</ID>
-    <ID>MagicNumber:CodexMeterMotion.kt$CodexMeterMotion$1.8f</ID>
-    <ID>MagicNumber:CodexMeterMotion.kt$CodexMeterMotion$100f</ID>
-    <ID>MagicNumber:CodexMeterNavHost.kt$0.24f</ID>
-    <ID>MagicNumber:CodexMeterNavHost.kt$0.58f</ID>
-    <ID>MagicNumber:CodexMeterNavHost.kt$0.86f</ID>
-    <ID>MagicNumber:CodexMeterNavHost.kt$16</ID>
-    <ID>MagicNumber:CodexMeterNavHost.kt$32</ID>
-    <ID>MagicNumber:CodexMeterTheme.kt$0xFF000000</ID>
-    <ID>MagicNumber:CodexMeterTheme.kt$0xFF08121F</ID>
-    <ID>MagicNumber:CodexMeterTheme.kt$0xFF2B0F0F</ID>
-    <ID>MagicNumber:CodexMeterTheme.kt$500</ID>
-    <ID>MagicNumber:CodexMeterTheme.kt$720</ID>
-    <ID>MagicNumber:CodexMeterTheme.kt$760</ID>
-    <ID>MagicNumber:CodexMeterTheme.kt$800</ID>
-    <ID>MagicNumber:CodexMeterTheme.kt$850</ID>
-    <ID>MagicNumber:CodexMeterTheme.kt$CodexMeterFontFamilies$850</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0x335CF2A6</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0x336A86B0</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0x3386C5FF</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0x33B9D8FF</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0x33FF6B7A</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0x33FFC85A</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0x556A86B0</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0x8C151821</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0x99151821</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0x99B9D8FF</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xCCFFFFFF</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xE6FFFFFF</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xFF0071E3</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xFF151821</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xFF18A058</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xFF5CF2A6</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xFF86C5FF</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xFFD97706</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xFFDC2626</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xFFFF6B7A</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xFFFFC85A</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$0xFFFFFFFF</ID>
-    <ID>MagicNumber:CodexMeterWidget.kt$3</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF0071E3</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF060810</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF0E1218</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF10151D</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF141B25</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF14271E</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF151821</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF15314F</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF17181C</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF171F2B</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF18A058</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF1C2636</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF28313F</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF2A2012</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF2B1517</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF35C77D</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF3E5A7A</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF4C9EFF</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF5DB8FF</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF6A7280</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF6B7484</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF7EF4E8</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF8A94A6</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF8AA9D6</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF9AA4B2</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFF9D8CFF</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFB9D8FF</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFD97706</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFDC2626</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFE5EAF2</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFEAF3FF</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFEAF7F0</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFEEF1F6</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFEEF2F8</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFF0A63E</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFF2564B</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFF5F7FB</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFF8FBFF</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFFAFCFF</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFFEEDEE</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFFFF4E4</ID>
+    <ID>MagicNumber:QuotaMeterColors.kt$0xFFFFFFFF</ID>
+    <ID>MagicNumber:QuotaMeterMotion.kt$QuotaMeterMotion$0xFFF5F7FB</ID>
+    <ID>MagicNumber:QuotaMeterMotion.kt$QuotaMeterMotion$1.06f</ID>
+    <ID>MagicNumber:QuotaMeterMotion.kt$QuotaMeterMotion$1.8f</ID>
+    <ID>MagicNumber:QuotaMeterMotion.kt$QuotaMeterMotion$100f</ID>
+    <ID>MagicNumber:QuotaMeterNavHost.kt$0.24f</ID>
+    <ID>MagicNumber:QuotaMeterNavHost.kt$0.58f</ID>
+    <ID>MagicNumber:QuotaMeterNavHost.kt$0.86f</ID>
+    <ID>MagicNumber:QuotaMeterNavHost.kt$16</ID>
+    <ID>MagicNumber:QuotaMeterNavHost.kt$32</ID>
+    <ID>MagicNumber:QuotaMeterTheme.kt$0xFF000000</ID>
+    <ID>MagicNumber:QuotaMeterTheme.kt$0xFF08121F</ID>
+    <ID>MagicNumber:QuotaMeterTheme.kt$0xFF2B0F0F</ID>
+    <ID>MagicNumber:QuotaMeterTheme.kt$500</ID>
+    <ID>MagicNumber:QuotaMeterTheme.kt$720</ID>
+    <ID>MagicNumber:QuotaMeterTheme.kt$760</ID>
+    <ID>MagicNumber:QuotaMeterTheme.kt$800</ID>
+    <ID>MagicNumber:QuotaMeterTheme.kt$850</ID>
+    <ID>MagicNumber:QuotaMeterTheme.kt$QuotaMeterFontFamilies$850</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0x335CF2A6</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0x336A86B0</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0x3386C5FF</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0x33B9D8FF</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0x33FF6B7A</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0x33FFC85A</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0x556A86B0</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0x8C151821</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0x99151821</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0x99B9D8FF</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xCCFFFFFF</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xE6FFFFFF</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xFF0071E3</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xFF151821</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xFF18A058</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xFF5CF2A6</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xFF86C5FF</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xFFD97706</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xFFDC2626</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xFFFF6B7A</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xFFFFC85A</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$0xFFFFFFFF</ID>
+    <ID>MagicNumber:QuotaMeterWidget.kt$3</ID>
     <ID>MagicNumber:CursorUsageClient.kt$CursorUsageClient$200</ID>
     <ID>MagicNumber:CursorUsageClient.kt$CursorUsageClient$299</ID>
     <ID>MagicNumber:CursorUsageClient.kt$CursorUsageClient$401</ID>
@@ -427,7 +427,7 @@
     <ID>MatchingDeclarationName:ApiKeyAuthScreen.kt$ApiKeyAuthRegion</ID>
     <ID>MatchingDeclarationName:QmLiquidGlassSurface.kt$LiquidGlassSurfaceRole</ID>
     <ID>MaxLineLength:AccountDeletionRepositoryTest.kt$AccountDeletionRepositoryTest$fun</ID>
-    <ID>MaxLineLength:AccountScreen.kt$onReloginAccount: (com.kmnexus.codexmeter.domain.model.ProviderId, LocalAccountId, String?) -&gt; Unit = { _, _, _ -&gt; }</ID>
+    <ID>MaxLineLength:AccountScreen.kt$onReloginAccount: (com.kmnexus.quotameter.domain.model.ProviderId, LocalAccountId, String?) -&gt; Unit = { _, _, _ -&gt; }</ID>
     <ID>MaxLineLength:AccountViewModel.kt$AccountViewModel$originalValueText = formatProviderBalance(converted.originalBalanceAmount, converted.originalBalanceCurrency)</ID>
     <ID>MaxLineLength:AccountViewModel.kt$AccountViewModel$percent = if (converted.displayKind == QuotaWindowDisplayKind.Balance) null else converted.displayPercent</ID>
     <ID>MaxLineLength:AccountViewModelTest.kt$AccountViewModelTest$claudeWindow("claude_7d_opus_window", usedPercent = 40, limitWindowSeconds = 604_800, subLabel = "7 days · Opus")</ID>
@@ -480,33 +480,33 @@
     <ID>MaxLineLength:CodexDeviceCodeLoginUseCaseTest.kt$CodexDeviceCodeLoginUseCaseTest.RecordingSessionImporter$is CodexSessionImporter.Result.Success -&gt; CodexSessionImporter.PrepareResult.Success(result.toPreparedImport())</ID>
     <ID>MaxLineLength:CodexDeviceCodeLoginUseCaseTest.kt$CodexDeviceCodeLoginUseCaseTest.RecordingSessionImporter$override suspend</ID>
     <ID>MaxLineLength:CodexDeviceCodeLoginUseCaseTest.kt$CodexDeviceCodeLoginUseCaseTest.RetryingSessionImporter$override suspend</ID>
-    <ID>MaxLineLength:CodexMeterColors.kt$neutral = Color(0xFF0E1218)</ID>
-    <ID>MaxLineLength:CodexMeterColors.kt$neutral = Color(0xFFF5F7FB)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertEquals(0f, CodexMeterMotion.trendBarWidth(availableWidth = 0f, barCount = 24, minWidth = 4f, maxWidth = 10f), 0.0001f)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertEquals(1f / 3f, CodexMeterMotion.bottomTabIndicatorOffsetFraction(selectedIndex = 1, tabCount = 3), 0.0001f)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertEquals(2f / 3f, CodexMeterMotion.bottomTabIndicatorOffsetFraction(selectedIndex = 2, tabCount = 3), 0.0001f)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertEquals(43.5f, CodexMeterMotion.trendUsageBarY(value = 5f, maxValue = 10f, height = 86f, topInset = 6f, bottomInset = 5f), 0.0001f)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertEquals(4f, CodexMeterMotion.trendBarWidth(availableWidth = 96f, barCount = 24, minWidth = 4f, maxWidth = 10f), 0.0001f)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertEquals(50f, CodexMeterMotion.trendBarCenterX(normalizedX = 0.5f, width = 100f, barWidth = barWidth), 0.0001f)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertEquals(6f, CodexMeterMotion.trendUsageBarY(value = 10f, maxValue = 10f, height = 86f, topInset = 6f, bottomInset = 5f), 0.0001f)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertEquals(7.4074f, CodexMeterMotion.trendBarWidth(availableWidth = 320f, barCount = 24, minWidth = 4f, maxWidth = 10f), 0.0001f)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertEquals(81f, CodexMeterMotion.trendUsageBarY(value = 0f, maxValue = 0f, height = 86f, topInset = 6f, bottomInset = 5f), 0.0001f)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertEquals(81f, CodexMeterMotion.trendUsageBarY(value = 0f, maxValue = 10f, height = 86f, topInset = 6f, bottomInset = 5f), 0.0001f)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertEquals(96f, CodexMeterMotion.trendBarCenterX(normalizedX = 1f, width = 100f, barWidth = barWidth), 0.0001f)</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertFalse(CodexMeterMotion.shouldRunRefreshSweep(previousSuccessCount = 0, nextSuccessCount = 1, animatorsEnabled = false))</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertFalse(CodexMeterMotion.shouldRunRefreshSweep(previousSuccessCount = 1, nextSuccessCount = 1, animatorsEnabled = true))</ID>
-    <ID>MaxLineLength:CodexMeterMotionTest.kt$CodexMeterMotionTest$assertTrue(CodexMeterMotion.shouldRunRefreshSweep(previousSuccessCount = 0, nextSuccessCount = 1, animatorsEnabled = true))</ID>
-    <ID>MaxLineLength:CodexMeterNavHost.kt$"https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email"</ID>
-    <ID>MaxLineLength:CodexMeterWidget.kt$Column</ID>
-    <ID>MaxLineLength:CodexMeterWidget.kt$style = TextStyle(color = field.tone.percentProvider(), fontSize = 30.sp, fontWeight = FontWeight.Bold)</ID>
-    <ID>MaxLineLength:CodexMeterWidget.kt$style = TextStyle(color = field.tone.percentProvider(), fontSize = valueSizeSp.sp, fontWeight = FontWeight.Bold)</ID>
-    <ID>MaxLineLength:CodexMeterWidget.kt$style = TextStyle(color = state.tone.statusAccentProvider(), fontSize = 10.sp, fontWeight = FontWeight.Medium)</ID>
+    <ID>MaxLineLength:QuotaMeterColors.kt$neutral = Color(0xFF0E1218)</ID>
+    <ID>MaxLineLength:QuotaMeterColors.kt$neutral = Color(0xFFF5F7FB)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertEquals(0f, QuotaMeterMotion.trendBarWidth(availableWidth = 0f, barCount = 24, minWidth = 4f, maxWidth = 10f), 0.0001f)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertEquals(1f / 3f, QuotaMeterMotion.bottomTabIndicatorOffsetFraction(selectedIndex = 1, tabCount = 3), 0.0001f)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertEquals(2f / 3f, QuotaMeterMotion.bottomTabIndicatorOffsetFraction(selectedIndex = 2, tabCount = 3), 0.0001f)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertEquals(43.5f, QuotaMeterMotion.trendUsageBarY(value = 5f, maxValue = 10f, height = 86f, topInset = 6f, bottomInset = 5f), 0.0001f)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertEquals(4f, QuotaMeterMotion.trendBarWidth(availableWidth = 96f, barCount = 24, minWidth = 4f, maxWidth = 10f), 0.0001f)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertEquals(50f, QuotaMeterMotion.trendBarCenterX(normalizedX = 0.5f, width = 100f, barWidth = barWidth), 0.0001f)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertEquals(6f, QuotaMeterMotion.trendUsageBarY(value = 10f, maxValue = 10f, height = 86f, topInset = 6f, bottomInset = 5f), 0.0001f)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertEquals(7.4074f, QuotaMeterMotion.trendBarWidth(availableWidth = 320f, barCount = 24, minWidth = 4f, maxWidth = 10f), 0.0001f)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertEquals(81f, QuotaMeterMotion.trendUsageBarY(value = 0f, maxValue = 0f, height = 86f, topInset = 6f, bottomInset = 5f), 0.0001f)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertEquals(81f, QuotaMeterMotion.trendUsageBarY(value = 0f, maxValue = 10f, height = 86f, topInset = 6f, bottomInset = 5f), 0.0001f)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertEquals(96f, QuotaMeterMotion.trendBarCenterX(normalizedX = 1f, width = 100f, barWidth = barWidth), 0.0001f)</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertFalse(QuotaMeterMotion.shouldRunRefreshSweep(previousSuccessCount = 0, nextSuccessCount = 1, animatorsEnabled = false))</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertFalse(QuotaMeterMotion.shouldRunRefreshSweep(previousSuccessCount = 1, nextSuccessCount = 1, animatorsEnabled = true))</ID>
+    <ID>MaxLineLength:QuotaMeterMotionTest.kt$QuotaMeterMotionTest$assertTrue(QuotaMeterMotion.shouldRunRefreshSweep(previousSuccessCount = 0, nextSuccessCount = 1, animatorsEnabled = true))</ID>
+    <ID>MaxLineLength:QuotaMeterNavHost.kt$"https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email"</ID>
+    <ID>MaxLineLength:QuotaMeterWidget.kt$Column</ID>
+    <ID>MaxLineLength:QuotaMeterWidget.kt$style = TextStyle(color = field.tone.percentProvider(), fontSize = 30.sp, fontWeight = FontWeight.Bold)</ID>
+    <ID>MaxLineLength:QuotaMeterWidget.kt$style = TextStyle(color = field.tone.percentProvider(), fontSize = valueSizeSp.sp, fontWeight = FontWeight.Bold)</ID>
+    <ID>MaxLineLength:QuotaMeterWidget.kt$style = TextStyle(color = state.tone.statusAccentProvider(), fontSize = 10.sp, fontWeight = FontWeight.Medium)</ID>
     <ID>MaxLineLength:CodexSessionImporterTest.kt$CodexSessionImporterTest$usageClient = RecordingUsageClient(CodexUsageClient.Result.Failure(QuotaError.Network("validation_failed")))</ID>
     <ID>MaxLineLength:CompositeRefreshProviderTest.kt$CompositeRefreshProviderTest$val account = ProviderAccount.createNew(LocalAccountId("a1"), ProviderId("deepseek"), null, "Test", Instant.EPOCH)</ID>
     <ID>MaxLineLength:CurrentAccountQuotaStateRepublisherTest.kt$CurrentAccountQuotaStateRepublisherTest$windowsJson = """[{"windowId":"five_hour","titleKey":"quota_window_five_hour","usedPercent":62,"resetAt":1779555600000,"limitWindowSeconds":18000,"isPrimaryCandidate":true,"availability":"Available"},{"windowId":"weekly","titleKey":"quota_window_weekly","usedPercent":41,"resetAt":1780012800000,"limitWindowSeconds":604800,"isPrimaryCandidate":true,"availability":"Available"}]"""</ID>
     <ID>MaxLineLength:CurrentQuotaStateRepositoryTest.kt$CurrentQuotaStateRepositoryTest$windowsJson = """[{"windowId":"five_hour","titleKey":"quota_window_five_hour","usedPercent":62,"resetAt":1779555600000,"limitWindowSeconds":18000,"isPrimaryCandidate":true,"availability":"Available"},{"windowId":"weekly","titleKey":"quota_window_weekly","usedPercent":41,"resetAt":1780012800000,"limitWindowSeconds":604800,"isPrimaryCandidate":true,"availability":"Available"}]"""</ID>
     <ID>MaxLineLength:DeepSeekDtoTest.kt$DeepSeekDtoTest$val json = """{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"9.49","granted_balance":"0.00","topped_up_balance":"9.49"}]}"""</ID>
-    <ID>MaxLineLength:DefaultNotificationWindowChoicesLoaderTest.kt$DefaultNotificationWindowChoicesLoaderTest$block: suspend (CodexMeterDatabase, InMemoryCurrentAccountReader, DefaultNotificationWindowChoicesLoader) -&gt; Unit</ID>
+    <ID>MaxLineLength:DefaultNotificationWindowChoicesLoaderTest.kt$DefaultNotificationWindowChoicesLoaderTest$block: suspend (QuotaMeterDatabase, InMemoryCurrentAccountReader, DefaultNotificationWindowChoicesLoader) -&gt; Unit</ID>
     <ID>MaxLineLength:DefaultNotificationWindowChoicesLoaderTest.kt$DefaultNotificationWindowChoicesLoaderTest$windowsJson = """[{"windowId":"five_hour","titleKey":"quota_window_five_hour","usedPercent":41,"resetAt":1780012800000,"limitWindowSeconds":604800,"isPrimaryCandidate":true,"availability":"Available"},{"windowId":"weekly","titleKey":"quota_window_weekly","usedPercent":null,"resetAt":null,"limitWindowSeconds":null,"isPrimaryCandidate":true,"availability":"Missing"}]"""</ID>
     <ID>MaxLineLength:DeviceCodeLoginNotificationOrchestratorTest.kt$DeviceCodeLoginNotificationOrchestratorTest$fun</ID>
     <ID>MaxLineLength:DiagnosticsAccountAlertConfigBuilderTest.kt$DiagnosticsAccountAlertConfigBuilderTest$assertEquals(configs.map { it.providerId to it.enabledWindowIds }, again.map { it.providerId to it.enabledWindowIds })</ID>
@@ -517,8 +517,8 @@
     <ID>MaxLineLength:DiagnosticsRedactorTest.kt$DiagnosticsRedactorTest$"""{"tokens":{"access_token":"dummy-access","refresh_token":"dummy-refresh"},"account_id":"dummy-account","email":"dummy@example.test"}"""</ID>
     <ID>MaxLineLength:DiagnosticsRedactorTest.kt$DiagnosticsRedactorTest$val redacted = DiagnosticsRedactor.redact(oauthQuery(ERROR_KEY to ACCESS_DENIED_ERROR, STATE_KEY to DUMMY_STATE))</ID>
     <ID>MaxLineLength:GrokDeviceCodeLoginControllerTest.kt$GrokDeviceCodeLoginControllerTest.Companion$fun</ID>
-    <ID>MaxLineLength:HomeQuotaCards.kt$val granted = com.kmnexus.codexmeter.ui.quota.formatProviderBalance(card.grantedBalance, nativeCurrency).orEmpty()</ID>
-    <ID>MaxLineLength:HomeQuotaCards.kt$val toppedUp = com.kmnexus.codexmeter.ui.quota.formatProviderBalance(card.toppedUpBalance, nativeCurrency).orEmpty()</ID>
+    <ID>MaxLineLength:HomeQuotaCards.kt$val granted = com.kmnexus.quotameter.ui.quota.formatProviderBalance(card.grantedBalance, nativeCurrency).orEmpty()</ID>
+    <ID>MaxLineLength:HomeQuotaCards.kt$val toppedUp = com.kmnexus.quotameter.ui.quota.formatProviderBalance(card.toppedUpBalance, nativeCurrency).orEmpty()</ID>
     <ID>MaxLineLength:HomeTrendHistoryRepositoryTest.kt$HomeTrendHistoryRepositoryTest$"""[{"windowId":"antigravity_claude_window","titleKey":"k","usedPercent":10,"resetAt":null,"limitWindowSeconds":null,"isPrimaryCandidate":true,"availability":"Available","displayKind":"MultiModelFraction","usesModelBucketSum":true,"modelBuckets":[{"modelId":"claude","displayName":"Claude","remainingFraction":$claudeRemaining},{"modelId":"gemini","displayName":"Gemini","remainingFraction":$geminiRemaining}]}]"""</ID>
     <ID>MaxLineLength:HomeTrendHistoryRepositoryTest.kt$HomeTrendHistoryRepositoryTest$"""[{"windowId":"balance","titleKey":"k","usedPercent":null,"resetAt":null,"limitWindowSeconds":null,"isPrimaryCandidate":true,"availability":"Available","displayKind":"Balance","balanceAmount":"$balance"}]"""</ID>
     <ID>MaxLineLength:HomeTrendHistoryRepositoryTest.kt$HomeTrendHistoryRepositoryTest$"""[{"windowId":"five_hour","titleKey":"k","usedPercent":$used,"resetAt":1779555600000,"limitWindowSeconds":18000,"isPrimaryCandidate":true,"availability":"$availability"}]"""</ID>
@@ -539,7 +539,7 @@
     <ID>MaxLineLength:KimiUsageMappingTest.kt$KimiUsageMappingTest$listOf(reset.minusSeconds(30L * 86400), reset.minusSeconds(7L * 86400), reset.minusSeconds(60), reset.plusSeconds(60))</ID>
     <ID>MaxLineLength:KimiUsageMappingTest.kt$KimiUsageMappingTest$val cycle = KimiQuotaMapper.map(dto, LocalAccountId("kimi-test"), null, now, QuotaSnapshotSource.CookieAuth).windows.single()</ID>
     <ID>MaxLineLength:KimiUsageMappingTest.kt$KimiUsageMappingTest$val rate = KimiQuotaMapper.map(dto, LocalAccountId("kimi-test"), null, Instant.EPOCH, QuotaSnapshotSource.CookieAuth).windows.single()</ID>
-    <ID>MaxLineLength:MainActivityFontPolicyTest.kt$MainActivityFontPolicyTest$source.contains("CodexMeterTheme(themeMode = themeMode, fontScheme = CodexMeterFontScheme.MonoFocusGeistMono)")</ID>
+    <ID>MaxLineLength:MainActivityFontPolicyTest.kt$MainActivityFontPolicyTest$source.contains("QuotaMeterTheme(themeMode = themeMode, fontScheme = QuotaMeterFontScheme.MonoFocusGeistMono)")</ID>
     <ID>MaxLineLength:NotificationOrchestrator.kt$NotificationOrchestrator$AccountErrorNotificationReason.RepeatedRefreshFailure -&gt; R.string.notification_account_error_body_refresh_failed</ID>
     <ID>MaxLineLength:NotificationOrchestratorTest.kt$NotificationOrchestratorTest$val accountErrorChannel = notificationManager.getNotificationChannel(NotificationChannels.ACCOUNT_ERRORS_CHANNEL_ID)</ID>
     <ID>MaxLineLength:NotificationPreferencesDataStore.kt$NotificationPreferencesDataStore$balanceCautionThreshold = (preferences[Keys.BALANCE_CAUTION_THRESHOLD] ?: DEFAULT_BALANCE_CAUTION_THRESHOLD.toFloat()).toDouble()</ID>
@@ -562,10 +562,10 @@
     <ID>MaxLineLength:RefreshAttemptDaoTest.kt$RefreshAttemptDaoTest$dao.insert(attempt(id = "local-1-failure-1", status = "failed", startedAt = 1_000, localAccountId = "local-1"))</ID>
     <ID>MaxLineLength:RefreshAttemptDaoTest.kt$RefreshAttemptDaoTest$dao.insert(attempt(id = "local-1-failure-2", status = "failed", startedAt = 2_000, localAccountId = "local-1"))</ID>
     <ID>MaxLineLength:RefreshAttemptDaoTest.kt$RefreshAttemptDaoTest$dao.insert(attempt(id = "local-2-failure-1", status = "failed", startedAt = 3_000, localAccountId = "local-2"))</ID>
-    <ID>MaxLineLength:RefreshWorkSchedulerTest.kt$RefreshWorkSchedulerTest.EmptySnapshotStore$override suspend fun latestFor(account: ProviderAccount): com.kmnexus.codexmeter.domain.quota.QuotaSnapshot?</ID>
-    <ID>MaxLineLength:SettingsAboutCopyTest.kt$SettingsAboutCopyTest$"Login credentials are stored locally on this device. Apart from calling official provider APIs, CodexMeter does not include any remote-connection feature."</ID>
+    <ID>MaxLineLength:RefreshWorkSchedulerTest.kt$RefreshWorkSchedulerTest.EmptySnapshotStore$override suspend fun latestFor(account: ProviderAccount): com.kmnexus.quotameter.domain.quota.QuotaSnapshot?</ID>
+    <ID>MaxLineLength:SettingsAboutCopyTest.kt$SettingsAboutCopyTest$"Login credentials are stored locally on this device. Apart from calling official provider APIs, QuotaMeter does not include any remote-connection feature."</ID>
     <ID>MaxLineLength:SettingsAboutCopyTest.kt$SettingsAboutCopyTest$assertEquals("Open GitHub repository", context.getString(R.string.settings_about_repository_content_description))</ID>
-    <ID>MaxLineLength:SettingsBackgroundRefreshStatusRepositoryTest.kt$SettingsBackgroundRefreshStatusRepositoryTest$block: suspend (CodexMeterDatabase, InMemoryCurrentAccountReader, SettingsBackgroundRefreshStatusRepository) -&gt; Unit</ID>
+    <ID>MaxLineLength:SettingsBackgroundRefreshStatusRepositoryTest.kt$SettingsBackgroundRefreshStatusRepositoryTest$block: suspend (QuotaMeterDatabase, InMemoryCurrentAccountReader, SettingsBackgroundRefreshStatusRepository) -&gt; Unit</ID>
     <ID>MaxLineLength:SettingsCards.kt$if (update.isChecking) R.string.settings_update_checking else R.string.settings_update_check</ID>
     <ID>MaxLineLength:SettingsCards.kt$text = stringResource(titleResId) + " " + stringResource(R.string.settings_balance_amount_format, currencySymbol, value.toInt())</ID>
     <ID>MaxLineLength:SettingsDiagnosticsRepository.kt$SettingsDiagnosticsRepository$accountDiagnosticId = selectedLocalAccountId?.let { "sha256:${it.diagnosticsSafeHash()}" } ?: "not_connected"</ID>
@@ -582,8 +582,8 @@
     <ID>MaxLineLength:SettingsViewModelTest.kt$SettingsViewModelTest$"codex/sha256:abcdef123456 status=active lastAttempt=failed(error_network, 3h ago) lastSuccess=1d ago snapshot=1d ago"</ID>
     <ID>MaxLineLength:SettingsViewModelTest.kt$SettingsViewModelTest$assertEquals(accountA.localAccountId, store.notificationPreferences().persistentNotificationAccount?.localAccountId)</ID>
     <ID>MaxLineLength:SettingsViewModelTest.kt$SettingsViewModelTest$assertEquals(accountB.localAccountId, store.notificationPreferences().persistentNotificationAccount?.localAccountId)</ID>
-    <ID>MaxLineLength:SettingsViewModelTest.kt$SettingsViewModelTest$assertEquals(com.kmnexus.codexmeter.domain.model.QuotaWindowId("weekly"), persistentNotification.selectedWindowId)</ID>
-    <ID>MaxLineLength:SettingsViewModelTest.kt$SettingsViewModelTest$assertEquals(com.kmnexus.codexmeter.domain.settings.DEFAULT_NOTIFICATION_WINDOW_ID, uiState.persistentNotification.selectedWindowId)</ID>
+    <ID>MaxLineLength:SettingsViewModelTest.kt$SettingsViewModelTest$assertEquals(com.kmnexus.quotameter.domain.model.QuotaWindowId("weekly"), persistentNotification.selectedWindowId)</ID>
+    <ID>MaxLineLength:SettingsViewModelTest.kt$SettingsViewModelTest$assertEquals(com.kmnexus.quotameter.domain.settings.DEFAULT_NOTIFICATION_WINDOW_ID, uiState.persistentNotification.selectedWindowId)</ID>
     <ID>MaxLineLength:SettingsViewModelTest.kt$SettingsViewModelTest$assertEquals(listOf("local-2"), settings.uiState.value.persistentNotification.accountChoices.map { it.stableId })</ID>
     <ID>MaxLineLength:SettingsViewModelTest.kt$SettingsViewModelTest$persistentNotificationAccount = NotificationAccountSelection(accountA.providerId, accountA.localAccountId)</ID>
     <ID>MaxLineLength:SettingsViewModelTest.kt$SettingsViewModelTest$val accountB = account(localAccountId = "local-2", displayName = "Personal").copy(providerId = ProviderId("deepseek"))</ID>
@@ -597,7 +597,7 @@
     <ID>MaxLineLength:WidgetQuotaStateRepositoryTest.kt$WidgetQuotaStateRepositoryTest$windowsJson = """[{"windowId":"five_hour","titleKey":"quota_window_five_hour","usedPercent":$fiveHourUsed,"resetAt":1779555600000,"limitWindowSeconds":$fiveHourWindowSeconds,"isPrimaryCandidate":true,"availability":"Available"},{"windowId":"weekly","titleKey":"quota_window_weekly","usedPercent":$weeklyUsed,"resetAt":1780012800000,"limitWindowSeconds":604800,"isPrimaryCandidate":true,"availability":"Available"}]"""</ID>
     <ID>MaxLineLength:WidgetQuotaStatusLabelTest.kt$WidgetQuotaStatusLabelTest$assertEquals(R.string.widget_status_possibly_stale, stateWith(WidgetQuotaStatus.PossiblyStale).statusLabelResId())</ID>
     <ID>MaxLineLength:WidgetQuotaStatusLabelTest.kt$WidgetQuotaStatusLabelTest$assertEquals(R.string.widget_status_refresh_failed, stateWith(WidgetQuotaStatus.ErrorWithLastKnownGood).statusLabelResId())</ID>
-    <ID>NewLineAtEndOfFile:AppLocaleControllerTest.kt$com.kmnexus.codexmeter.core.i18n.AppLocaleControllerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:AppLocaleControllerTest.kt$com.kmnexus.quotameter.core.i18n.AppLocaleControllerTest.kt</ID>
     <ID>ReturnCount:AccountDeletionRepository.kt$AccountDeletionRepository$private suspend fun nextCurrentSelectionAfterDeleting( providerId: ProviderId, deletedLocalAccountId: LocalAccountId, currentSelection: CurrentAccountSelection?, ): CurrentAccountSelection?</ID>
     <ID>ReturnCount:AccountMutationRepository.kt$AccountMutationRepository$override suspend fun renameAccount( providerId: ProviderId, localAccountId: LocalAccountId, displayName: String, ): ProviderAccount?</ID>
     <ID>ReturnCount:AccountViewModel.kt$AccountViewModel$suspend fun confirmDelete()</ID>
@@ -626,7 +626,7 @@
     <ID>ReturnCount:CodexDeviceCodeLoginUseCase.kt$CodexDeviceCodeLoginUseCase$suspend fun pollLatest(): CodexDeviceCodeLoginState</ID>
     <ID>ReturnCount:CodexDeviceCodeLoginUseCase.kt$CodexDeviceCodeLoginUseCase$suspend fun startLogin( mode: CodexDeviceCodeLoginMode = CodexDeviceCodeLoginMode.AddAccount, ): CodexDeviceCodeLoginState</ID>
     <ID>ReturnCount:CodexJwtClaims.kt$CodexJwtClaims$private fun rootClaims(jwt: String?): JsonObject?</ID>
-    <ID>ReturnCount:CodexMeterMotion.kt$CodexMeterMotion$fun trendBarWidth( availableWidth: Float, barCount: Int, minWidth: Float, maxWidth: Float, ): Float</ID>
+    <ID>ReturnCount:QuotaMeterMotion.kt$QuotaMeterMotion$fun trendBarWidth( availableWidth: Float, barCount: Int, minWidth: Float, maxWidth: Float, ): Float</ID>
     <ID>ReturnCount:CodexOAuthTokenExchanger.kt$CodexOAuthTokenExchanger$private fun decodeFailure( statusCode: Int, body: String, ): Result</ID>
     <ID>ReturnCount:CodexOAuthTokenExchanger.kt$CodexOAuthTokenExchanger$suspend fun exchange(request: CodexOAuthTokenExchangeRequest): Result</ID>
     <ID>ReturnCount:CodexRefreshProvider.kt$CodexRefreshProvider$override suspend fun refresh( account: ProviderAccount, trigger: RefreshTrigger, ): ProviderRefreshResult</ID>
@@ -696,7 +696,7 @@
     <ID>ReturnCount:ProviderAccount.kt$ProviderAccount.Companion$private fun String.firstDisplayCharacter(): String</ID>
     <ID>ReturnCount:ProviderAccountDao.kt$ProviderAccountDao$@Transaction open suspend fun upsert(account: ProviderAccountEntity)</ID>
     <ID>ReturnCount:QuotaWindowLabels.kt$@StringRes fun quotaWindowLabelRes(windowId: String, limitWindowSeconds: Int? = null): Int</ID>
-    <ID>ReturnCount:SessionLoginUseCase.kt$SessionLoginUseCase$private suspend fun reloginAndPersist( localAccountId: LocalAccountId, importFn: suspend (ProviderAccount) -&gt; Result&lt;com.kmnexus.codexmeter.domain.quota.QuotaSnapshot&gt;, ): Result&lt;ProviderAccount&gt;</ID>
+    <ID>ReturnCount:SessionLoginUseCase.kt$SessionLoginUseCase$private suspend fun reloginAndPersist( localAccountId: LocalAccountId, importFn: suspend (ProviderAccount) -&gt; Result&lt;com.kmnexus.quotameter.domain.quota.QuotaSnapshot&gt;, ): Result&lt;ProviderAccount&gt;</ID>
     <ID>ReturnCount:SettingsBackgroundRefreshStatusRepository.kt$SettingsBackgroundRefreshStatusRepository$override suspend fun latestBackgroundRefreshStatus(): SettingsBackgroundRefreshStatus</ID>
     <ID>ReturnCount:UpdateCheckOutcome.kt$UpdateCheckOutcome.Companion$suspend fun run(provider: UpdateCheckDependenciesProvider?): UpdateCheckOutcome</ID>
     <ID>ReturnCount:WebViewAuthScreen.kt$internal fun evaluateOAuthCallback( url: String, redirectUriPrefix: String, expectedState: String, appendStateToCode: Boolean, ): OAuthCallbackDecision</ID>
@@ -707,7 +707,7 @@
     <ID>ReturnCount:ZaiQuotaClient.kt$ZaiQuotaClient$private fun decodeSuccess(body: String): Result</ID>
     <ID>ReturnCount:ZaiRefreshProvider.kt$ZaiRefreshProvider$override suspend fun refresh( account: ProviderAccount, trigger: RefreshTrigger, ): ProviderRefreshResult</ID>
     <ID>SpreadOperator:AndroidNotificationSink.kt$( resourceId, *formatArgs.map { arg -&gt; if (arg is NotificationText) arg.resolve(context) else arg }.toTypedArray(), )</ID>
-    <ID>SpreadOperator:CodexMeterTheme.kt$CodexMeterFontFamilies$(*weights.map { weight -&gt; Font(resourceId, weight = weight) }.toTypedArray())</ID>
+    <ID>SpreadOperator:QuotaMeterTheme.kt$QuotaMeterFontFamilies$(*weights.map { weight -&gt; Font(resourceId, weight = weight) }.toTypedArray())</ID>
     <ID>ThrowsCount:AccountViewModel.kt$AccountViewModel$suspend fun setQuotaAlertEnabled( id: LocalAccountId, windowId: QuotaWindowId, enabled: Boolean, )</ID>
     <ID>TooGenericExceptionCaught:AccountDeletionRepository.kt$AccountDeletionRepository$throwable: Throwable</ID>
     <ID>TooGenericExceptionCaught:ApiKeyAuthScreen.kt$e: Exception</ID>
@@ -715,28 +715,28 @@
     <ID>TooGenericExceptionCaught:LoopbackCallbackServer.kt$LoopbackCallbackServer$exception: Exception</ID>
     <ID>TooGenericExceptionCaught:RefreshCoordinator.kt$RefreshCoordinator$throwable: Throwable</ID>
     <ID>TooGenericExceptionCaught:RoomQuotaStores.kt$RoomCodexSessionImportPersistence$throwable: Throwable</ID>
-    <ID>TooManyFunctions:AccountCards.kt$com.kmnexus.codexmeter.ui.account.AccountCards.kt</ID>
+    <ID>TooManyFunctions:AccountCards.kt$com.kmnexus.quotameter.ui.account.AccountCards.kt</ID>
     <ID>TooManyFunctions:AccountViewModel.kt$AccountViewModel : ViewModel</ID>
     <ID>TooManyFunctions:AntigravityQuotaClient.kt$AntigravityQuotaClient</ID>
     <ID>TooManyFunctions:CodexDeviceCodeClient.kt$CodexDeviceCodeClient</ID>
     <ID>TooManyFunctions:CodexDeviceCodeLoginUseCase.kt$CodexDeviceCodeLoginUseCase</ID>
-    <ID>TooManyFunctions:CodexMeterMotion.kt$CodexMeterMotion</ID>
-    <ID>TooManyFunctions:CodexMeterWidget.kt$com.kmnexus.codexmeter.widget.CodexMeterWidget.kt</ID>
-    <ID>TooManyFunctions:CodexUsageResponseDto.kt$com.kmnexus.codexmeter.providers.codex.dto.CodexUsageResponseDto.kt</ID>
+    <ID>TooManyFunctions:QuotaMeterMotion.kt$QuotaMeterMotion</ID>
+    <ID>TooManyFunctions:QuotaMeterWidget.kt$com.kmnexus.quotameter.widget.QuotaMeterWidget.kt</ID>
+    <ID>TooManyFunctions:CodexUsageResponseDto.kt$com.kmnexus.quotameter.providers.codex.dto.CodexUsageResponseDto.kt</ID>
     <ID>TooManyFunctions:DiagnosticsRedactor.kt$DiagnosticsRedactor</ID>
     <ID>TooManyFunctions:GrokDeviceCodeClient.kt$GrokDeviceCodeClient</ID>
     <ID>TooManyFunctions:GrokDeviceCodeLoginController.kt$GrokDeviceCodeLoginController : DeviceCodeLoginControllerDeviceCodeLoginDiagnosticsReader</ID>
     <ID>TooManyFunctions:HomeViewModel.kt$HomeViewModel : ViewModel</ID>
     <ID>TooManyFunctions:NotificationOrchestrator.kt$NotificationOrchestrator</ID>
-    <ID>TooManyFunctions:RoomQuotaStores.kt$com.kmnexus.codexmeter.data.repository.RoomQuotaStores.kt</ID>
-    <ID>TooManyFunctions:SettingsCards.kt$com.kmnexus.codexmeter.ui.settings.SettingsCards.kt</ID>
-    <ID>TooManyFunctions:SettingsScreen.kt$com.kmnexus.codexmeter.ui.settings.SettingsScreen.kt</ID>
+    <ID>TooManyFunctions:RoomQuotaStores.kt$com.kmnexus.quotameter.data.repository.RoomQuotaStores.kt</ID>
+    <ID>TooManyFunctions:SettingsCards.kt$com.kmnexus.quotameter.ui.settings.SettingsCards.kt</ID>
+    <ID>TooManyFunctions:SettingsScreen.kt$com.kmnexus.quotameter.ui.settings.SettingsScreen.kt</ID>
     <ID>TooManyFunctions:SettingsViewModel.kt$SettingsViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:WebViewAuthScreen.kt$com.kmnexus.codexmeter.ui.auth.WebViewAuthScreen.kt</ID>
-    <ID>TooManyFunctions:WidgetConfigurationScreen.kt$com.kmnexus.codexmeter.widget.WidgetConfigurationScreen.kt</ID>
-    <ID>TooManyFunctions:WidgetQuotaStatePreferences.kt$com.kmnexus.codexmeter.widget.WidgetQuotaStatePreferences.kt</ID>
+    <ID>TooManyFunctions:WebViewAuthScreen.kt$com.kmnexus.quotameter.ui.auth.WebViewAuthScreen.kt</ID>
+    <ID>TooManyFunctions:WidgetConfigurationScreen.kt$com.kmnexus.quotameter.widget.WidgetConfigurationScreen.kt</ID>
+    <ID>TooManyFunctions:WidgetQuotaStatePreferences.kt$com.kmnexus.quotameter.widget.WidgetQuotaStatePreferences.kt</ID>
     <ID>UnusedParameter:ClaudeRefreshProvider.kt$ClaudeRefreshProvider$account: ProviderAccount</ID>
-    <ID>UnusedParameter:CodexMeterWidget.kt$widgetSize: DpSize</ID>
+    <ID>UnusedParameter:QuotaMeterWidget.kt$widgetSize: DpSize</ID>
     <ID>UnusedParameter:DeviceCodeLoginNotificationOrchestrator.kt$DeviceCodeLoginNotificationOrchestrator$userCode: String</ID>
     <ID>UseCheckOrError:CodexRefreshProviderTest.kt$CodexRefreshProviderTest.ThrowingSaveSecureSessionStore$throw IllegalStateException("disk unavailable")</ID>
     <ID>UseCheckOrError:CodexSessionImporterTest.kt$CodexSessionImporterTest.ThrowingPersistence$throw IllegalStateException("unsafe persistence detail")</ID>
@@ -751,10 +751,10 @@
     <ID>UseCheckOrError:RoomCodexSessionImportPersistenceTest.kt$RoomCodexSessionImportPersistenceTest.ThrowingCurrentAccountStore$throw IllegalStateException("current account store unavailable")</ID>
     <ID>UseCheckOrError:RoomCodexSessionImportPersistenceTest.kt$RoomCodexSessionImportPersistenceTest.ThrowingSecureSessionStore$throw IllegalStateException("session store unavailable")</ID>
     <ID>UseCheckOrError:StartupMaintenanceTest.kt$StartupMaintenanceTest.ThrowingRetentionCleanup$throw IllegalStateException("cleanup failed")</ID>
-    <ID>WildcardImport:AlertPolicyBalanceTest.kt$import com.kmnexus.codexmeter.domain.model.*</ID>
-    <ID>WildcardImport:AlertPolicyBalanceTest.kt$import com.kmnexus.codexmeter.domain.quota.*</ID>
+    <ID>WildcardImport:AlertPolicyBalanceTest.kt$import com.kmnexus.quotameter.domain.model.*</ID>
+    <ID>WildcardImport:AlertPolicyBalanceTest.kt$import com.kmnexus.quotameter.domain.quota.*</ID>
     <ID>WildcardImport:BrowserSessionTokenTest.kt$import org.junit.Assert.*</ID>
-    <ID>WildcardImport:CompositeRefreshProviderTest.kt$import com.kmnexus.codexmeter.domain.model.*</ID>
+    <ID>WildcardImport:CompositeRefreshProviderTest.kt$import com.kmnexus.quotameter.domain.model.*</ID>
     <ID>WildcardImport:CompositeRefreshProviderTest.kt$import org.junit.Assert.*</ID>
   </CurrentIssues>
 </SmellBaseline>

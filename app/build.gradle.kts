@@ -9,10 +9,10 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
-// App version is derived from the latest git tag (e.g. `v0.1.1`), never hardcoded.
-// versionName = tag without the leading `v`; versionCode is packed from the semver
-// (MAJOR*10000 + MINOR*100 + PATCH) so it increases monotonically across releases.
-// Falls back to 0.0.0 when no tag is reachable (e.g. a shallow checkout without tags).
+// App version defaults to `app.versionName` in gradle.properties (e.g. `1.0.1`).
+// When a git tag `vX.Y.Z` reaches or exceeds that base version (or CI builds a tag),
+// the tag overrides it so releases scale monotonically without needing manual edits.
+// versionCode is packed from the semver (MAJOR*10000 + MINOR*100 + PATCH).
 fun gitOutput(vararg args: String): String =
     try {
         ProcessBuilder(listOf("git", *args))
@@ -26,21 +26,43 @@ fun gitOutput(vararg args: String): String =
         ""
     }
 
-val gitTag = gitOutput("describe", "--tags", "--abbrev=0").ifBlank { "v0.0.0" }
-val appVersionName = gitTag.removePrefix("v")
-val appVersionCode = appVersionName.substringBefore("-").split(".").let { parts ->
-    (parts.getOrNull(0)?.toIntOrNull() ?: 0) * 10000 +
-        (parts.getOrNull(1)?.toIntOrNull() ?: 0) * 100 +
-        (parts.getOrNull(2)?.toIntOrNull() ?: 0)
-}.coerceAtLeast(1)
+fun packVersionCode(version: String): Int =
+    version.substringBefore("-").split(".").let { parts ->
+        (parts.getOrNull(0)?.toIntOrNull() ?: 0) * 10000 +
+            (parts.getOrNull(1)?.toIntOrNull() ?: 0) * 100 +
+            (parts.getOrNull(2)?.toIntOrNull() ?: 0)
+    }
+
+val baseVersionName = (findProperty("app.versionName") as String?)
+    ?.trim()
+    ?.removePrefix("v")
+    ?.ifBlank { null }
+    ?: "1.0.1"
+val baseVersionCode = packVersionCode(baseVersionName).coerceAtLeast(1)
+val refTagName = if (System.getenv("GITHUB_REF_TYPE") == "tag") {
+    System.getenv("GITHUB_REF_NAME")?.trim()?.removePrefix("v").orEmpty()
+} else {
+    ""
+}
+val gitTagName = refTagName.ifBlank {
+    gitOutput("describe", "--tags", "--abbrev=0").removePrefix("v")
+}
+val gitTagCode = packVersionCode(gitTagName)
+val appVersionName = when {
+    gitTagName.isBlank() -> baseVersionName
+    gitTagCode > baseVersionCode -> gitTagName
+    gitTagCode == baseVersionCode && (refTagName.isNotBlank() || !gitTagName.contains("-")) -> gitTagName
+    else -> baseVersionName
+}
+val appVersionCode = packVersionCode(appVersionName).coerceAtLeast(1)
 
 android {
-    namespace = "com.kmnexus.codexmeter"
+    namespace = "com.kmnexus.quotameter"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "com.kmnexus.codexmeter"
+        applicationId = "com.kmnexus.quotameter"
         minSdk = 31
         targetSdk = 36
         versionCode = appVersionCode
@@ -88,7 +110,7 @@ android {
                 keyPassword   = envKeyPassword
             } else {
                 val keystoreProps = Properties().also { props ->
-                    val propsFile = file("${System.getProperty("user.home")}/.android/codexmeter-release-keystore.properties")
+                    val propsFile = file("${System.getProperty("user.home")}/.android/quotameter-release-keystore.properties")
                     if (propsFile.exists()) propsFile.inputStream().use { props.load(it) }
                 }
                 storeFile     = keystoreProps.getProperty("storeFile")?.let { file(it) }

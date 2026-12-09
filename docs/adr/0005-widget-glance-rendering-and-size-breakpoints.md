@@ -1,7 +1,7 @@
 # ADR-0005: Glance 微件渲染与尺寸断点
 
 - **状态**: 已生效
-- **涉及代码**: `widget/WidgetLayoutVariant.kt`, `widget/WidgetStatusGlowRenderer.kt`, `widget/CodexMeterWidget.kt`, `widget/WidgetQuotaStatePreferences.kt`, `widget/WidgetQuotaStateUpdater.kt`, `widget/WidgetConfigurationScreen.kt`, `ui/components/QmLiquidGlassSurface.kt`
+- **涉及代码**: `widget/WidgetLayoutVariant.kt`, `widget/WidgetStatusGlowRenderer.kt`, `widget/QuotaMeterWidget.kt`, `widget/WidgetQuotaStatePreferences.kt`, `widget/WidgetQuotaStateUpdater.kt`, `widget/WidgetConfigurationScreen.kt`, `ui/components/QmLiquidGlassSurface.kt`
 
 ## 决策与平台约束
 

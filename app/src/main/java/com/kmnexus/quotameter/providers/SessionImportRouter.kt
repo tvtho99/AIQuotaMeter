@@ -1,0 +1,29 @@
+package com.kmnexus.quotameter.providers
+
+import com.kmnexus.quotameter.domain.model.ProviderAccount
+import com.kmnexus.quotameter.domain.model.ProviderId
+
+class SessionImportRouter(
+    private val importers: Map<ProviderId, SessionImporter>,
+) {
+    suspend fun importApiKey(
+        apiKey: String,
+        account: ProviderAccount,
+        apiBaseUrl: String? = null,
+    ): Result<ValidatedSessionImport> =
+        resolve(account.providerId).importFromApiKey(apiKey, account, apiBaseUrl)
+
+    suspend fun importCookie(cookieJson: String, account: ProviderAccount): Result<ValidatedSessionImport> =
+        resolve(account.providerId).importFromCookie(cookieJson, account)
+
+    suspend fun importOAuthPkce(
+        code: String,
+        verifier: String,
+        redirectUri: String,
+        account: ProviderAccount,
+    ): Result<ValidatedSessionImport> =
+        resolve(account.providerId).importFromOAuthPkce(code, verifier, redirectUri, account)
+
+    private fun resolve(providerId: ProviderId): SessionImporter =
+        importers[providerId] ?: throw NoSuchElementException("No SessionImporter for $providerId")
+}

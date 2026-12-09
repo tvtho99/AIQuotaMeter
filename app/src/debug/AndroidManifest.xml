@@ -9,7 +9,7 @@
          its own signature permission. This permission declaration and the receiver below exist ONLY in the
          debug manifest merge. -->
     <permission
-        android:name="com.kmnexus.codexmeter.debug.permission.SEED_FIXTURE"
+        android:name="com.kmnexus.quotameter.debug.permission.SEED_FIXTURE"
         android:protectionLevel="signature" />
 
     <application>
@@ -17,12 +17,12 @@
             android:name=".ui.home.HomePreviewActivity"
             android:exported="true"
             android:label="Home Preview"
-            android:theme="@style/Theme.CodexMeter" />
+            android:theme="@style/Theme.QuotaMeter" />
         <activity
             android:name=".ui.spike.MotionPreviewActivity"
             android:exported="true"
             android:label="Motion Preview"
-            android:theme="@style/Theme.CodexMeter" />
+            android:theme="@style/Theme.QuotaMeter" />
         <activity
             android:name=".widget.WidgetPreviewActivity"
             android:exported="true"
@@ -38,9 +38,9 @@
         <receiver
             android:name=".debug.DebugFixtureReceiver"
             android:exported="true"
-            android:permission="com.kmnexus.codexmeter.debug.permission.SEED_FIXTURE">
+            android:permission="com.kmnexus.quotameter.debug.permission.SEED_FIXTURE">
             <intent-filter>
-                <action android:name="com.kmnexus.codexmeter.debug.SEED_FIXTURE" />
+                <action android:name="com.kmnexus.quotameter.debug.SEED_FIXTURE" />
             </intent-filter>
         </receiver>
     </application>

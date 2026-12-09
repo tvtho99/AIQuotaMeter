@@ -105,4 +105,4 @@ PR #9（`d91cd13`）已实现首页账号胶囊选择器、移除 Account 页「
 ## Out of Scope (Deferred)
 
 - `SettingsViewModel.kt` 体积拆分及 6 个并发防抖计数器的结构化重构（作为独立 refactor PR 跟进，避免扩大 PR #9 变更面）。
-- `CodexMeterWidgetConfigurationActivity` 在 PR #8 合并后的 rebase 冲突解决：在终验阶段演练合并兼容性，实际 rebase/push 待用户确认后执行。
+- `QuotaMeterWidgetConfigurationActivity` 在 PR #8 合并后的 rebase 冲突解决：在终验阶段演练合并兼容性，实际 rebase/push 待用户确认后执行。

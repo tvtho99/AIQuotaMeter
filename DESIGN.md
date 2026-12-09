@@ -1,6 +1,6 @@
 ---
 version: alpha
-name: CodexMeter Widget-first Liquid Glass
+name: QuotaMeter Widget-first Liquid Glass
 description: Light premium Android quota dashboard with widget-first chromatic liquid glass surfaces.
 colors:
   primary: "#17181C"
@@ -167,11 +167,11 @@ components:
     width: 9px
 ---
 
-# CodexMeter Design
+# QuotaMeter Design
 
 ## Overview
 
-`CodexMeter` 的当前视觉方向是 **Widget-first Chromatic Liquid Glass**：保留浅色高级工具风和蓝色主交互，但把桌面 Widget 做成最强玻璃表面，首页主视觉次之，底部导航轻玻璃化，其余页面保持克制可读。
+`QuotaMeter` 的当前视觉方向是 **Widget-first Chromatic Liquid Glass**：保留浅色高级工具风和蓝色主交互，但把桌面 Widget 做成最强玻璃表面，首页主视觉次之，底部导航轻玻璃化，其余页面保持克制可读。
 
 本文是 UI / UX / Widget / 通知视觉与交互的执行规范，根目录 `DESIGN.md` 为后续实现和 Agent 接手 UI 任务的依据。
 
@@ -246,7 +246,7 @@ components:
 
 Android 实现固定使用 Mono Focus 字体方案：
 
-- Compose：`CodexMeterTheme` 固定为 `CodexMeterFontScheme.MonoFocusGeistMono`。
+- Compose：`QuotaMeterTheme` 固定为 `QuotaMeterFontScheme.MonoFocusGeistMono`。
 - UI、标题、标签和数字优先使用本地 Geist Mono；中文走系统 CJK fallback 保持可读。
 - 设置页不展示字体方案入口，也不让历史 DataStore 字体偏好覆盖当前主题。
 - 不引入远程字体；除已打包字体资源外，不增加字体包依赖。
@@ -345,7 +345,7 @@ Liquid Glass 的深度来自“玻璃厚度 + 彩色折射 + 可读内容层”�
 
 ## Shapes
 
-圆角是 CodexMeter 的主要亲和力来源之一，但要保持工具感。
+圆角是 QuotaMeter 的主要亲和力来源之一，但要保持工具感。
 
 建议：
 
@@ -398,7 +398,7 @@ Tabbar 是主导航，升级后使用轻量浮动玻璃胶囊，不做强折射�
 
 已登录态结构：
 
-1. 顶部标题：`CodexMeter`。
+1. 顶部标题：`QuotaMeter`。
 2. 副标题：当前数据状态说明。
 3. 标题行右侧刷新图标按钮。
 4. 紧凑账号胶囊选择器（仅已登录且多于 1 个本地账号时展示；下拉项左侧展示供应商图标，无图标退回圆形纯色首字母头像）。
@@ -554,7 +554,7 @@ Kimi 周期标签例外（首页 / 账号 / Widget / 通知配置一致）：
 
 关于卡片交互：
 
-- GitHub 仓库链接使用 GitHub logo + 文案按钮，在外部浏览器打开 `https://github.com/KyoMio/CodexMeter`。
+- GitHub 仓库链接使用 GitHub logo + 文案按钮，在外部浏览器打开 `https://github.com/tvtho99/AIQuotaMeter`。
 - 仓库链接是信息入口，不引入账号管理、远程同步或应用内 WebView。
 
 检查更新交互：
@@ -768,7 +768,7 @@ Widget 支持四种尺寸布局（`WidgetLayoutVariant`），均带头部行（P
 
 默认已登录首页：
 
-- 顶部展示 `CodexMeter` 和默认账号刷新状态；多账号已登录时展示紧凑账号胶囊选择器。
+- 顶部展示 `QuotaMeter` 和默认账号刷新状态；多账号已登录时展示紧凑账号胶囊选择器。
 - 默认账号玻璃摘要展示品牌图标/头像、账号名、状态、plan 和 credits；点击摘要卡不打开切换弹层。
 - 5h / Weekly 两张额度卡并排。
 - 最近 24 小时趋势卡支持 5h / Weekly 切换。
@@ -912,10 +912,10 @@ MVP 支持：
 
 建议在 `ui.theme` 中沉淀：
 
-- `CodexMeterColors`
-- `CodexMeterTypography`
-- `CodexMeterShapes`
-- `CodexMeterSpacing`
+- `QuotaMeterColors`
+- `QuotaMeterTypography`
+- `QuotaMeterShapes`
+- `QuotaMeterSpacing`
 
 MVP 可以先用 Material 3 theme + 项目内 token object，不需要引入复杂设计系统框架。
 

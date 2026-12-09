@@ -1,4 +1,4 @@
-# CodexMeter Feature Map
+# QuotaMeter Feature Map
 
 本目录是面向开发与验收的 **功能事实地图**：只记录仓库当前代码里真实存在的行为、边界与坑位，**不是未来设计稿**。写文档前已对照 `main` 分支源码逐项核对；若代码再改，请同步更新对应文件。
 
@@ -17,7 +17,7 @@
 
 - **Sub-features**：这个模块实际包含哪些子能力。
 - **User POV**：用户视角能看到/感到什么。
-- **CLI 驱动命令**：通过 `scripts/control-codexmeter.mjs`（CM-5）执行的 debug 验证命令与 fixture 场景。
+- **CLI 驱动命令**：通过 `scripts/control-quotameter.mjs`（CM-5）执行的 debug 验证命令与 fixture 场景。
 - **Gotchas**：最容易踩错的边界、反直觉事实与历史变更。
 
 ## 重要纠偏：先读这两条

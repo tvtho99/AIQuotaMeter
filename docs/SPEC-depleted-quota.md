@@ -123,4 +123,4 @@ Related PR / Issue: PR #8 (`fix/widget-setup-show-depleted-window`, base `94bc94
 
 - 将 `CodexUsageMapper`、`GrokMapper`、`ZaiBalanceMapper` 在 0% / 0 余额时改为标注 `Depleted`：它们当前标注 `Available` 且功能正常，本轮不做无必要行为变更，避免扩大回归面。
 - 重构 `WidgetConfigurationScreenState.DEFAULT_WINDOW_OPTIONS`（无快照账号的 Codex 5h/weekly 兜底列表）：属于无快照初始化体验优化，单列后续改进。
-- `CodexMeterWidget.statusLabelResId()` 区分 `Warning` 与 `Exhausted` 文案：Widget 现有设计将 `Danger` 统一映射为紧张文案，本轮不改 Widget 视觉契约。
+- `QuotaMeterWidget.statusLabelResId()` 区分 `Warning` 与 `Exhausted` 文案：Widget 现有设计将 `Danger` 统一映射为紧张文案，本轮不改 Widget 视觉契约。

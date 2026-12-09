@@ -18,5 +18,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CodexMeter"
+rootProject.name = "QuotaMeter"
 include(":app")

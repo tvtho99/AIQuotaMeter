@@ -1,8 +1,8 @@
-# CodexMeter Development Rules
+# QuotaMeter Development Rules
 
 ## 1. 文档定位与优先级
 
-本文是 `CodexMeter` 的开发规则索引与核心契约。开工前按需阅读：
+本文是 `QuotaMeter` 的开发规则索引与核心契约。开工前按需阅读：
 
 | 场景 | 必读文档 |
 | --- | --- |
@@ -48,7 +48,7 @@
 
 ### 3.2 网络、Provider 与存储契约
 
-- 所有网络调用统一通过 `ProviderHttpClient`（明确 timeout，`User-Agent: CodexMeter/<version>`）；Release 构建不打印请求与响应体。
+- 所有网络调用统一通过 `ProviderHttpClient`（明确 timeout，`User-Agent: QuotaMeter/<version>`）；Release 构建不打印请求与响应体。
 - 字段缺失展示不可用，禁止本地估算 token 或费用；网络失败不得清空 `last-known-good` 快照；私有错误统一映射为 `QuotaError`，UI 不展示原始异常 `message`。
 - 每个 Provider 必须提供 `ProviderConfig`（`ProviderRegistry`）、`SessionImporter`（`SessionImportRouter`）、`<Name>RefreshProvider`（`CompositeRefreshProvider`）、`<Name>Client`、DTO、Mapper、`QuotaError` 映射、单元测试与脱敏规则。
 - **Codex 认证铁律**：
@@ -111,7 +111,7 @@
 
 ### 7.2 Issue 复现铁律（Repro-first）
 
-接到线上兼容性或 UI 故障类 Issue，修复前必须先用 MockWebServer 抓包单测或 `node scripts/control-codexmeter.mjs seed-fixture --scenario <name>` 在 debug 包稳定复现至少 2 次并保留截图/日志；UI 或 Provider 修复交付物必须附带 Roborazzi 前后对比或模拟器截图以及单元测试输出。
+接到线上兼容性或 UI 故障类 Issue，修复前必须先用 MockWebServer 抓包单测或 `node scripts/control-quotameter.mjs seed-fixture --scenario <name>` 在 debug 包稳定复现至少 2 次并保留截图/日志；UI 或 Provider 修复交付物必须附带 Roborazzi 前后对比或模拟器截图以及单元测试输出。
 
 ## 8. 变更、文档同步与交付标准
 

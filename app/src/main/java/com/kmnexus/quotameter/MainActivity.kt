@@ -1,0 +1,72 @@
+package com.kmnexus.quotameter
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kmnexus.quotameter.domain.theme.resolveDarkAppearance
+import com.kmnexus.quotameter.ui.navigation.QuotaMeterNavHost
+import com.kmnexus.quotameter.ui.navigation.QuotaMeterRoute
+import com.kmnexus.quotameter.ui.theme.QuotaMeterFontScheme
+import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val quotaMeterApp = application as QuotaMeterApp
+        val launchDestinationValue = intent?.getStringExtra(QuotaMeterRoute.EXTRA_LAUNCH_DESTINATION)
+        val startDestination = QuotaMeterRoute.startRouteForLaunchDestination(launchDestinationValue)
+        setContent {
+            val themeMode by quotaMeterApp.appearancePreferenceStore.themeMode
+                .collectAsStateWithLifecycle(initialValue = quotaMeterApp.initialThemeMode)
+            val darkAppearance = resolveDarkAppearance(themeMode, isSystemInDarkTheme())
+
+            val view = LocalView.current
+            if (!view.isInEditMode) {
+                SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = !darkAppearance
+                    controller.isAppearanceLightNavigationBars = !darkAppearance
+                }
+            }
+
+            QuotaMeterTheme(themeMode = themeMode, fontScheme = QuotaMeterFontScheme.MonoFocusGeistMono) {
+                QuotaMeterNavHost(
+                    startDestination = startDestination,
+                    launchDestinationValue = launchDestinationValue,
+                    updatePreferenceStore = quotaMeterApp.updatePreferenceStore,
+                    deviceCodeLoginControllers = quotaMeterApp.deviceCodeLoginControllers,
+                    deviceCodeLoginNotifiers = quotaMeterApp.deviceCodeLoginNotifiers,
+                    deviceCodeLoginNotifier = quotaMeterApp.deviceCodeLoginNotifier,
+                    accountListUseCase = quotaMeterApp.accountListUseCase,
+                    accountDeleteUseCase = quotaMeterApp.accountDeleteUseCase,
+                    defaultAccountSelectUseCase = quotaMeterApp.defaultAccountSelectUseCase,
+                    accountRenameUseCase = quotaMeterApp.accountRenameUseCase,
+                    accountQuotaAlertEvaluationRequester = quotaMeterApp.accountQuotaAlertEvaluationRequester,
+                    accountRefreshAllUseCase = quotaMeterApp.accountRefreshAllUseCase,
+                    homeCurrentQuotaStateLoader = quotaMeterApp.homeCurrentQuotaStateLoader,
+                    homeRefreshUseCase = quotaMeterApp.homeRefreshUseCase,
+                    homeTrendHistoryLoader = quotaMeterApp.homeTrendHistoryLoader,
+                    retentionPreferenceStore = quotaMeterApp.retentionPreferenceStore,
+                    notificationPreferenceStore = quotaMeterApp.notificationPreferenceStore,
+                    backgroundRefreshStatusReader = quotaMeterApp.backgroundRefreshStatusReader,
+                    settingsDiagnosticsReader = quotaMeterApp.settingsDiagnosticsReader,
+                    quotaHistoryClearUseCase = quotaMeterApp.quotaHistoryClearUseCase,
+                    appUpdateChecker = quotaMeterApp.appUpdateChecker,
+                    appUpdateDownloader = quotaMeterApp.appUpdateDownloader,
+                    apiKeyLoginUseCase = quotaMeterApp.apiKeyLoginUseCase,
+                    currencyPreferenceReader = quotaMeterApp.currencyPreferenceReader,
+                    exchangeRateReader = quotaMeterApp.exchangeRateReader,
+                    notificationWindowChoicesLoader = quotaMeterApp.notificationWindowChoicesLoader,
+                    currencyPreferenceStore = quotaMeterApp.currencyPreferenceStore,
+                    appearancePreferenceStore = quotaMeterApp.appearancePreferenceStore,
+                )
+            }
+        }
+    }
+}

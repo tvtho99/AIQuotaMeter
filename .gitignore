@@ -115,7 +115,7 @@ tasks/
 .claude/
 .superpowers/
 
-# control-codexmeter verification run artifacts
+# control-quotameter verification run artifacts
 artifacts/cm-control/
 
 # TLC formal model checker state dumps

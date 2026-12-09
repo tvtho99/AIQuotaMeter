@@ -1,0 +1,74 @@
+package com.kmnexus.quotameter.providers.zaibalance.auth
+
+import com.kmnexus.quotameter.data.secure.PayloadCipher
+import com.kmnexus.quotameter.data.secure.ProviderSessionEnvelope
+import com.kmnexus.quotameter.domain.model.ProviderAccount
+import com.kmnexus.quotameter.domain.quota.QuotaSnapshot
+import com.kmnexus.quotameter.domain.quota.QuotaSnapshotSource
+import com.kmnexus.quotameter.providers.SessionImporter
+import com.kmnexus.quotameter.providers.ValidatedSessionImport
+import com.kmnexus.quotameter.providers.common.auth.toSafeImporterMessageKey
+import com.kmnexus.quotameter.providers.zaibalance.mapper.ZaiBalanceMapper
+import com.kmnexus.quotameter.providers.zaibalance.network.ZaiBalanceClient
+import com.kmnexus.quotameter.providers.zaibalance.session.ZaiBalanceSessionPayload
+import java.time.Clock
+import kotlinx.serialization.json.Json
+
+class ZaiBalanceSessionImporter(
+    private val client: ZaiBalanceClient,
+    private val payloadCipher: PayloadCipher,
+    private val clock: Clock = Clock.systemUTC(),
+) : SessionImporter {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    override suspend fun importFromApiKey(
+        apiKey: String,
+        account: ProviderAccount,
+        apiBaseUrl: String?,
+    ): Result<ValidatedSessionImport> {
+        return when (val result = client.fetchBalance(apiKey)) {
+            is ZaiBalanceClient.Result.Failure ->
+                Result.failure(RuntimeException(result.error.toSafeImporterMessageKey()))
+            is ZaiBalanceClient.Result.Success -> {
+                val now = clock.instant()
+                val nowStr = now.toString()
+                val payload = ZaiBalanceSessionPayload(apiKey = apiKey)
+                val jsonBytes = json.encodeToString(ZaiBalanceSessionPayload.serializer(), payload)
+                    .encodeToByteArray()
+                val encrypted = payloadCipher.encrypt(jsonBytes)
+                val envelope = ProviderSessionEnvelope(
+                    providerId = account.providerId.value,
+                    localAccountId = account.localAccountId.value,
+                    providerAccountId = account.providerAccountId?.value,
+                    schemaVersion = 1,
+                    payloadCiphertext = encrypted.ciphertext,
+                    payloadNonce = encrypted.nonce,
+                    createdAt = nowStr,
+                    updatedAt = nowStr,
+                )
+                val snapshot = ZaiBalanceMapper.map(
+                    dto = result.dto,
+                    localAccountId = account.localAccountId,
+                    providerAccountId = account.providerAccountId,
+                    fetchedAt = now,
+                    source = QuotaSnapshotSource.ApiKeyImport,
+                )
+                Result.success(ValidatedSessionImport(snapshot, envelope))
+            }
+        }
+    }
+
+    override suspend fun importFromCookie(
+        cookieJson: String,
+        account: ProviderAccount,
+    ): Result<ValidatedSessionImport> =
+        Result.failure(UnsupportedOperationException("z.ai API does not support cookie auth"))
+
+    override suspend fun importFromOAuthPkce(
+        code: String,
+        verifier: String,
+        redirectUri: String,
+        account: ProviderAccount,
+    ): Result<ValidatedSessionImport> =
+        Result.failure(UnsupportedOperationException("z.ai API does not support OAuth PKCE auth"))
+}

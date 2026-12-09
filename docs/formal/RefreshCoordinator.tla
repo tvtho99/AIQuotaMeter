@@ -1,6 +1,6 @@
 ---- MODULE RefreshCoordinator ----
 (***************************************************************************)
-(* CodexMeter RefreshCoordinator + 账号切换 + 本地编辑 并发状态机（CM-7 R1）    *)
+(* QuotaMeter RefreshCoordinator + 账号切换 + 本地编辑 并发状态机（CM-7 R1）    *)
 (* 对照实现逐条行号见 docs/formal/MAPPING.md。抽象边界见文件末尾注释。         *)
 (*                                                                           *)
 (* R1 修正（御史 cm7-review.md 四项之①②）：                                   *)

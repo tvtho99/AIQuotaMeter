@@ -1,0 +1,42 @@
+package com.kmnexus.quotameter.update
+
+import com.kmnexus.quotameter.core.concurrency.suspendRunCatching
+import com.kmnexus.quotameter.domain.update.AppUpdateCheckResult
+
+enum class UpdateCheckOutcome {
+    Success,
+    Retry;
+
+    companion object {
+        suspend fun run(provider: UpdateCheckDependenciesProvider?): UpdateCheckOutcome {
+            val deps = provider ?: return Success
+            val prefs = deps.updatePreferenceStore.preferences()
+            if (!prefs.autoCheckEnabled) return Success
+
+            val result = suspendRunCatching {
+                deps.appUpdateCheck.checkForUpdate(deps.currentVersionName)
+            }.getOrElse { return Retry }
+
+            return when (result) {
+                is AppUpdateCheckResult.UpdateAvailable -> {
+                    deps.updatePreferenceStore.setAvailableUpdate(result.update)
+                    if (prefs.notifyOnUpdateEnabled &&
+                        result.update.versionName != prefs.lastNotifiedVersionName
+                    ) {
+                        deps.appUpdateNotifier.notifyUpdateAvailable(result.update)
+                        deps.updatePreferenceStore.setLastNotifiedVersion(result.update.versionName)
+                    }
+                    Success
+                }
+                AppUpdateCheckResult.UpToDate -> {
+                    deps.updatePreferenceStore.setAvailableUpdate(null)
+                    Success
+                }
+                AppUpdateCheckResult.NoRelease,
+                AppUpdateCheckResult.NoApkAsset,
+                -> Success
+                is AppUpdateCheckResult.Failure -> Retry
+            }
+        }
+    }
+}

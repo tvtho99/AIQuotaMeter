@@ -1,7 +1,7 @@
 # ADR-0004: Provider 认证与令牌轮换约束
 
 - **状态**: 已生效
-- **涉及代码**: `app/AppContainer.kt`, `core/network/ProviderHttpClient.kt`, `providers/codex/**`, `providers/grok/**`, `providers/claude/**`, `providers/common/auth/OAuthTokenClient.kt`, `providers/zai/**`, `providers/zaibalance/**`, `providers/minimax/**`, `providers/kimi/**`, `providers/kimicode/**`, `refresh/NeedsReauthPolicy.kt`, `ui/auth/WebViewAuthScreen.kt`, `ui/navigation/CodexMeterNavHost.kt`, `ui/quota/QuotaWindowLabels.kt`
+- **涉及代码**: `app/AppContainer.kt`, `core/network/ProviderHttpClient.kt`, `providers/codex/**`, `providers/grok/**`, `providers/claude/**`, `providers/common/auth/OAuthTokenClient.kt`, `providers/zai/**`, `providers/zaibalance/**`, `providers/minimax/**`, `providers/kimi/**`, `providers/kimicode/**`, `refresh/NeedsReauthPolicy.kt`, `ui/auth/WebViewAuthScreen.kt`, `ui/navigation/QuotaMeterNavHost.kt`, `ui/quota/QuotaWindowLabels.kt`
 
 ## 决策与厂商约束
 

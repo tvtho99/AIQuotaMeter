@@ -1,9 +1,9 @@
-# CodexMeter PRD
+# QuotaMeter PRD
 
 ## 1. 基本信息
 
 - 项目目录：`codexbar-apk`
-- 产品展示名：`CodexMeter`
+- 产品展示名：`QuotaMeter`
 - 中文称呼：`Codex 用量仪`
 - 目标平台：Android 12+
 - 分发方式：自用 / 小范围侧载 APK
@@ -23,7 +23,7 @@ Codex 的用量窗口会影响日常开发节奏，但当前在手机端缺少�
 
 ## 3. 产品定位
 
-CodexMeter 是一个面向自用和小范围侧载的 Android 工具 App，用于查看多个 AI 服务商官方用量额度。
+QuotaMeter 是一个面向自用和小范围侧载的 Android 工具 App，用于查看多个 AI 服务商官方用量额度。
 
 核心定位：
 
@@ -96,7 +96,7 @@ CodexMeter 是一个面向自用和小范围侧载的 Android 工具 App，用�
 
 ### 6.1 数据来源
 
-CodexMeter 只使用各 Provider 官方接口返回的数据。
+QuotaMeter 只使用各 Provider 官方接口返回的数据。
 
 允许的数据来源：
 
@@ -307,7 +307,7 @@ MVP 不做：
 已登录时显示：
 
 - 顶部区域：
-  - App 标题：`CodexMeter`
+  - App 标题：`QuotaMeter`
   - 当前数据状态说明
   - 手动刷新图标按钮
 - 当前账号玻璃摘要：
@@ -711,7 +711,7 @@ MVP 使用省电后台刷新策略。
 
 关于区显示：
 
-- App 名称：CodexMeter。
+- App 名称：QuotaMeter。
 - 版本号。
 - 构建号。
 - 数据来源说明。
