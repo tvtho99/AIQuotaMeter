@@ -29,7 +29,7 @@
 | 禁用类后缀（`Manager`/`Helper`/`Utils`） | `ArchitectureGuardrailsTest.kt` | 只减不增白名单，强制使用领域动词命名 |
 | 违禁依赖与单模块约束 | `ArchitectureGuardrailsTest.kt` | 禁 Hilt/Retrofit/Ktor/Firebase/Crashlytics/ForegroundService |
 | 日志与诊断脱敏红线 | `ArchitectureGuardrailsTest.kt` | 拦截 `Log.*`/`println` 与非脱敏器引用凭据字段 |
-| 中英资源对称 | `ArchitectureGuardrailsTest.kt` | 强制 `values/strings.xml` 与 `values-zh-rCN/strings.xml` key 一致 |
+| 多语言资源对称 | `ArchitectureGuardrailsTest.kt` | 强制 `values/strings.xml` 与 `values-zh-rCN/strings.xml`、`values-vi/strings.xml` key 一致 |
 | 禁止新增 `TODO`/`HACK`/`workaround`/临时绕过注释 | `ArchitectureGuardrailsTest.kt` | 只减不增扫描 `app/src/main/java` 注释 |
 | 文件/类/函数/参数规模、Magic Number、异常吞没 | `config/detekt/detekt.yml` | 新代码强制拦截 `LongMethod`、`LargeClass`、`MagicNumber`、`SwallowedException`、`TooGenericExceptionCaught` |
 | 异步写回防覆盖竞态 | `VersionedStateGuard` + `SnapshotEpoch` | 编译期强制携带版本令牌，过期写回确定性丢弃 |

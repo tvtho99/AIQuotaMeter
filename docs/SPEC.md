@@ -60,7 +60,7 @@ The MVP must support:
 - Threshold behavior uses remaining quota percent: 30/10/0 defaults; 30% only changes state color/copy; 10% and 0% may notify.
 - Notification channels: status, quota alerts, account/errors.
 - Local history retention: default 30 days, options 7/30/90/permanent.
-- Simplified Chinese and English resources, default following the system language, unsupported system languages falling back to English, and no in-app manual language override.
+- Simplified Chinese, English, and Vietnamese resources, default following the system language, unsupported system languages falling back to English, and no in-app manual language override.
 - Redacted diagnostics safe to copy.
 
 ### 2.2 Explicit non-goals
@@ -125,6 +125,7 @@ Create the Android project in the existing repo root:
 - `app/src/main/java/com/kmnexus/codexmeter/MainActivity.kt`
 - `app/src/main/res/values/strings.xml`
 - `app/src/main/res/values-zh-rCN/strings.xml`
+- `app/src/main/res/values-vi/strings.xml`
 - `app/src/main/res/values/colors.xml`
 - `app/src/main/res/values/themes.xml`
 - `app/src/main/res/xml/backup_rules.xml`
@@ -957,7 +958,7 @@ Bottom tabs, fixed order:
 Rules:
 
 - Use real vector icons, not CSS/Canvas-style fake icons.
-- Every tab has content description in both supported languages.
+- Every tab has content description in all supported languages.
 - Bottom-tab destination changes must disable NavHost fade/slide transitions, keep the lightweight page cascade, and draw the fixed backdrop cover in full-window coordinates; only the translated content layer consumes Scaffold inner padding so the previous destination never shows through and the status bar has no seam.
 - Scrollable content must reserve bottom tab and gesture insets.
 - Last content item must be fully scrollable above the tab bar.
@@ -1248,6 +1249,7 @@ Supported languages:
 
 - Simplified Chinese.
 - English.
+- Vietnamese.
 
 Rules:
 

@@ -80,4 +80,47 @@ class SettingsAboutCopyTest {
         assertEquals("GitHub 仓库", context.getString(R.string.settings_about_repository_label))
         assertEquals("打开 GitHub 仓库", context.getString(R.string.settings_about_repository_content_description))
     }
+
+    @Test
+    fun `vietnamese about copy avoids mvp and provider-specific emphasis`() {
+        val context = AppLocaleController.localizedContext(
+            context = RuntimeEnvironment.getApplication(),
+            preference = LanguagePreference.Vietnamese,
+        )
+
+        val version = context.getString(R.string.settings_about_version_format, "0.1.0", "MVP")
+        val dataSource = context.getString(R.string.settings_about_data_source)
+        val privacy = context.getString(R.string.settings_about_privacy)
+
+        assertEquals("CodexMeter 0.1.0", version)
+        assertEquals(
+            "Dữ liệu hạn mức được lấy từ API chính thức của từng nhà cung cấp.",
+            dataSource,
+        )
+        assertEquals(
+            "Thông tin đăng nhập chỉ được lưu cục bộ trên thiết bị này. Ngoài việc gọi API chính thức " +
+                "của các nhà cung cấp, CodexMeter không có bất kỳ tính năng kết nối từ xa nào.",
+            privacy,
+        )
+        assertFalse(dataSource.contains("OpenAI", ignoreCase = true))
+        assertFalse(privacy.contains("token", ignoreCase = true))
+        assertTrue(privacy.contains("cục bộ"))
+    }
+
+    @Test
+    fun `vietnamese about copy exposes github repository link`() {
+        val context = AppLocaleController.localizedContext(
+            context = RuntimeEnvironment.getApplication(),
+            preference = LanguagePreference.Vietnamese,
+        )
+
+        assertEquals(
+            "Kho mã nguồn GitHub",
+            context.getString(R.string.settings_about_repository_label),
+        )
+        assertEquals(
+            "Mở kho mã nguồn GitHub",
+            context.getString(R.string.settings_about_repository_content_description),
+        )
+    }
 }
