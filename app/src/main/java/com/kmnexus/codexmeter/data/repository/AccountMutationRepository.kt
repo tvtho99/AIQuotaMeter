@@ -13,6 +13,7 @@ import com.kmnexus.codexmeter.domain.account.NoopCurrentAccountStateRepublisher
 import com.kmnexus.codexmeter.domain.model.LocalAccountId
 import com.kmnexus.codexmeter.domain.model.ProviderAccount
 import com.kmnexus.codexmeter.domain.model.ProviderId
+import com.kmnexus.codexmeter.domain.settings.NotificationPreferenceReader
 import java.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,7 @@ class AccountMutationRepository(
     private val stateGuard: VersionedStateGuard,
     private val notificationTargetBoundary: com.kmnexus.codexmeter.notification.NotificationTargetBoundary =
         com.kmnexus.codexmeter.notification.NotificationTargetBoundary(),
+    private val notificationPreferenceReader: NotificationPreferenceReader? = null,
 ) : DefaultAccountSelectUseCase, AccountRenameUseCase {
     override suspend fun persistDefaultAccountSelection(
         providerId: ProviderId,
@@ -35,20 +37,23 @@ class AccountMutationRepository(
     ): Boolean {
         stateGuard.beginEdit()
         try {
-            val account = providerAccountDao.getById(localAccountId.value)
-                ?.takeIf { it.providerId == providerId.value }
-                ?.toDomain()
-                ?: return false
+            return notificationTargetBoundary.serialize {
+                val account = providerAccountDao.getById(localAccountId.value)
+                    ?.takeIf {
+                        it.providerId == providerId.value &&
+                            !it.status.equals(DELETED_STATUS, ignoreCase = true)
+                    }
+                    ?.toDomain()
+                    ?: return@serialize false
 
-            notificationTargetBoundary.serialize {
                 currentAccountStore.updateCurrentAccountSelection(
                     CurrentAccountSelection(
                         providerId = account.providerId,
                         localAccountId = account.localAccountId,
                     ),
                 )
+                true
             }
-            return true
         } finally {
             stateGuard.endEdit()
         }
@@ -102,7 +107,12 @@ class AccountMutationRepository(
             stateGuard.endEdit()
         }
         val currentSelection = currentAccountStore.currentAccountSelection()
-        if (currentSelection?.providerId == providerId && currentSelection.localAccountId == localAccountId) {
+        val pinnedSelection = notificationPreferenceReader?.notificationPreferences()?.persistentNotificationAccount
+        val matchesCurrent = currentSelection?.providerId == providerId &&
+            currentSelection.localAccountId == localAccountId
+        val matchesPinned = pinnedSelection?.providerId == providerId &&
+            pinnedSelection.localAccountId == localAccountId
+        if (matchesCurrent || matchesPinned) {
             runPostMutationEffect {
                 currentAccountStateRepublisher.republishCurrentAccountState(renamedAccount)
             }
@@ -118,5 +128,9 @@ class AccountMutationRepository(
             throw exception
         } catch (_: Exception) {
         }
+    }
+
+    private companion object {
+        const val DELETED_STATUS = "deleted"
     }
 }

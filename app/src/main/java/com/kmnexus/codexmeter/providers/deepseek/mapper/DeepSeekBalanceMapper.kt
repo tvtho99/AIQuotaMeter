@@ -39,7 +39,7 @@ object DeepSeekBalanceMapper {
             toppedUpBalance = balanceInfo?.topped_up_balance,
         )
         return QuotaSnapshot(
-            snapshotId = SnapshotId("ds_${fetchedAt}"),
+            snapshotId = SnapshotId("ds_${localAccountId.value}-${fetchedAt}"),
             providerId = DEEPSEEK_PROVIDER_ID,
             localAccountId = localAccountId,
             providerAccountId = providerAccountId,

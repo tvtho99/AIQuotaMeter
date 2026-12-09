@@ -15,12 +15,15 @@ import com.kmnexus.codexmeter.domain.model.AccountStatus
 import com.kmnexus.codexmeter.domain.model.LocalAccountId
 import com.kmnexus.codexmeter.domain.model.ProviderAccount
 import com.kmnexus.codexmeter.domain.model.ProviderId
+import com.kmnexus.codexmeter.notification.NotificationTargetBoundary
 import com.kmnexus.codexmeter.providers.SessionImportRouter
 import com.kmnexus.codexmeter.providers.ValidatedSessionImport
 import java.time.Clock
 import java.util.UUID
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
-class SessionLoginUseCase(
+class SessionLoginUseCase @Suppress("LongParameterList") constructor(
     private val importRouter: SessionImportRouter,
     private val database: CodexMeterDatabase,
     private val accountDao: ProviderAccountDao,
@@ -28,8 +31,7 @@ class SessionLoginUseCase(
     private val currentAccountStore: CurrentAccountStore,
     private val stateGuard: VersionedStateGuard,
     private val clock: Clock = Clock.systemUTC(),
-    private val notificationTargetBoundary: com.kmnexus.codexmeter.notification.NotificationTargetBoundary =
-        com.kmnexus.codexmeter.notification.NotificationTargetBoundary(),
+    private val notificationTargetBoundary: NotificationTargetBoundary,
     private val secureSessionStore: SecureSessionStore? = null,
 ) {
     suspend fun importApiKey(
@@ -99,37 +101,49 @@ class SessionLoginUseCase(
             result = Result.failure(importResult.exceptionOrNull() ?: RuntimeException("Unknown import error"))
         } else {
             val validated = importResult.getOrThrow()
-            stateGuard.beginEdit()
-            try {
-                result = notificationTargetBoundary.serialize {
-                    val stillAlive = accountDao.getById(localAccountId.value)
-                        ?.takeIf { !it.status.equals(AccountStatus.Deleted.name, ignoreCase = true) }
-                    if (stillAlive == null) {
-                        Result.failure(
-                            IllegalStateException(
-                                "Re-login discarded: account ${localAccountId.value} " +
-                                    "was deleted while the credential was being validated",
-                            ),
-                        )
-                    } else {
-                        commitWithCompensation(
-                            envelope = validated.sessionEnvelope,
-                            writeRows = {
-                                database.withTransaction {
-                                    accountDao.upsert(account.toEntity())
-                                    snapshotDao.insert(validated.snapshot.toEntity())
-                                }
-                            },
-                            writeSelection = null,
-                        )
-                        Result.success(account)
-                    }
-                }
-            } finally {
-                stateGuard.endEdit()
+            result = if (hasProviderAccountMismatch(existing, validated)) {
+                Result.failure(IllegalStateException(ERROR_ACCOUNT_MISMATCH))
+            } else {
+                persistRelogin(localAccountId, account, validated)
             }
         }
         return result
+    }
+
+    private suspend fun persistRelogin(
+        localAccountId: LocalAccountId,
+        account: ProviderAccount,
+        validated: ValidatedSessionImport,
+    ): Result<ProviderAccount> {
+        stateGuard.beginEdit()
+        try {
+            return notificationTargetBoundary.serialize {
+                val stillAlive = accountDao.getById(localAccountId.value)
+                    ?.takeIf { !it.status.equals(AccountStatus.Deleted.name, ignoreCase = true) }
+                if (stillAlive == null) {
+                    Result.failure(
+                        IllegalStateException(
+                            "Re-login discarded: account ${localAccountId.value} " +
+                                "was deleted while the credential was being validated",
+                        ),
+                    )
+                } else {
+                    commitWithCompensation(
+                        envelope = validated.sessionEnvelope,
+                        writeRows = {
+                            database.withTransaction {
+                                accountDao.upsert(account.toEntity())
+                                snapshotDao.insert(validated.snapshot.toEntity())
+                            }
+                        },
+                        writeSelection = null,
+                    )
+                    Result.success(account)
+                }
+            }
+        } finally {
+            stateGuard.endEdit()
+        }
     }
 
     private suspend fun importAndPersist(
@@ -144,7 +158,7 @@ class SessionLoginUseCase(
             localAccountId = localAccountId,
             providerId = providerId,
             providerAccountId = null,
-            displayName = resolveDisplayName(providerId, providerDisplayName, label),
+            displayName = resolveDisplayName(accountDao, providerId, providerDisplayName, label),
             now = now,
         )
 
@@ -213,36 +227,63 @@ class SessionLoginUseCase(
             writeRows()
         }
         commitResult.exceptionOrNull()?.let { throwable ->
-            if (selectionWritten) {
-                runCatching { currentAccountStore.updateCurrentAccountSelection(previousSelection) }
-            }
-            if (envelopeWritten && store != null) {
-                runCatching {
-                    if (previousEnvelope == null) {
-                        store.delete(
-                            providerId = envelope.providerId,
-                            localAccountId = envelope.localAccountId,
-                        )
-                    } else {
-                        store.save(previousEnvelope)
+            withContext(NonCancellable) {
+                if (selectionWritten) {
+                    runCatching { currentAccountStore.updateCurrentAccountSelection(previousSelection) }
+                }
+                if (envelopeWritten && store != null) {
+                    runCatching {
+                        if (previousEnvelope == null) {
+                            store.delete(
+                                providerId = envelope.providerId,
+                                localAccountId = envelope.localAccountId,
+                            )
+                        } else {
+                            store.save(previousEnvelope)
+                        }
                     }
                 }
             }
             throw throwable
         }
     }
+}
 
-    private suspend fun resolveDisplayName(
-        providerId: ProviderId,
-        providerDisplayName: String,
-        label: String?,
-    ): String {
-        val trimmedLabel = label?.trim()
-        if (!trimmedLabel.isNullOrEmpty()) {
-            return trimmedLabel
-        }
-        val base = providerDisplayName.trim().ifEmpty { providerId.value }
-        val existingCount = accountDao.listByProvider(providerId.value).size
-        return if (existingCount == 0) base else "$base #${existingCount + 1}"
+private const val MAX_DISPLAY_NAME_LENGTH = 80
+private const val ERROR_ACCOUNT_MISMATCH = "error_account_mismatch"
+
+private fun hasProviderAccountMismatch(
+    existing: ProviderAccount,
+    validated: ValidatedSessionImport,
+): Boolean {
+    val expectedId = existing.providerAccountId?.value
+    val importedId = validated.snapshot.providerAccountId?.value
+        ?: validated.sessionEnvelope.providerAccountId
+    return expectedId != null && importedId != null && importedId != expectedId
+}
+
+private suspend fun resolveDisplayName(
+    accountDao: ProviderAccountDao,
+    providerId: ProviderId,
+    providerDisplayName: String,
+    label: String?,
+): String {
+    val sanitizedLabel = label?.let(::sanitizeDisplayName)
+    if (!sanitizedLabel.isNullOrEmpty()) {
+        return sanitizedLabel
+    }
+    val base = sanitizeDisplayName(providerDisplayName)
+        .ifEmpty { sanitizeDisplayName(providerId.value) }
+    val existingCount = accountDao.listByProvider(providerId.value).size
+    return if (existingCount == 0) {
+        base
+    } else {
+        val suffix = " #${existingCount + 1}"
+        "${base.take((MAX_DISPLAY_NAME_LENGTH - suffix.length).coerceAtLeast(0))}$suffix"
     }
 }
+
+private fun sanitizeDisplayName(raw: String): String =
+    raw.filterNot { it.isISOControl() }
+        .trim()
+        .take(MAX_DISPLAY_NAME_LENGTH)

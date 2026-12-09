@@ -2,6 +2,7 @@ package com.kmnexus.codexmeter.data.repository
 
 import androidx.room.withTransaction
 import com.kmnexus.codexmeter.core.concurrency.VersionedStateGuard
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.data.local.dao.ProviderAccountDao
 import com.kmnexus.codexmeter.data.local.dao.QuotaSnapshotDao
 import com.kmnexus.codexmeter.data.local.dao.RefreshAttemptDao
@@ -36,7 +37,10 @@ import com.kmnexus.codexmeter.refresh.RefreshAccountStatusStore
 import com.kmnexus.codexmeter.refresh.RefreshAttemptStore
 import com.kmnexus.codexmeter.refresh.SnapshotStore
 import java.time.Instant
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -70,7 +74,23 @@ class RoomRefreshAttemptStore(
 
 class RoomRefreshAccountStatusStore(
     private val providerAccountDao: ProviderAccountDao,
+    private val database: CodexMeterDatabase? = null,
+    private val notificationTargetBoundary: com.kmnexus.codexmeter.notification.NotificationTargetBoundary? = null,
 ) : RefreshAccountStatusStore {
+    override suspend fun <T> withAccountWriteLock(block: suspend () -> T): T {
+        val boundary = notificationTargetBoundary
+        val db = database
+        val runInTransaction: suspend () -> T = if (db != null) {
+            { db.withTransaction { block() } }
+        } else {
+            block
+        }
+        return if (boundary != null) {
+            boundary.serialize { runInTransaction() }
+        } else {
+            runInTransaction()
+        }
+    }
     override suspend fun existsAndNotDeleted(account: ProviderAccount): Boolean {
         val row = providerAccountDao.getById(account.localAccountId.value) ?: return false
         return row.providerId == account.providerId.value &&
@@ -180,8 +200,8 @@ class RoomCodexSessionImportPersistence(
         try {
             sessionStore.save(stagingEnvelope)
         } catch (throwable: Throwable) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                runCatching {
+            withContext(NonCancellable) {
+                suspendRunCatching {
                     sessionStore.delete(
                         providerId = stagingEnvelope.providerId,
                         localAccountId = stagingKey,
@@ -208,11 +228,13 @@ class RoomCodexSessionImportPersistence(
         val nowMatch = findProviderAccount(account)
             ?.takeIf { !it.status.equals(AccountStatus.Deleted.name, ignoreCase = true) }
         if (shouldDiscardCommit(preMatch, nowMatch, request.allowNewRow, request.expectedLocalAccountId)) {
-            runCatching {
-                sessionStore.delete(
-                    providerId = staged.stagingEnvelope.providerId,
-                    localAccountId = staged.stagingKey,
-                )
+            withContext(NonCancellable) {
+                suspendRunCatching {
+                    sessionStore.delete(
+                        providerId = staged.stagingEnvelope.providerId,
+                        localAccountId = staged.stagingKey,
+                    )
+                }
             }
             state.consumedStagingKey = null
             error(
@@ -232,11 +254,13 @@ class RoomCodexSessionImportPersistence(
             snapshot = request.snapshot.copyForAccount(committedAccount),
         )
 
-        runCatching {
-            sessionStore.delete(
-                providerId = staged.stagingEnvelope.providerId,
-                localAccountId = staged.stagingKey,
-            )
+        withContext(NonCancellable) {
+            suspendRunCatching {
+                sessionStore.delete(
+                    providerId = staged.stagingEnvelope.providerId,
+                    localAccountId = staged.stagingKey,
+                )
+            }
         }
         state.consumedStagingKey = null
         val previousEnvelopeAtFinalKey = sessionStore.load(
@@ -291,16 +315,20 @@ class RoomCodexSessionImportPersistence(
                 database.quotaSnapshotDao().insert(committed.snapshot.toEntity())
             }
         } catch (throwable: Throwable) {
-            if (selectionWritten) {
-                runCatching {
-                    currentAccountStore.updateCurrentAccountSelection(previousSelection)
+            withContext(NonCancellable) {
+                if (selectionWritten) {
+                    suspendRunCatching {
+                        currentAccountStore.updateCurrentAccountSelection(previousSelection)
+                    }
+                }
+                val compensated = compensateOwnedEnvelopeWrite(
+                    committedEnvelope = committed.sessionEnvelope,
+                    previousEnvelopeAtFinalKey = previousEnvelopeAtFinalKey,
+                )
+                if (compensated) {
+                    state.envelopeFileWritten = false
                 }
             }
-            compensateOwnedEnvelopeWrite(
-                committedEnvelope = committed.sessionEnvelope,
-                previousEnvelopeAtFinalKey = previousEnvelopeAtFinalKey,
-            )
-            state.envelopeFileWritten = false
             throw throwable
         }
     }
@@ -309,20 +337,26 @@ class RoomCodexSessionImportPersistence(
         staged: StagedImport,
         state: GuardedCommitState,
     ) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+        withContext(NonCancellable) {
             state.consumedStagingKey?.let { key ->
-                runCatching {
+                suspendRunCatching {
                     sessionStore.delete(
                         providerId = staged.stagingEnvelope.providerId,
                         localAccountId = key,
                     )
                 }
             }
-            if (state.envelopeFileWritten && state.compensationBaselineValid) {
-                compensateOwnedEnvelopeWrite(
-                    committedEnvelope = state.committedForCompensation!!.sessionEnvelope,
-                    previousEnvelopeAtFinalKey = state.previousEnvelopeForCompensation,
-                )
+            val committed = state.committedForCompensation
+            if (state.envelopeFileWritten && state.compensationBaselineValid && committed != null) {
+                notificationTargetBoundary.serialize {
+                    val compensated = compensateOwnedEnvelopeWrite(
+                        committedEnvelope = committed.sessionEnvelope,
+                        previousEnvelopeAtFinalKey = state.previousEnvelopeForCompensation,
+                    )
+                    if (compensated) {
+                        state.envelopeFileWritten = false
+                    }
+                }
             }
         }
     }
@@ -352,8 +386,8 @@ class RoomCodexSessionImportPersistence(
     private suspend fun compensateOwnedEnvelopeWrite(
         committedEnvelope: ProviderSessionEnvelope,
         previousEnvelopeAtFinalKey: ProviderSessionEnvelope?,
-    ) {
-        runCatching {
+    ): Boolean =
+        suspendRunCatching {
             val current = sessionStore.load(
                 providerId = committedEnvelope.providerId,
                 localAccountId = committedEnvelope.localAccountId,
@@ -368,8 +402,7 @@ class RoomCodexSessionImportPersistence(
                     sessionStore.save(previousEnvelopeAtFinalKey)
                 }
             }
-        }
-    }
+        }.isSuccess
 
     private fun canonicalAccount(
         account: ProviderAccount,
@@ -438,8 +471,25 @@ fun QuotaSnapshot.toEntity(): QuotaSnapshotEntity =
         responseDigest = responseDigest,
     )
 
-fun QuotaSnapshotEntity.toDomain(): QuotaSnapshot =
-    QuotaSnapshot(
+fun QuotaSnapshotEntity.toDomain(): QuotaSnapshot {
+    val decodedWindows = try {
+        roomQuotaJson.decodeFromString<List<StoredQuotaWindow>>(windowsJson)
+            .map { it.toDomain() }
+    } catch (_: SerializationException) {
+        emptyList()
+    } catch (_: IllegalArgumentException) {
+        emptyList()
+    }
+    val decodedCredits = creditsJson?.let { rawCredits ->
+        try {
+            roomQuotaJson.decodeFromString<StoredCredits>(rawCredits).toDomain()
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+    return QuotaSnapshot(
         snapshotId = SnapshotId(snapshotId),
         providerId = ProviderId(providerId),
         localAccountId = LocalAccountId(localAccountId),
@@ -447,11 +497,11 @@ fun QuotaSnapshotEntity.toDomain(): QuotaSnapshot =
         fetchedAt = Instant.ofEpochMilli(fetchedAt),
         source = source.toQuotaSnapshotSource(),
         planType = planType,
-        windows = roomQuotaJson.decodeFromString<List<StoredQuotaWindow>>(windowsJson)
-            .map { it.toDomain() },
-        credits = creditsJson?.let { roomQuotaJson.decodeFromString<StoredCredits>(it).toDomain() },
+        windows = decodedWindows,
+        credits = decodedCredits,
         responseDigest = responseDigest,
     )
+}
 
 fun RefreshAttempt.toEntity(): RefreshAttemptEntity =
     RefreshAttemptEntity(
@@ -600,6 +650,9 @@ private fun String.toQuotaSnapshotSource(): QuotaSnapshotSource =
         "manualRefresh" -> QuotaSnapshotSource.ManualRefresh
         "widgetRefresh" -> QuotaSnapshotSource.WidgetRefresh
         "appOpenRefresh" -> QuotaSnapshotSource.AppOpenRefresh
+        "apiKeyImport" -> QuotaSnapshotSource.ApiKeyImport
+        "cookieAuth" -> QuotaSnapshotSource.CookieAuth
+        "oauthPkceLogin" -> QuotaSnapshotSource.OAuthPkceLogin
         else -> runCatching { QuotaSnapshotSource.valueOf(this) }.getOrDefault(QuotaSnapshotSource.BackgroundRefresh)
     }
 

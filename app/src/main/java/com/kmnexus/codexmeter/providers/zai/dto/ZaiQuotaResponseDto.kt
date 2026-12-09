@@ -29,5 +29,9 @@ data class ZaiQuotaResponseDto(
     )
 
     val isSuccess: Boolean
-        get() = success == true || code == 200 || code == 0
+        get() = success == true || (success == null && (code == HTTP_OK || code == 0))
+
+    private companion object {
+        const val HTTP_OK = 200
+    }
 }

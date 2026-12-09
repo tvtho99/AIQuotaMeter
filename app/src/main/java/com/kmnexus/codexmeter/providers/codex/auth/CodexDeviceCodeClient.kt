@@ -4,6 +4,7 @@ import com.kmnexus.codexmeter.core.network.ProviderHttpClient
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
 import java.io.IOException
 import java.time.Clock
+import java.time.DateTimeException
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -27,11 +28,16 @@ class CodexDeviceCodeClient(
     private val allowInsecureHttpForTests: Boolean = false,
 ) {
     suspend fun requestDeviceCode(): Result<DeviceCodeChallenge> {
-        val endpoint = validatedEndpoint(
-            endpointUrl = userCodeEndpointUrl,
-            invalidDigest = "codex_device_code_invalid_endpoint",
-            insecureDigest = "codex_device_code_insecure_endpoint",
-        ) ?: return Result.Failure(lastEndpointError)
+        val endpoint = when (
+            val validation = validatedEndpoint(
+                endpointUrl = userCodeEndpointUrl,
+                invalidDigest = "codex_device_code_invalid_endpoint",
+                insecureDigest = "codex_device_code_insecure_endpoint",
+            )
+        ) {
+            is EndpointValidation.Invalid -> return Result.Failure(validation.error)
+            is EndpointValidation.Valid -> validation.url
+        }
 
         val response = try {
             httpClient.postJson(
@@ -78,15 +84,24 @@ class CodexDeviceCodeClient(
                 QuotaError.Network(diagnosticsDigest = "codex_device_authorization_invalid_challenge"),
             )
         }
+        return when (
+            val validation = validatedEndpoint(
+                endpointUrl = tokenEndpointUrl,
+                invalidDigest = "codex_device_authorization_invalid_endpoint",
+                insecureDigest = "codex_device_authorization_insecure_endpoint",
+            )
+        ) {
+            is EndpointValidation.Invalid -> Result.Failure(validation.error)
+            is EndpointValidation.Valid -> executePollRequest(validation.url, challenge)
+        }
+    }
 
-        val endpoint = validatedEndpoint(
-            endpointUrl = tokenEndpointUrl,
-            invalidDigest = "codex_device_authorization_invalid_endpoint",
-            insecureDigest = "codex_device_authorization_insecure_endpoint",
-        ) ?: return Result.Failure(lastEndpointError)
-
-        val response = try {
-            httpClient.postJson(
+    private suspend fun executePollRequest(
+        endpoint: String,
+        challenge: DeviceCodeChallenge,
+    ): Result<DeviceCodeAuthorization> =
+        try {
+            val response = httpClient.postJson(
                 url = endpoint,
                 jsonBody = json.encodeToString(
                     DeviceAuthorizationPollRequestDto.serializer(),
@@ -99,64 +114,56 @@ class CodexDeviceCodeClient(
                 ),
                 headers = requestHeaders(),
             )
+            mapPollResponse(response.statusCode, response.headers, response.body)
         } catch (exception: CancellationException) {
             throw exception
         } catch (_: IOException) {
-            return Result.Failure(
+            Result.Failure(
                 QuotaError.Network(diagnosticsDigest = "codex_device_authorization_network_error"),
             )
         } catch (_: IllegalArgumentException) {
-            return Result.Failure(
+            Result.Failure(
                 QuotaError.Network(diagnosticsDigest = "codex_device_authorization_invalid_endpoint"),
             )
         }
 
-        if (response.statusCode == HTTP_FORBIDDEN || response.statusCode == HTTP_NOT_FOUND) {
-            if (isCloudflareChallenge(response.headers, response.body)) {
-                return Result.Failure(
-                    cloudflareBlockedError(diagnosticsDigest = "codex_device_authorization_blocked"),
-                )
-            }
-            return Result.Pending
+    private fun mapPollResponse(
+        statusCode: Int,
+        headers: Map<String, String>,
+        body: String,
+    ): Result<DeviceCodeAuthorization> =
+        when {
+            statusCode in SUCCESS_STATUS_RANGE -> decodeAuthorization(body)
+            isCloudflareChallenge(headers, body) -> Result.Failure(
+                cloudflareBlockedError(diagnosticsDigest = "codex_device_authorization_blocked"),
+            )
+            statusCode == HTTP_FORBIDDEN || statusCode == HTTP_NOT_FOUND -> Result.Pending
+            isPendingStatusBody(body) -> Result.Pending
+            else -> Result.Failure(
+                QuotaError.Network(
+                    diagnosticsDigest = "codex_device_authorization_http_$statusCode",
+                ),
+            )
         }
 
-        return when (response.statusCode) {
-            in SUCCESS_STATUS_RANGE -> decodeAuthorization(response.body)
-            else -> {
-                when {
-                    isCloudflareChallenge(response.headers, response.body) -> Result.Failure(
-                        cloudflareBlockedError(diagnosticsDigest = "codex_device_authorization_blocked"),
-                    )
-                    isPendingStatusBody(response.body) -> Result.Pending
-                    else -> Result.Failure(
-                        QuotaError.Network(
-                            diagnosticsDigest = "codex_device_authorization_http_${response.statusCode}",
-                        ),
-                    )
-                }
-            }
-        }
+    private sealed interface EndpointValidation {
+        data class Valid(val url: String) : EndpointValidation
+        data class Invalid(val error: QuotaError) : EndpointValidation
     }
-
-    private var lastEndpointError: QuotaError = QuotaError.Network(
-        diagnosticsDigest = "codex_device_auth_invalid_endpoint",
-    )
 
     private fun validatedEndpoint(
         endpointUrl: String,
         invalidDigest: String,
         insecureDigest: String,
-    ): String? {
+    ): EndpointValidation {
         val endpoint = endpointUrl.toHttpUrlOrNull()
-        if (endpoint == null) {
-            lastEndpointError = QuotaError.Network(diagnosticsDigest = invalidDigest)
-            return null
+        val allowedHttp = allowInsecureHttpForTests && endpoint?.scheme == HTTP_SCHEME
+        return when {
+            endpoint == null -> EndpointValidation.Invalid(QuotaError.Network(diagnosticsDigest = invalidDigest))
+            endpoint.scheme != HTTPS_SCHEME && !allowedHttp ->
+                EndpointValidation.Invalid(QuotaError.Network(diagnosticsDigest = insecureDigest))
+            else -> EndpointValidation.Valid(endpoint.toString())
         }
-        if (endpoint.scheme != HTTPS_SCHEME && !(allowInsecureHttpForTests && endpoint.scheme == HTTP_SCHEME)) {
-            lastEndpointError = QuotaError.Network(diagnosticsDigest = insecureDigest)
-            return null
-        }
-        return endpoint.toString()
     }
 
     private fun requestHeaders(): Map<String, String> =
@@ -170,6 +177,8 @@ class CodexDeviceCodeClient(
         val expectedUrl = CodexOAuthConfig.DEVICE_VERIFICATION_URL.toHttpUrlOrNull() ?: return null
         if (candidateUrl.scheme != expectedUrl.scheme) return null
         if (candidateUrl.host != expectedUrl.host) return null
+        if (candidateUrl.port != expectedUrl.port) return null
+        if (candidateUrl.username.isNotEmpty() || candidateUrl.password.isNotEmpty()) return null
         if (candidateUrl.encodedPath != expectedUrl.encodedPath) return null
         if (candidateUrl.encodedQuery != null || candidateUrl.encodedFragment != null) return null
         return expectedUrl.toString()
@@ -287,7 +296,9 @@ class CodexDeviceCodeClient(
                 .seconds
                 .takeIf { it > 0 && it <= Int.MAX_VALUE }
                 ?.toInt()
-        } catch (_: Exception) {
+        } catch (_: DateTimeException) {
+            null
+        } catch (_: ArithmeticException) {
             null
         }
 
@@ -305,7 +316,7 @@ class CodexDeviceCodeClient(
         class Success<out T>(
             val value: T,
         ) : Result<T> {
-            override fun toString(): String = "Success(value=$value)"
+            override fun toString(): String = "Success(value=[REDACTED])"
         }
 
         object Pending : Result<Nothing> {
@@ -318,7 +329,8 @@ class CodexDeviceCodeClient(
     }
 
     companion object {
-        const val DEFAULT_USER_AGENT = "CodexMeter/0.1.0"
+        val DEFAULT_USER_AGENT: String
+            get() = ProviderHttpClient.defaultUserAgent()
 
         private const val ACCEPT_HEADER = "Accept"
         private const val USER_AGENT_HEADER = "User-Agent"

@@ -2,6 +2,7 @@ package com.kmnexus.codexmeter.providers.grok.network
 
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
+import com.kmnexus.codexmeter.providers.common.auth.safeTokenExpiresAtEpochSeconds
 import com.kmnexus.codexmeter.providers.grok.auth.GrokOAuthConfig
 import com.kmnexus.codexmeter.providers.grok.auth.GrokOAuthToken
 import com.kmnexus.codexmeter.providers.grok.auth.GrokJwtClaims
@@ -17,6 +18,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -28,11 +31,16 @@ class GrokDeviceCodeClient(
     private val allowInsecureHttpForTests: Boolean = false,
 ) {
     suspend fun requestDeviceCode(deviceAuthorizationEndpointUrl: String): Result<GrokDeviceCodeChallenge> {
-        val endpoint = validatedEndpoint(
-            endpointUrl = deviceAuthorizationEndpointUrl,
-            invalidDigest = "grok_device_code_invalid_endpoint",
-            insecureDigest = "grok_device_code_insecure_endpoint",
-        ) ?: return Result.Failure(lastEndpointError)
+        val endpoint = when (
+            val validation = validatedEndpoint(
+                endpointUrl = deviceAuthorizationEndpointUrl,
+                invalidDigest = "grok_device_code_invalid_endpoint",
+                insecureDigest = "grok_device_code_insecure_endpoint",
+            )
+        ) {
+            is EndpointValidation.Invalid -> return Result.Failure(validation.error)
+            is EndpointValidation.Valid -> validation.url
+        }
 
         val response = try {
             httpClient.postForm(
@@ -67,11 +75,16 @@ class GrokDeviceCodeClient(
         challenge: GrokDeviceCodeChallenge,
         tokenEndpointUrl: String,
     ): Result<GrokOAuthToken> {
-        val endpoint = validatedEndpoint(
-            endpointUrl = tokenEndpointUrl,
-            invalidDigest = "grok_token_invalid_endpoint",
-            insecureDigest = "grok_token_insecure_endpoint",
-        ) ?: return Result.Failure(lastEndpointError)
+        val endpoint = when (
+            val validation = validatedEndpoint(
+                endpointUrl = tokenEndpointUrl,
+                invalidDigest = "grok_token_invalid_endpoint",
+                insecureDigest = "grok_token_insecure_endpoint",
+            )
+        ) {
+            is EndpointValidation.Invalid -> return Result.Failure(validation.error)
+            is EndpointValidation.Valid -> validation.url
+        }
 
         return pollAuthorizationLoop(challenge, endpoint)
     }
@@ -81,7 +94,13 @@ class GrokDeviceCodeClient(
         tokenEndpoint: String,
     ): Result<GrokOAuthToken> {
         var intervalMillis = challenge.intervalSeconds.toLong() * MILLIS_PER_SECOND
-        val deadlineMillis = clock.millis() + challenge.expiresInSeconds * MILLIS_PER_SECOND
+        val nowMillis = clock.millis()
+        val expiresMillis = challenge.expiresInSeconds.toLong() * MILLIS_PER_SECOND
+        val deadlineMillis = if (expiresMillis > Long.MAX_VALUE - nowMillis) {
+            Long.MAX_VALUE
+        } else {
+            nowMillis + expiresMillis
+        }
         while (true) {
             if (clock.millis() >= deadlineMillis) {
                 return Result.Expired
@@ -130,25 +149,30 @@ class GrokDeviceCodeClient(
         }
     }
 
-    private var lastEndpointError: QuotaError = QuotaError.Network(
-        diagnosticsDigest = "grok_device_code_invalid_endpoint",
-    )
+    private sealed interface EndpointValidation {
+        data class Valid(val url: String) : EndpointValidation
+        data class Invalid(val error: QuotaError) : EndpointValidation
+    }
 
     private fun validatedEndpoint(
         endpointUrl: String,
         invalidDigest: String,
         insecureDigest: String,
-    ): String? {
+    ): EndpointValidation {
         val endpoint = endpointUrl.toHttpUrlOrNull()
-        if (endpoint == null) {
-            lastEndpointError = QuotaError.Network(diagnosticsDigest = invalidDigest)
-            return null
+        val allowedHttp = allowInsecureHttpForTests && endpoint?.scheme == HTTP_SCHEME
+        val noCredentials = endpoint != null && endpoint.username.isEmpty() && endpoint.password.isEmpty()
+        val validHostPort = endpoint != null &&
+            endpoint.host == AUTHORITY_HOST &&
+            endpoint.port == HTTPS_DEFAULT_PORT
+        val trustedAuthority = allowInsecureHttpForTests || (validHostPort && noCredentials)
+        return when {
+            endpoint == null -> EndpointValidation.Invalid(QuotaError.Network(diagnosticsDigest = invalidDigest))
+            endpoint.scheme != HTTPS_SCHEME && !allowedHttp ->
+                EndpointValidation.Invalid(QuotaError.Network(diagnosticsDigest = insecureDigest))
+            !trustedAuthority -> EndpointValidation.Invalid(QuotaError.Network(diagnosticsDigest = invalidDigest))
+            else -> EndpointValidation.Valid(endpoint.toString())
         }
-        if (endpoint.scheme != HTTPS_SCHEME && !(allowInsecureHttpForTests && endpoint.scheme == HTTP_SCHEME)) {
-            lastEndpointError = QuotaError.Network(diagnosticsDigest = insecureDigest)
-            return null
-        }
-        return endpoint.toString()
     }
 
     private fun requestHeaders(): Map<String, String> =
@@ -157,11 +181,15 @@ class GrokDeviceCodeClient(
             USER_AGENT_HEADER to userAgent,
         )
 
-    private fun trustedVerificationUri(candidate: String): String? {
-        val candidateUrl = candidate.toHttpUrlOrNull() ?: return null
-        if (candidateUrl.scheme != HTTPS_SCHEME) return null
-        return candidateUrl.host.takeIf { it in TRUSTED_VERIFICATION_HOSTS }?.let { candidate }
-    }
+    private fun trustedVerificationUri(candidate: String, allowQuery: Boolean = false): String? =
+        candidate.toHttpUrlOrNull()?.takeIf { url ->
+            val validTransport = url.scheme == HTTPS_SCHEME && url.port == HTTPS_DEFAULT_PORT
+            val noUserInfo = url.username.isEmpty() && url.password.isEmpty()
+            val validParts = (allowQuery || url.encodedQuery == null) &&
+                url.encodedFragment == null &&
+                url.host in TRUSTED_VERIFICATION_HOSTS
+            validTransport && noUserInfo && validParts
+        }?.toString()
 
     private fun decodeChallenge(body: String): Result<GrokDeviceCodeChallenge> =
         try {
@@ -182,7 +210,7 @@ class GrokDeviceCodeClient(
                 ?: return deviceCodeDecodeFailure()
             val verificationUriComplete = response.verificationUriComplete?.takeIf { it.isNotBlank() }
                 ?.let { unsafeCandidate ->
-                    trustedVerificationUri(unsafeCandidate)
+                    trustedVerificationUri(unsafeCandidate, allowQuery = true)
                         ?: return Result.Failure(
                             QuotaError.Network(
                                 diagnosticsDigest = "grok_device_code_unsafe_verification_uri",
@@ -223,9 +251,10 @@ class GrokDeviceCodeClient(
                     ),
                 )
             val idToken = response.idToken?.takeIf { it.isNotBlank() }
-            val expiresAtEpochSeconds = response.expiresInSeconds.positiveLongOrNull()
-                ?.let { clock.instant().epochSecond + it }
-                ?: GrokJwtClaims.expirationEpochSeconds(accessToken)
+            val expiresAtEpochSeconds = safeTokenExpiresAtEpochSeconds(
+                now = clock.instant(),
+                expiresInSeconds = response.expiresInSeconds.positiveLongOrNull(),
+            ) ?: GrokJwtClaims.expirationEpochSeconds(accessToken)
 
             Result.Success(
                 GrokOAuthToken(
@@ -259,9 +288,14 @@ class GrokDeviceCodeClient(
 
     private fun JsonElement?.positiveLongOrNull(): Long? =
         (this as? JsonPrimitive)
-            ?.contentOrNull
-            ?.toLongOrNull()
-            ?.takeIf { it > 0 }
+            ?.let { primitive ->
+                primitive.longOrNull
+                    ?: primitive.doubleOrNull
+                        ?.takeIf { it.isFinite() && it > 0.0 && it < Long.MAX_VALUE.toDouble() }
+                        ?.toLong()
+                    ?: primitive.contentOrNull?.trim()?.toLongOrNull()
+            }
+            ?.takeIf { it > 0L }
 
     private fun deviceCodeDecodeFailure(): Result.Failure =
         Result.Failure(
@@ -294,7 +328,10 @@ class GrokDeviceCodeClient(
     }
 
     companion object {
-        const val DEFAULT_USER_AGENT = "CodexMeter/0.1.0"
+        val DEFAULT_USER_AGENT: String
+            get() = ProviderHttpClient.defaultUserAgent()
+
+        private const val HTTPS_DEFAULT_PORT = 443
 
         private const val ACCEPT_HEADER = "Accept"
         private const val USER_AGENT_HEADER = "User-Agent"
@@ -311,12 +348,13 @@ class GrokDeviceCodeClient(
         private const val ACCESS_DENIED_ERROR = "access_denied"
         private const val AUTHORIZATION_DENIED_ERROR = "authorization_denied"
         private const val EXPIRED_TOKEN_ERROR = "expired_token"
-        private const val MILLIS_PER_SECOND = 1_000
-        private const val SLOW_DOWN_INCREMENT_MILLIS = 5_000
+        private const val MILLIS_PER_SECOND = 1_000L
+        private const val SLOW_DOWN_INCREMENT_MILLIS = 5_000L
         private const val MIN_INTERVAL_SECONDS = 1
         private const val DEFAULT_INTERVAL_SECONDS = 5
         private const val DEFAULT_EXPIRES_IN_SECONDS = 300
         private val SUCCESS_STATUS_RANGE = 200..299
+        private val AUTHORITY_HOST = GrokOAuthConfig.ISSUER_URL.toHttpUrl().host
         private val TRUSTED_VERIFICATION_HOSTS = setOf(
             GrokOAuthConfig.ISSUER_URL.toHttpUrl().host,
             "accounts.x.ai",

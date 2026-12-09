@@ -26,7 +26,7 @@ class ZaiQuotaClientRegionTest {
     @Test
     fun `fetchQuota targets the supplied region base url`() = runTest {
         server.enqueue(MockResponse.Builder().code(200).body("""{"code":0,"data":{"limits":[]}}""").build())
-        val client = ZaiQuotaClient(ProviderHttpClient())
+        val client = ZaiQuotaClient(ProviderHttpClient(), allowInsecureBaseUrlForTests = true)
 
         val result = client.fetchQuota(
             apiKey = "sk-region-test",

@@ -127,7 +127,7 @@ class GitHubReleaseAppUpdateCheckerTest {
                       "assets": [
                         {
                           "name": "CodexMeter-0.2.0.apk",
-                          "browser_download_url": "https://example.test/app.apk"
+                          "browser_download_url": "https://github.com/KyoMio/CodexMeter/releases/download/v0.2.0/app.apk"
                         }
                       ]
                     }
@@ -150,6 +150,41 @@ class GitHubReleaseAppUpdateCheckerTest {
 
         val update = (result as AppUpdateCheckResult.UpdateAvailable).update
         assertNull(update.releaseNotes)
+    }
+
+    @Test
+    fun `rejects apk asset with untrusted host or traversal filename`() = runTest {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body(
+                    """
+                    {
+                      "tag_name": "v0.2.0",
+                      "html_url": "https://evil.test/release",
+                      "assets": [
+                        {
+                          "name": "../evil.apk",
+                          "browser_download_url": "https://github.com/KyoMio/CodexMeter/releases/download/v0.2.0/evil.apk"
+                        },
+                        {
+                          "name": "CodexMeter-0.2.0.apk",
+                          "browser_download_url": "http://github.com/KyoMio/CodexMeter/releases/download/v0.2.0/CodexMeter.apk"
+                        },
+                        {
+                          "name": "CodexMeter-0.2.0.apk",
+                          "browser_download_url": "https://evil.test/CodexMeter.apk"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+                .build(),
+        )
+
+        val result = newChecker().checkForUpdate(currentVersionName = "0.1.0")
+
+        assertEquals(AppUpdateCheckResult.NoApkAsset, result)
     }
 
     private fun newChecker(): GitHubReleaseAppUpdateChecker =

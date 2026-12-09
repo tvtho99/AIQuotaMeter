@@ -39,7 +39,7 @@ object ZaiBalanceMapper {
             toppedUpBalance = null,
         )
         return QuotaSnapshot(
-            snapshotId = SnapshotId("zaibal_${fetchedAt}"),
+            snapshotId = SnapshotId("zaibal_${localAccountId.value}-${fetchedAt}"),
             providerId = ZAI_BALANCE_PROVIDER_ID,
             localAccountId = localAccountId,
             providerAccountId = providerAccountId,
@@ -53,7 +53,7 @@ object ZaiBalanceMapper {
     }
 
     private fun formatAmount(value: Double?): String =
-        BigDecimal.valueOf(value ?: 0.0).setScale(2, RoundingMode.HALF_UP).toPlainString()
+        BigDecimal.valueOf(value?.takeIf { it.isFinite() } ?: 0.0).setScale(2, RoundingMode.HALF_UP).toPlainString()
 
     private val ZAI_BALANCE_PROVIDER_ID = ProviderId("zai_balance")
 }

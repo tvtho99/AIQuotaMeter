@@ -1,30 +1,36 @@
 package com.kmnexus.codexmeter.providers.codex.session
 
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
+import com.kmnexus.codexmeter.data.secure.AesGcmPayloadCipher
+import com.kmnexus.codexmeter.data.secure.AndroidKeystoreSecretKeyProvider
+import com.kmnexus.codexmeter.data.secure.PayloadCipher
 import com.kmnexus.codexmeter.data.secure.ProviderSessionEnvelope
 import com.kmnexus.codexmeter.providers.codex.CodexSessionCipher
-import java.security.KeyStore
+import java.security.GeneralSecurityException
 import java.time.Instant
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
+import java.time.format.DateTimeParseException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 class AndroidKeystoreCodexSessionCipher(
-    private val keyAlias: String = DEFAULT_KEY_ALIAS,
+    keyAlias: String = DEFAULT_KEY_ALIAS,
     private val json: Json = defaultJson,
+    private val payloadCipher: PayloadCipher = AesGcmPayloadCipher(AndroidKeystoreSecretKeyProvider(keyAlias)),
 ) : CodexSessionCipher {
     override fun decrypt(envelope: ProviderSessionEnvelope): Result<CodexSessionPayload> =
-        runCatching {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, secretKey(), javax.crypto.spec.GCMParameterSpec(TAG_BITS, envelope.payloadNonce))
-            val plaintext = cipher.doFinal(envelope.payloadCiphertext).decodeToString()
-            json.decodeFromString<StoredCodexSessionPayload>(plaintext).toDomain()
-        }.recoverCatching {
-            throw IllegalStateException("Unable to decrypt Codex session.")
+        try {
+            require(envelope.schemaVersion == CODEX_SESSION_SCHEMA_VERSION)
+            val plaintext = payloadCipher.decrypt(envelope.payloadCiphertext, envelope.payloadNonce).decodeToString()
+            Result.success(json.decodeFromString<StoredCodexSessionPayload>(plaintext).toDomain())
+        } catch (_: GeneralSecurityException) {
+            Result.failure(IllegalStateException(DECRYPT_ERROR_MESSAGE))
+        } catch (_: SerializationException) {
+            Result.failure(IllegalStateException(DECRYPT_ERROR_MESSAGE))
+        } catch (_: IllegalArgumentException) {
+            Result.failure(IllegalStateException(DECRYPT_ERROR_MESSAGE))
+        } catch (_: DateTimeParseException) {
+            Result.failure(IllegalStateException(DECRYPT_ERROR_MESSAGE))
         }
 
     override fun encrypt(
@@ -32,36 +38,14 @@ class AndroidKeystoreCodexSessionCipher(
         envelope: ProviderSessionEnvelope,
         updatedAt: Instant,
     ): ProviderSessionEnvelope {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val plaintext = json.encodeToString(session.toStored()).toByteArray()
+        val plaintext = json.encodeToString(session.toStored()).toByteArray(Charsets.UTF_8)
+        val encrypted = payloadCipher.encrypt(plaintext)
         return envelope.copy(
             schemaVersion = CODEX_SESSION_SCHEMA_VERSION,
-            payloadCiphertext = cipher.doFinal(plaintext),
-            payloadNonce = cipher.iv.copyOf(),
+            payloadCiphertext = encrypted.ciphertext,
+            payloadNonce = encrypted.nonce,
             updatedAt = updatedAt.toString(),
         )
-    }
-
-    private fun secretKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        val existing = keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry
-        if (existing != null) {
-            return existing.secretKey
-        }
-
-        val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        keyGenerator.init(
-            KeyGenParameterSpec.Builder(
-                keyAlias,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build(),
-        )
-        return keyGenerator.generateKey()
     }
 
     private fun CodexSessionPayload.toStored(): StoredCodexSessionPayload =
@@ -89,9 +73,7 @@ class AndroidKeystoreCodexSessionCipher(
     private companion object {
         const val CODEX_SESSION_SCHEMA_VERSION = 1
         const val DEFAULT_KEY_ALIAS = "codexmeter_codex_session_key"
-        const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val TAG_BITS = 128
+        const val DECRYPT_ERROR_MESSAGE = "Unable to decrypt Codex session."
 
         val defaultJson = Json {
             ignoreUnknownKeys = true

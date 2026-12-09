@@ -8,8 +8,10 @@ import com.kmnexus.codexmeter.providers.codex.session.CodexSessionPayload
 import java.time.Clock
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 @JvmInline
 value class DeviceCodeLoginAttemptId(val value: String) {
@@ -112,6 +114,7 @@ class CodexDeviceCodeLoginUseCase(
     private val attemptIdProvider: () -> DeviceCodeLoginAttemptId,
     private val clock: Clock = Clock.systemUTC(),
 ) {
+    @Volatile
     var currentState: CodexDeviceCodeLoginState = CodexDeviceCodeLoginState.Idle
         private set
 
@@ -217,9 +220,11 @@ class CodexDeviceCodeLoginUseCase(
                 authorization = authorization,
             )
         } finally {
-            stateMutex.withLock {
-                if (pollInFlightAttemptId == awaiting.attemptId) {
-                    pollInFlightAttemptId = null
+            withContext(NonCancellable) {
+                stateMutex.withLock {
+                    if (pollInFlightAttemptId == awaiting.attemptId) {
+                        pollInFlightAttemptId = null
+                    }
                 }
             }
         }

@@ -12,6 +12,8 @@ import com.kmnexus.codexmeter.refresh.CurrentQuotaStatePublisher
 import com.kmnexus.codexmeter.refresh.PerAccountQuotaEffectPublisher
 import java.time.Clock
 import java.time.Instant
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class CurrentQuotaNotificationPublisher(
     private val notificationSink: NotificationSink,
@@ -31,6 +33,8 @@ class CurrentQuotaNotificationPublisher(
     private val currencyPreferenceReader: CurrencyPreferenceReader = NoopCurrencyPreferenceReader,
     private val exchangeRateReader: ExchangeRateReader = NoopExchangeRateReader,
 ) : CurrentQuotaStatePublisher, PerAccountQuotaEffectPublisher {
+    private val quotaAlertMutex = Mutex()
+
     override suspend fun publish(state: CurrentQuotaState) {
         val options = optionsReader.currentOptions()
         if (!options.notificationPermissionAvailable || !options.statusNotificationEnabled) {
@@ -87,28 +91,30 @@ class CurrentQuotaNotificationPublisher(
         state: CurrentQuotaState,
         options: NotificationRequestOptions,
     ) {
-        val thresholds = alertThresholdsReader.currentThresholds()
-        val convertedState = convertForDisplay(state)
-        val alertEvents = alertPolicy.evaluate(
-            state = convertedState,
-            thresholds = thresholds,
-            enabledWindowIds = alertWindowPreferenceReader.enabledWindowIds(convertedState),
-        ).filterNot { alertStateStore.hasNotified(it.key) }
-        if (alertEvents.isEmpty()) return
-        val notifiedAt = clock.instant()
-        alertEvents.forEach { event ->
-            orchestrator.buildRequests(
-                state = state,
-                alertEvents = listOf(event),
-                options = options.copy(
-                    statusNotificationEnabled = false,
-                    accountErrorsEnabled = false,
-                ),
-            ).firstOrNull { it.channelId == NotificationChannels.QUOTA_ALERTS_CHANNEL_ID }
-                ?.let { request ->
-                    notificationSink.post(request)
-                    alertStateStore.markNotified(event = event, notifiedAt = notifiedAt)
-                }
+        quotaAlertMutex.withLock {
+            val thresholds = alertThresholdsReader.currentThresholds()
+            val convertedState = convertForDisplay(state)
+            val alertEvents = alertPolicy.evaluate(
+                state = convertedState,
+                thresholds = thresholds,
+                enabledWindowIds = alertWindowPreferenceReader.enabledWindowIds(convertedState),
+            ).filterNot { alertStateStore.hasNotified(it.key) }
+            if (alertEvents.isEmpty()) return@withLock
+            val notifiedAt = clock.instant()
+            alertEvents.forEach { event ->
+                orchestrator.buildRequests(
+                    state = state,
+                    alertEvents = listOf(event),
+                    options = options.copy(
+                        statusNotificationEnabled = false,
+                        accountErrorsEnabled = false,
+                    ),
+                ).firstOrNull { it.channelId == NotificationChannels.QUOTA_ALERTS_CHANNEL_ID }
+                    ?.let { request ->
+                        notificationSink.post(request)
+                        alertStateStore.markNotified(event = event, notifiedAt = notifiedAt)
+                    }
+            }
         }
     }
 

@@ -57,7 +57,7 @@ object AntigravityQuotaMapper {
             .groupBy({ it.first }, { it.second })
 
         if (bucketsByFamily.isEmpty()) {
-            return emptySnapshot(localAccountId, fetchedAt, source)
+            return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
         }
 
         val primaryFamily = if (bucketsByFamily.containsKey(Family.Gemini)) Family.Gemini else Family.ClaudeGpt
@@ -67,7 +67,7 @@ object AntigravityQuotaMapper {
             .map { (family, window) -> window.copy(isPrimaryCandidate = family == primaryFamily) }
 
         return QuotaSnapshot(
-            snapshotId = SnapshotId("antigravity_${fetchedAt}"),
+            snapshotId = SnapshotId("antigravity_${localAccountId.value}-${fetchedAt}"),
             providerId = ANTIGRAVITY_PROVIDER_ID,
             localAccountId = localAccountId,
             providerAccountId = providerAccountId,
@@ -89,7 +89,7 @@ object AntigravityQuotaMapper {
         source: QuotaSnapshotSource,
     ): QuotaSnapshot {
         if (!dto.hasKnownQuotaSummary()) {
-            return emptySnapshot(localAccountId, fetchedAt, source)
+            return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
         }
 
         data class BucketWindow(val family: Family, val lane: Lane, val window: QuotaWindow)
@@ -141,7 +141,7 @@ object AntigravityQuotaMapper {
             ?: windows.first()
 
         return QuotaSnapshot(
-            snapshotId = SnapshotId("antigravity_${fetchedAt}"),
+            snapshotId = SnapshotId("antigravity_${localAccountId.value}-${fetchedAt}"),
             providerId = ANTIGRAVITY_PROVIDER_ID,
             localAccountId = localAccountId,
             providerAccountId = providerAccountId,
@@ -226,13 +226,14 @@ object AntigravityQuotaMapper {
 
     private fun emptySnapshot(
         localAccountId: LocalAccountId,
+        providerAccountId: ProviderAccountId?,
         fetchedAt: Instant,
         source: QuotaSnapshotSource,
     ): QuotaSnapshot = QuotaSnapshot(
-        snapshotId = SnapshotId("antigravity_empty_${fetchedAt}"),
+        snapshotId = SnapshotId("antigravity_empty_${localAccountId.value}-${fetchedAt}"),
         providerId = ANTIGRAVITY_PROVIDER_ID,
         localAccountId = localAccountId,
-        providerAccountId = null,
+        providerAccountId = providerAccountId,
         fetchedAt = fetchedAt,
         source = source,
         planType = null,

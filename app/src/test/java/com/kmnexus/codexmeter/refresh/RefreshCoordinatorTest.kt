@@ -23,14 +23,12 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -156,7 +154,7 @@ class RefreshCoordinatorTest {
     }
 
     @Test
-    fun `owner cancellation completes shared waiters and clears same account flight`() = runTest {
+    fun `owner cancellation lets surviving shared waiter retry and clears same account flight`() = runTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val providerStarted = CompletableDeferred<Unit>()
         val providerMayFinish = CompletableDeferred<Unit>()
@@ -187,10 +185,8 @@ class RefreshCoordinatorTest {
         val owner = async { coordinator.refresh(account, RefreshTrigger.Manual) }
         providerStarted.await()
         val waitingFollower = async(dispatcher) {
-            runCatching {
-                withTimeout(1_000) {
-                    coordinator.refresh(account, RefreshTrigger.Manual)
-                }
+            withTimeout(1_000) {
+                coordinator.refresh(account, RefreshTrigger.Manual)
             }
         }
         owner.cancel()
@@ -198,17 +194,11 @@ class RefreshCoordinatorTest {
         cleanupMayContinue.complete(Unit)
         owner.join()
 
-        val followerFailure = waitingFollower.await().exceptionOrNull()
-        assertTrue(followerFailure is CancellationException)
-        assertTrue(followerFailure !is TimeoutCancellationException)
-
-        val laterResult = withTimeout(1_000) {
-            coordinator.refresh(account, RefreshTrigger.Manual)
-        }
-
+        val followerResult = waitingFollower.await()
+        assertTrue(owner.isCancelled)
         assertEquals(2, provider.callCount)
         assertEquals(listOf(recoveredSnapshot), snapshotStore.savedSnapshots)
-        assertSame(recoveredSnapshot, (laterResult as RefreshResult.Success).snapshot)
+        assertSame(recoveredSnapshot, (followerResult as RefreshResult.Success).snapshot)
     }
 
     @Test

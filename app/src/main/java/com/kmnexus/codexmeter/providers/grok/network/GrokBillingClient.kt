@@ -1,12 +1,15 @@
 package com.kmnexus.codexmeter.providers.grok.network
 
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
+import com.kmnexus.codexmeter.core.network.canonicalAllowedOrigin
+import com.kmnexus.codexmeter.core.network.sanitizeHeaderValue
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
 import com.kmnexus.codexmeter.providers.grok.dto.GrokBillingPeriodDto
 import com.kmnexus.codexmeter.providers.grok.dto.GrokBillingResponseDto
 import com.kmnexus.codexmeter.providers.grok.dto.GrokProductUsageDto
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -15,46 +18,66 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 
-class GrokBillingClient(private val httpClient: ProviderHttpClient) {
+class GrokBillingClient(
+    private val httpClient: ProviderHttpClient,
+    internal val allowInsecureBaseUrlForTests: Boolean = false,
+) {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun fetchBilling(
         accessToken: String,
         baseUrl: String = DEFAULT_BASE_URL,
     ): Result {
-        val url = "${baseUrl.trimEnd('/')}$BILLING_PATH"
-        val response = try {
-            httpClient.get(
+        val sanitizedToken = sanitizeHeaderValue(accessToken)
+        val resolvedBase = if (allowInsecureBaseUrlForTests) {
+            baseUrl.trim().trimEnd('/')
+        } else {
+            canonicalAllowedOrigin(baseUrl, ALLOWED_ORIGINS)
+        }
+        return when {
+            sanitizedToken == null ->
+                Result.Failure(QuotaError.Network(diagnosticsDigest = "grok_billing_invalid_request"))
+            resolvedBase == null ->
+                Result.Failure(QuotaError.Network(diagnosticsDigest = "grok_billing_invalid_base_url"))
+            else -> executeRequest(sanitizedToken, "$resolvedBase$BILLING_PATH")
+        }
+    }
+
+    private suspend fun executeRequest(sanitizedToken: String, url: String): Result =
+        try {
+            val response = httpClient.get(
                 url = url,
                 headers = mapOf(
-                    AUTHORIZATION_HEADER to "Bearer $accessToken",
+                    AUTHORIZATION_HEADER to "Bearer $sanitizedToken",
                     CLIENT_VERSION_HEADER to CLIENT_VERSION,
                 ),
             )
+            when (response.statusCode) {
+                in HTTP_SUCCESS_RANGE -> decodeSuccess(response.body)
+                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> Result.Failure(
+                    QuotaError.AuthRequired(
+                        httpStatus = response.statusCode,
+                        diagnosticsDigest = "grok_billing_auth_required_${response.statusCode}",
+                    ),
+                )
+                else -> Result.Failure(
+                    QuotaError.Network(diagnosticsDigest = "grok_billing_http_${response.statusCode}"),
+                )
+            }
         } catch (exception: CancellationException) {
             throw exception
         } catch (_: IOException) {
-            return Result.Failure(QuotaError.Network(diagnosticsDigest = "grok_billing_network_error"))
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "grok_billing_network_error"))
+        } catch (_: IllegalArgumentException) {
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "grok_billing_invalid_request"))
         }
-
-        return when (response.statusCode) {
-            in 200..299 -> decodeSuccess(response.body)
-            401, 403 -> Result.Failure(
-                QuotaError.AuthRequired(
-                    httpStatus = response.statusCode,
-                    diagnosticsDigest = "grok_billing_auth_required_${response.statusCode}",
-                ),
-            )
-            else -> Result.Failure(
-                QuotaError.Network(diagnosticsDigest = "grok_billing_http_${response.statusCode}"),
-            )
-        }
-    }
 
     private fun decodeSuccess(body: String): Result {
         val root = try {
             json.parseToJsonElement(body) as? JsonObject
-        } catch (_: Exception) {
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         } ?: return Result.Failure(QuotaError.Network(diagnosticsDigest = "grok_billing_decode_error"))
 
@@ -92,17 +115,24 @@ class GrokBillingClient(private val httpClient: ProviderHttpClient) {
 
     companion object {
         const val DEFAULT_BASE_URL = "https://cli-chat-proxy.grok.com"
+        internal val ALLOWED_ORIGINS = setOf("https://cli-chat-proxy.grok.com")
         private const val BILLING_PATH = "/v1/billing?format=credits"
         private const val AUTHORIZATION_HEADER = "Authorization"
         private const val CLIENT_VERSION_HEADER = "x-grok-client-version"
         private const val CLIENT_VERSION = "0.1.202"
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val HTTP_FORBIDDEN = 403
+        private val HTTP_SUCCESS_RANGE = 200..299
     }
 }
 
 private fun JsonElement?.prim(): JsonPrimitive? = this as? JsonPrimitive
 
 private fun JsonElement?.asDouble(): Double? =
-    prim()?.let { it.doubleOrNull ?: it.contentOrNull?.trim()?.toDoubleOrNull() }
+    prim()?.let { primitive ->
+        (primitive.doubleOrNull ?: primitive.contentOrNull?.trim()?.toDoubleOrNull())
+            ?.takeIf { it.isFinite() }
+    }
 
 private fun JsonElement?.asString(): String? =
     prim()?.contentOrNull?.takeIf { it.isNotBlank() }

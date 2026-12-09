@@ -42,8 +42,9 @@ jobs:
       # ── 3. 自动生成 changelog（两个 tag 之间的提交，按类型分组）─────────
       - name: Generate changelog
         id: changelog
+        env:
+          CURRENT_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          CURRENT_TAG="${{ steps.version.outputs.tag }}"
           PREV_TAG=$(git describe --tags --abbrev=0 "${CURRENT_TAG}^" 2>/dev/null || echo "")
 
           if [[ -n "$PREV_TAG" ]]; then
@@ -57,9 +58,10 @@ jobs:
           FEATURES=$(git log "$RANGE" --pretty=format:"%s" | grep -E "^feat" | sed 's/^feat[^:]*: //' | sed 's/^/- /' || true)
           FIXES=$(git log "$RANGE" --pretty=format:"%s" | grep -E "^fix" | sed 's/^fix[^:]*: //' | sed 's/^/- /' || true)
           OTHERS=$(git log "$RANGE" --pretty=format:"%s" | grep -Ev "^(feat|fix|chore|docs|test|refactor|ci)" | sed 's/^/- /' || true)
+          EOF_MARKER="CHANGELOG_EOF_$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
 
           {
-            echo "body<<CHANGELOG_EOF"
+            echo "body<<${EOF_MARKER}"
             echo "## ${SINCE_TEXT}"
             echo ""
             if [[ -n "$FEATURES" ]]; then
@@ -80,7 +82,7 @@ jobs:
             if [[ -n "$PREV_TAG" ]]; then
               echo "**Full diff:** [\`${PREV_TAG}...${CURRENT_TAG}\`](../../compare/${PREV_TAG}...${CURRENT_TAG})"
             fi
-            echo "CHANGELOG_EOF"
+            echo "${EOF_MARKER}"
           } >> "$GITHUB_OUTPUT"
 
       # ── 4. JDK 21 ─────────────────────────────────────────────────────────
@@ -120,6 +122,12 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', '**/libs.versions.toml', '**/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
+      # ── 8. 质量门禁（detekt + unit tests）───────────────────────────────
+      - name: Run quality gate before signing
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8"
+        run: ./gradlew detekt testDebugUnitTest --no-daemon --stacktrace
+
       # ── 9. 解码 keystore ──────────────────────────────────────────────────
       # 注：versionName/versionCode 由 app/build.gradle.kts 直接从 git tag 派生
       # （fetch-depth: 0 已拉全 tag），无需再在 CI 里 sed 同步。
@@ -148,28 +156,40 @@ jobs:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8"
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
-      # ── 11. 定位并重命名 APK ──────────────────────────────────────────────
+      # ── 11. 定位并重命名 APK（生成 SHA-256 校验和）────────────────────────
       - name: Locate and rename APK
         id: apk
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
-          DEST="codexmeter-${{ steps.version.outputs.version }}.apk"
+          if [[ -z "$SRC" ]]; then
+            echo "::error::No release APK found under app/build/outputs/apk/release"
+            exit 1
+          fi
+          DEST="codexmeter-${RELEASE_VERSION}.apk"
           cp "$SRC" "$DEST"
+          sha256sum "$DEST" > "${DEST}.sha256"
           echo "path=${DEST}" >> "$GITHUB_OUTPUT"
+          echo "sha256_path=${DEST}.sha256" >> "$GITHUB_OUTPUT"
 
       # ── 12. 验证 APK 签名 ─────────────────────────────────────────────────
       - name: Verify APK signature
+        env:
+          APK_PATH: ${{ steps.apk.outputs.path }}
         run: |
           BUILD_TOOLS=$(ls "${ANDROID_SDK_ROOT}/build-tools/" | sort -V | tail -1)
           "${ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS}/apksigner" verify --verbose \
-            "${{ steps.apk.outputs.path }}" 2>&1 | grep -E 'Verified|v[0-9]'
+            "${APK_PATH}" 2>&1 | grep -E 'Verified|v[0-9]'
 
       # ── 13. 上传 artifact ─────────────────────────────────────────────────
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: codexmeter-${{ steps.version.outputs.version }}
-          path: ${{ steps.apk.outputs.path }}
+          path: |
+            ${{ steps.apk.outputs.path }}
+            ${{ steps.apk.outputs.sha256_path }}
           retention-days: 90
 
       # ── 14. 创建 GitHub Release ───────────────────────────────────────────
@@ -179,7 +199,9 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: CodexMeter ${{ steps.version.outputs.version }}
           body: ${{ steps.changelog.outputs.body }}
-          files: ${{ steps.apk.outputs.path }}
+          files: |
+            ${{ steps.apk.outputs.path }}
+            ${{ steps.apk.outputs.sha256_path }}
           draft: false
           prerelease: ${{ contains(steps.version.outputs.tag, '-') }}
         env:

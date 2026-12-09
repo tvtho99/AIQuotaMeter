@@ -283,6 +283,11 @@ class Cm10R2BoundaryCoverageTest {
     }
 
     private class BoundaryHarness(val case: Case) {
+        init {
+            org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication())
+                .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+
         private val ctx: Context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(ctx, CodexMeterDatabase::class.java)
             .allowMainThreadQueries()

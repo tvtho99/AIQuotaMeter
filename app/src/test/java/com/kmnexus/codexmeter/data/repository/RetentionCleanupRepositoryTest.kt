@@ -41,7 +41,7 @@ class RetentionCleanupRepositoryTest {
             assertEquals(1, countRows(db, "quota_snapshots", "snapshot-fresh"))
             assertEquals(1, countRows(db, "refresh_attempts", "attempt-fresh"))
             assertEquals(0, countRows(db, "quota_snapshots", "snapshot-failed"))
-            assertEquals(1, countRows(db, "refresh_attempts", "attempt-failed"))
+            assertEquals(0, countRows(db, "refresh_attempts", "attempt-failed"))
             assertEquals(1, countRows(db, "provider_accounts", "account"))
             assertEquals(1, countRows(db, "alert_states", "alert"))
         }

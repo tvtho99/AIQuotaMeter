@@ -24,17 +24,33 @@ class AndroidNotificationSink(
 ) : NotificationSink {
     private val appContext = context.applicationContext
 
+    @Volatile
+    private var channelsLocaleTag: String? = null
+
     @SuppressLint("MissingPermission")
     override fun post(request: NotificationRequest) {
-        NotificationChannels.createAll(appContext)
-        NotificationManagerCompat.from(appContext).notify(
-            request.notificationId,
-            renderer.render(request),
-        )
+        if (!hasPostNotificationPermission(appContext)) return
+        ensureChannelsCreated()
+        try {
+            NotificationManagerCompat.from(appContext).notify(
+                request.notificationId,
+                renderer.render(request),
+            )
+        } catch (_: SecurityException) {
+            return
+        }
     }
 
     override fun cancel(notificationId: Int) {
         NotificationManagerCompat.from(appContext).cancel(notificationId)
+    }
+
+    private fun ensureChannelsCreated() {
+        val currentLocaleTag = appContext.resources.configuration.locales.toLanguageTags()
+        if (channelsLocaleTag != currentLocaleTag) {
+            NotificationChannels.createAll(appContext)
+            channelsLocaleTag = currentLocaleTag
+        }
     }
 }
 
@@ -54,12 +70,7 @@ class AndroidNotificationRequestOptionsReader(
         )
     }
 
-    private fun hasNotificationPermission(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(
-                appContext,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
+    private fun hasNotificationPermission(): Boolean = hasPostNotificationPermission(appContext)
 }
 
 class NotificationPreferenceAlertThresholdsReader(
@@ -86,6 +97,13 @@ class AndroidNotificationRenderer(
         val title = request.title.resolve(appContext)
         val body = request.body.resolve(appContext)
 
+        val isDeviceCodeWaiting = request.ongoing &&
+            request.notificationId == NotificationOrchestrator.AUTH_LOGIN_NOTIFICATION_ID
+        val visibility = if (isDeviceCodeWaiting) {
+            NotificationCompat.VISIBILITY_SECRET
+        } else {
+            NotificationCompat.VISIBILITY_PRIVATE
+        }
         val builder = NotificationCompat.Builder(appContext, request.channelId)
             .setSmallIcon(R.drawable.ic_notification_status)
             .setContentTitle(title)
@@ -96,14 +114,28 @@ class AndroidNotificationRenderer(
             .setOnlyAlertOnce(request.ongoing)
             .setAutoCancel(!request.ongoing)
             .setPriority(request.priority())
+            .setVisibility(visibility)
+
+        if (!isDeviceCodeWaiting) {
+            builder.setPublicVersion(
+                NotificationCompat.Builder(appContext, request.channelId)
+                    .setSmallIcon(R.drawable.ic_notification_status)
+                    .setContentTitle(appContext.getString(R.string.app_name))
+                    .build(),
+            )
+        }
 
         request.timeoutAfterMillis?.let(builder::setTimeoutAfter)
         request.actions.forEach { action ->
-            builder.addAction(
+            val actionBuilder = NotificationCompat.Action.Builder(
                 R.drawable.ic_notification_status,
                 action.title.resolve(appContext),
                 actionPendingIntent(action.intent),
             )
+            if (action.intent.action == NotificationActionType.CopyDeviceCode) {
+                actionBuilder.setAuthenticationRequired(true)
+            }
+            builder.addAction(actionBuilder.build())
         }
 
         return builder
@@ -112,25 +144,18 @@ class AndroidNotificationRenderer(
 
     private fun contentPendingIntent(metadata: NotificationPendingIntentMetadata): PendingIntent {
         val intent = when (metadata.destination) {
-            NotificationDestination.Home,
-            NotificationDestination.AddAccount,
-            NotificationDestination.AppUpdate,
-            -> {
-                val launchDestination = when (metadata.destination) {
-                    NotificationDestination.Home -> CodexMeterLaunchDestination.Home
-                    NotificationDestination.AddAccount -> CodexMeterLaunchDestination.AddAccount
-                    NotificationDestination.AppUpdate -> CodexMeterLaunchDestination.SettingsUpdate
-                    NotificationDestination.ExternalUrl -> CodexMeterLaunchDestination.Home
+            NotificationDestination.Home -> mainActivityIntent(CodexMeterLaunchDestination.Home)
+            NotificationDestination.AddAccount -> mainActivityIntent(CodexMeterLaunchDestination.AddAccount)
+            NotificationDestination.AppUpdate -> mainActivityIntent(CodexMeterLaunchDestination.SettingsUpdate)
+            NotificationDestination.ExternalUrl -> {
+                val safeUri = parseSafeExternalHttpsUri(metadata.externalUrl)
+                if (safeUri != null) {
+                    Intent(Intent.ACTION_VIEW, safeUri).apply {
+                        addCategory(Intent.CATEGORY_BROWSABLE)
+                    }
+                } else {
+                    mainActivityIntent(CodexMeterLaunchDestination.AddAccount)
                 }
-                Intent(appContext, MainActivity::class.java).apply {
-                    putExtra(CodexMeterRoute.EXTRA_LAUNCH_DESTINATION, launchDestination.value)
-                }
-            }
-            NotificationDestination.ExternalUrl -> Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse(metadata.externalUrl.orEmpty()),
-            ).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
             }
         }
         return PendingIntent.getActivity(
@@ -139,6 +164,20 @@ class AndroidNotificationRenderer(
             intent,
             metadata.flags,
         )
+    }
+
+    private fun mainActivityIntent(destination: CodexMeterLaunchDestination): Intent =
+        Intent(appContext, MainActivity::class.java).apply {
+            putExtra(CodexMeterRoute.EXTRA_LAUNCH_DESTINATION, destination.value)
+        }
+
+    private fun parseSafeExternalHttpsUri(rawUrl: String?): Uri? {
+        val candidate = rawUrl?.takeIf { it.isNotBlank() } ?: return null
+        val uri = Uri.parse(candidate)
+        val isHttps = uri.scheme.equals(HTTPS_SCHEME, ignoreCase = true)
+        val hasHost = !uri.host.isNullOrBlank()
+        val hasUserInfo = !uri.userInfo.isNullOrEmpty()
+        return uri.takeIf { isHttps && hasHost && !hasUserInfo }
     }
 
     private fun actionPendingIntent(metadata: NotificationActionIntentMetadata): PendingIntent {
@@ -159,6 +198,15 @@ class AndroidNotificationRenderer(
         )
     }
 }
+
+private fun hasPostNotificationPermission(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+
+private const val HTTPS_SCHEME = "https"
 
 private fun NotificationText.resolve(context: Context): String =
     context.getString(

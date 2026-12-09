@@ -73,7 +73,7 @@ internal fun HomeTrendCard(trend: HomeTrendUi) {
                     .background(CodexMeterTheme.colors.accentSoft),
                 contentAlignment = Alignment.Center,
             ) {
-                if (trend.points.any { it.usageValue > 0.0 }) {
+                if (trend.points.any { it.usageValue.isFinite() && it.usageValue > 0.0 }) {
                     TrendBarChart(points = trend.points)
                 } else {
                     Text(
@@ -98,8 +98,11 @@ private fun TrendBarChart(points: List<HomeTrendPointUi>) {
     val animatorsEnabled = rememberCodexMeterAnimatorsEnabled()
     val revealFraction = remember { Animatable(CodexMeterMotion.initialTrendRevealTarget(animatorsEnabled)) }
     var hasRevealed by remember { mutableStateOf(false) }
-    LaunchedEffect(points.size, animatorsEnabled) {
-        if (!animatorsEnabled || hasRevealed || points.isEmpty()) {
+    val sorted = remember(points) {
+        points.filter { it.usageValue.isFinite() }.sortedBy { it.capturedAt }
+    }
+    LaunchedEffect(sorted.size, animatorsEnabled) {
+        if (!animatorsEnabled || hasRevealed || sorted.isEmpty()) {
             revealFraction.snapTo(1f)
         } else {
             hasRevealed = true
@@ -119,15 +122,15 @@ private fun TrendBarChart(points: List<HomeTrendPointUi>) {
             .height(86.dp)
             .padding(CodexMeterSpacing.md),
     ) {
-        val sorted = points.sortedBy { it.capturedAt }
         val maxIndex = (sorted.size - 1).coerceAtLeast(1)
         val topInset = 6.dp.toPx()
         val bottomInset = 5.dp.toPx()
         val baselineY = size.height - bottomInset
         val bars = CodexMeterMotion.trendHourlyUsageBars(
             sorted.mapIndexed { index, point ->
+                val rawX = point.xPositionInWindow?.takeIf { it.isFinite() } ?: (index.toFloat() / maxIndex)
                 TrendUsagePoint(
-                    x = (point.xPositionInWindow ?: (index.toFloat() / maxIndex)).coerceIn(0f, 1f),
+                    x = rawX.coerceIn(0f, 1f),
                     value = point.usageValue.toFloat(),
                 )
             },

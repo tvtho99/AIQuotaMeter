@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -167,7 +168,6 @@ internal fun AccountCard(
                     StatusBadge(account = account)
                     AccountExpandIconButton(
                         isExpanded = account.isExpanded,
-                        contentDescription = toggleLabel,
                         animatorsEnabled = animatorsEnabled,
                         onClick = { onToggleExpanded(account.id) },
                     )
@@ -188,7 +188,6 @@ internal fun AccountCard(
 @Composable
 private fun AccountExpandIconButton(
     isExpanded: Boolean,
-    contentDescription: String,
     animatorsEnabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -204,10 +203,13 @@ private fun AccountExpandIconButton(
         },
         label = "account_expand_icon_rotation",
     )
-    IconButton(onClick = onClick) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.clearAndSetSemantics {},
+    ) {
         Icon(
             painter = painterResource(R.drawable.ic_chevron_down),
-            contentDescription = contentDescription,
+            contentDescription = null,
             modifier = Modifier
                 .size(20.dp)
                 .graphicsLayer { rotationZ = rotation },
@@ -309,7 +311,8 @@ internal fun AccountSurfaceCard(content: @Composable () -> Unit) {
 
 @Composable
 private fun PlanCreditsRow(account: AccountItemUi) {
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locales = LocalConfiguration.current.locales
+    val locale = (if (!locales.isEmpty) locales[0] else null) ?: Locale.getDefault()
     val planType = account.planType
     val hasCredits = account.credits !is AccountCreditsUi.Unavailable
     if (planType == null && !hasCredits) return

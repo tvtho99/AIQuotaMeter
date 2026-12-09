@@ -52,8 +52,10 @@ object AppLocaleController {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             return
         }
-        context.getSystemService(LocaleManager::class.java).applicationLocales =
-            LocaleList.getEmptyLocaleList()
+        val localeManager = context.getSystemService(LocaleManager::class.java) ?: return
+        if (!localeManager.applicationLocales.isEmpty) {
+            localeManager.applicationLocales = LocaleList.getEmptyLocaleList()
+        }
     }
 
     private fun localeListFor(preference: LanguagePreference): LocaleList? =

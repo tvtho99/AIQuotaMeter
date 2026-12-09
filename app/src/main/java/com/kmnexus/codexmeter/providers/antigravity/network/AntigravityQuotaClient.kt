@@ -1,9 +1,11 @@
 package com.kmnexus.codexmeter.providers.antigravity.network
 
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
+import com.kmnexus.codexmeter.core.network.sanitizeHeaderValue
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
 import com.kmnexus.codexmeter.providers.antigravity.dto.AntigravityQuotaResponseDto
 import com.kmnexus.codexmeter.providers.antigravity.dto.AntigravityQuotaSummaryDto
+import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -25,42 +27,40 @@ class AntigravityQuotaClient(
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun fetchQuota(accessToken: String): Result {
+        val sanitizedToken = sanitizeHeaderValue(accessToken)
+            ?: return Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_invalid_request"))
         val headers = mapOf(
-            "Authorization" to "Bearer $accessToken",
+            "Authorization" to "Bearer $sanitizedToken",
             "Content-Type" to "application/json",
             "User-Agent" to USER_AGENT,
         )
 
-        val codeAssist = try {
-            val response = httpClient.postJson(loadCodeAssistUrl(), LOAD_CODE_ASSIST_BODY, headers)
-            when {
-                response.statusCode == 401 || response.statusCode == 403 ->
-                    return authRequired(response.statusCode)
-                response.statusCode in 200..299 -> decode<CodeAssistResponse>(response.body)
-                else -> null
-            }
-        } catch (_: Exception) {
-            null
-        }
-
         var project: String? = null
-        when (val resolution = resolveProject(codeAssist, headers)) {
-            is ProjectResolution.Auth -> return authRequired(resolution.statusCode)
-            is ProjectResolution.Found -> project = resolution.project
-            ProjectResolution.Unavailable -> Unit
+        val codeAssist = when (val outcome = loadCodeAssist(headers)) {
+            is CodeAssistOutcome.Auth -> return authRequired(outcome.statusCode)
+            CodeAssistOutcome.Failed -> null
+            is CodeAssistOutcome.Loaded -> {
+                when (val resolution = resolveProject(outcome.response, headers)) {
+                    is ProjectResolution.Auth -> return authRequired(resolution.statusCode)
+                    is ProjectResolution.Found -> project = resolution.project
+                    ProjectResolution.Unavailable -> Unit
+                }
+                outcome.response
+            }
         }
         val tier = codeAssist?.currentTier?.name?.takeIf { it.isNotBlank() }
             ?: codeAssist?.currentTier?.id?.takeIf { it.isNotBlank() }
 
         val summary = try {
             val response = httpClient.postJson(summaryQuotaUrl(), projectBody(project), headers)
-            when {
-                response.statusCode == 401 || response.statusCode == 403 ->
-                    return authRequired(response.statusCode)
-                response.statusCode in 200..299 -> decode<AntigravityQuotaSummaryDto>(response.body)
+            when (response.statusCode) {
+                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> return authRequired(response.statusCode)
+                in HTTP_SUCCESS_RANGE -> decode<AntigravityQuotaSummaryDto>(response.body)
                 else -> null
             }
-        } catch (_: Exception) {
+        } catch (_: IOException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         }
         if (summary != null && summary.hasKnownQuotaSummary()) {
@@ -69,6 +69,20 @@ class AntigravityQuotaClient(
 
         return fetchPerModelQuota(project, tier, headers)
     }
+
+    private suspend fun loadCodeAssist(headers: Map<String, String>): CodeAssistOutcome =
+        try {
+            val response = httpClient.postJson(loadCodeAssistUrl(), LOAD_CODE_ASSIST_BODY, headers)
+            when (response.statusCode) {
+                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> CodeAssistOutcome.Auth(response.statusCode)
+                in HTTP_SUCCESS_RANGE -> CodeAssistOutcome.Loaded(decode<CodeAssistResponse>(response.body))
+                else -> CodeAssistOutcome.Failed
+            }
+        } catch (_: IOException) {
+            CodeAssistOutcome.Failed
+        } catch (_: IllegalArgumentException) {
+            CodeAssistOutcome.Failed
+        }
 
     private suspend fun resolveProject(
         codeAssist: CodeAssistResponse?,
@@ -80,33 +94,27 @@ class AntigravityQuotaClient(
 
         val onboardedProject: String? = try {
             val response = httpClient.postJson(onboardUrl(), onboardBody(pickOnboardTier(codeAssist)), headers)
-            when {
-                response.statusCode == 401 || response.statusCode == 403 ->
-                    return ProjectResolution.Auth(response.statusCode)
-                response.statusCode in 200..299 -> decode<OnboardResponse>(response.body)
+            when (response.statusCode) {
+                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> return ProjectResolution.Auth(response.statusCode)
+                in HTTP_SUCCESS_RANGE -> decode<OnboardResponse>(response.body)
                 else -> null
             }?.response?.cloudaicompanionProject?.value?.takeIf { it.isNotBlank() }
-        } catch (_: Exception) {
+        } catch (_: IOException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         }
         if (onboardedProject != null) return ProjectResolution.Found(onboardedProject)
 
         repeat(PROJECT_POLL_ATTEMPTS) {
             delay(PROJECT_POLL_DELAY_MS)
-            val body = try {
-                val response = httpClient.postJson(loadCodeAssistUrl(), LOAD_CODE_ASSIST_BODY, headers)
-                when {
-                    response.statusCode == 401 || response.statusCode == 403 ->
-                        return ProjectResolution.Auth(response.statusCode)
-                    response.statusCode in 200..299 -> response.body
-                    else -> null
-                }
-            } catch (_: Exception) {
-                null
+            when (val polled = loadCodeAssist(headers)) {
+                is CodeAssistOutcome.Auth -> return ProjectResolution.Auth(polled.statusCode)
+                is CodeAssistOutcome.Loaded -> polled.response?.cloudaicompanionProject?.value
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { return ProjectResolution.Found(it) }
+                CodeAssistOutcome.Failed -> Unit
             }
-            val project = body?.let { decode<CodeAssistResponse>(it) }?.cloudaicompanionProject?.value
-                ?.takeIf { it.isNotBlank() }
-            if (project != null) return ProjectResolution.Found(project)
         }
         return ProjectResolution.Unavailable
     }
@@ -118,17 +126,17 @@ class AntigravityQuotaClient(
     ): Result {
         val models = try {
             val response = httpClient.postJson(fetchAvailableModelsUrl(), projectBody(project), headers)
-            when {
-                response.statusCode == 401 || response.statusCode == 403 ->
-                    return authRequired(response.statusCode)
-                response.statusCode in 200..299 -> parseAvailableModels(response.body)
-                    ?: return decodeFailure()
+            when (response.statusCode) {
+                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> return authRequired(response.statusCode)
+                in HTTP_SUCCESS_RANGE -> parseAvailableModels(response.body) ?: return decodeFailure()
                 else -> return Result.Failure(
                     QuotaError.Network(diagnosticsDigest = "antigravity_http_${response.statusCode}"),
                 )
             }
-        } catch (_: Exception) {
+        } catch (_: IOException) {
             return Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_network_error"))
+        } catch (_: IllegalArgumentException) {
+            return Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_invalid_request"))
         }
         if (models.isEmpty()) {
             return Result.Success(tier = tier, summary = null, models = models)
@@ -141,17 +149,18 @@ class AntigravityQuotaClient(
 
         val buckets = try {
             val response = httpClient.postJson(retrieveQuotaUrl(), projectBody(project), headers)
-            when {
-                response.statusCode == 401 || response.statusCode == 403 ->
-                    return authRequired(response.statusCode)
-                response.statusCode in 200..299 -> decode<AntigravityQuotaResponseDto>(response.body)?.buckets
+            when (response.statusCode) {
+                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> return authRequired(response.statusCode)
+                in HTTP_SUCCESS_RANGE -> decode<AntigravityQuotaResponseDto>(response.body)?.buckets
                     ?: return decodeFailure()
                 else -> return Result.Failure(
                     QuotaError.Network(diagnosticsDigest = "antigravity_http_${response.statusCode}"),
                 )
             }
-        } catch (_: Exception) {
+        } catch (_: IOException) {
             return Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_network_error"))
+        } catch (_: IllegalArgumentException) {
+            return Result.Failure(QuotaError.Network(diagnosticsDigest = "antigravity_invalid_request"))
         }
         if (buckets.none { it.remainingFraction != null }) {
             return Result.Success(tier = tier, summary = null, models = emptyList())
@@ -258,6 +267,12 @@ class AntigravityQuotaClient(
 
     private fun retrieveQuotaUrl(): String = "$baseUrl/v1internal:retrieveUserQuota"
 
+    private sealed interface CodeAssistOutcome {
+        data class Loaded(val response: CodeAssistResponse?) : CodeAssistOutcome
+        data class Auth(val statusCode: Int) : CodeAssistOutcome
+        data object Failed : CodeAssistOutcome
+    }
+
     private sealed interface ProjectResolution {
         data class Found(val project: String) : ProjectResolution
         data object Unavailable : ProjectResolution
@@ -323,5 +338,8 @@ class AntigravityQuotaClient(
         private const val ALL_FULL_PLACEHOLDER_FRACTION = 0.999
         private const val PROJECT_POLL_ATTEMPTS = 5
         private const val PROJECT_POLL_DELAY_MS = 2_000L
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val HTTP_FORBIDDEN = 403
+        private val HTTP_SUCCESS_RANGE = 200..299
     }
 }

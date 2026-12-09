@@ -1,6 +1,7 @@
 package com.kmnexus.codexmeter.providers.codex.network
 
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
+import com.kmnexus.codexmeter.core.network.sanitizeHeaderValue
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
 import com.kmnexus.codexmeter.providers.codex.dto.CodexUsageResponseDto
 import java.io.IOException
@@ -29,14 +30,10 @@ class CodexUsageClient(
             )
         }
 
-        val headers = buildMap {
-            put(AUTHORIZATION_HEADER, "Bearer $accessToken")
-            put(ACCEPT_HEADER, APPLICATION_JSON)
-            put(USER_AGENT_HEADER, userAgent)
-            accountId
-                ?.takeIf { it.isNotBlank() }
-                ?.let { put(ACCOUNT_ID_HEADER, it) }
-        }
+        val headers = buildHeaders(accessToken, accountId)
+            ?: return Result.Failure(
+                QuotaError.Network(diagnosticsDigest = "codex_usage_invalid_request"),
+            )
 
         val response = try {
             httpClient.get(
@@ -66,6 +63,25 @@ class CodexUsageClient(
             else -> Result.Failure(
                 QuotaError.Network(diagnosticsDigest = "codex_usage_http_${response.statusCode}"),
             )
+        }
+    }
+
+    private fun buildHeaders(
+        accessToken: String,
+        accountId: String?,
+    ): Map<String, String>? {
+        val sanitizedToken = sanitizeHeaderValue(accessToken)
+        val sanitizedAccountId = sanitizeHeaderValue(accountId)
+        val hasInvalidAccountId = !accountId.isNullOrBlank() && sanitizedAccountId == null
+        return if (sanitizedToken == null || hasInvalidAccountId) {
+            null
+        } else {
+            buildMap {
+                put(AUTHORIZATION_HEADER, "Bearer $sanitizedToken")
+                put(ACCEPT_HEADER, APPLICATION_JSON)
+                put(USER_AGENT_HEADER, userAgent)
+                sanitizedAccountId?.let { put(ACCOUNT_ID_HEADER, it) }
+            }
         }
     }
 
@@ -106,7 +122,8 @@ class CodexUsageClient(
 
     companion object {
         const val DEFAULT_ENDPOINT_URL = "https://chatgpt.com/backend-api/wham/usage"
-        const val DEFAULT_USER_AGENT = "CodexMeter/0.1.0"
+        val DEFAULT_USER_AGENT: String
+            get() = ProviderHttpClient.defaultUserAgent()
 
         private const val AUTHORIZATION_HEADER = "Authorization"
         private const val ACCEPT_HEADER = "Accept"

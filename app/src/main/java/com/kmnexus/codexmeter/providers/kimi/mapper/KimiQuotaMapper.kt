@@ -23,7 +23,7 @@ object KimiQuotaMapper {
         source: QuotaSnapshotSource,
     ): QuotaSnapshot {
         val usage = dto.codingUsage()
-            ?: return emptySnapshot(localAccountId, fetchedAt, source)
+            ?: return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
 
         val windows = buildList {
             usage.limits.firstOrNull()?.let { rate ->
@@ -54,11 +54,11 @@ object KimiQuotaMapper {
         }
 
         if (windows.isEmpty()) {
-            return emptySnapshot(localAccountId, fetchedAt, source)
+            return emptySnapshot(localAccountId, providerAccountId, fetchedAt, source)
         }
 
         return QuotaSnapshot(
-            snapshotId = SnapshotId("kimi_${fetchedAt}"),
+            snapshotId = SnapshotId("kimi_${localAccountId.value}-${fetchedAt}"),
             providerId = KIMI_PROVIDER_ID,
             localAccountId = localAccountId,
             providerAccountId = providerAccountId,
@@ -89,7 +89,7 @@ object KimiQuotaMapper {
             null
         }
         val availability = when {
-            limit == 0 -> QuotaWindowAvailability.Missing
+            limit <= 0 -> QuotaWindowAvailability.Missing
             remaining != null && remaining <= 0 -> QuotaWindowAvailability.Depleted
             used >= limit -> QuotaWindowAvailability.Depleted
             else -> QuotaWindowAvailability.Available
@@ -129,13 +129,14 @@ object KimiQuotaMapper {
 
     private fun emptySnapshot(
         localAccountId: LocalAccountId,
+        providerAccountId: ProviderAccountId?,
         fetchedAt: Instant,
         source: QuotaSnapshotSource,
     ): QuotaSnapshot = QuotaSnapshot(
-        snapshotId = SnapshotId("kimi_empty_${fetchedAt}"),
+        snapshotId = SnapshotId("kimi_empty_${localAccountId.value}-${fetchedAt}"),
         providerId = KIMI_PROVIDER_ID,
         localAccountId = localAccountId,
-        providerAccountId = null,
+        providerAccountId = providerAccountId,
         fetchedAt = fetchedAt,
         source = source,
         planType = null,

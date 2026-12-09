@@ -18,7 +18,7 @@ class ZaiBalanceClientDecodeTest {
     @Before fun setUp() = server.start()
     @After fun tearDown() = server.close()
 
-    private fun client() = ZaiBalanceClient(ProviderHttpClient())
+    private fun client() = ZaiBalanceClient(ProviderHttpClient(), allowInsecureBaseUrlForTests = true)
     private fun baseUrl() = server.url("/").toString()
 
     @Test
@@ -48,7 +48,7 @@ class ZaiBalanceClientDecodeTest {
         val body = """{"code":1001,"msg":"Header中未收到Authorization参数，无法进行身份验证。","success":false}"""
         server.enqueue(MockResponse.Builder().code(200).body(body).build())
 
-        val result = client().fetchBalance(apiKey = "", baseUrl = baseUrl())
+        val result = client().fetchBalance(apiKey = "unauthenticated.key", baseUrl = baseUrl())
 
         assertTrue((result as ZaiBalanceClient.Result.Failure).error is QuotaError.AuthRequired)
     }

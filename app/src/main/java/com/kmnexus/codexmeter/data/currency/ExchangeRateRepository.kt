@@ -1,5 +1,6 @@
 package com.kmnexus.codexmeter.data.currency
 
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.domain.currency.ExchangeRates
 import java.time.Duration
 import java.time.Instant
@@ -26,7 +27,7 @@ class ExchangeRateRepository(
             val age = Duration.between(cached.fetchedAt, now)
             if (!age.isNegative && age < staleAfter) return
         }
-        val fresh = runCatching { fetch() }.getOrNull() ?: return
+        val fresh = suspendRunCatching { fetch() }.getOrNull() ?: return
         cache.write(fresh)
     }
 }

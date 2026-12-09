@@ -72,6 +72,7 @@ fun QmLiquidGlassSurface(
                         isDark = isDark,
                     )
                 },
+                onRelease = { view -> view.release() },
                 modifier = Modifier.matchParentSize(),
             )
         }
@@ -200,7 +201,10 @@ private fun LiquidGlassFallback(
                 endY = 1.2f + sheenHeight,
             ),
             topLeft = Offset(1.2f, 1.2f),
-            size = androidx.compose.ui.geometry.Size(size.width - 2.4f, sheenHeight),
+            size = androidx.compose.ui.geometry.Size(
+                width = (size.width - 2.4f).coerceAtLeast(0f),
+                height = sheenHeight.coerceAtLeast(0f),
+            ),
             cornerRadius = CornerRadius(radiusPx, radiusPx),
         )
         if (role == LiquidGlassSurfaceRole.Navigation) {
@@ -208,8 +212,8 @@ private fun LiquidGlassFallback(
                 color = Color.White.copy(alpha = if (isDark) 0.05f else 0.10f),
                 topLeft = Offset(1.8.dp.toPx(), 1.8.dp.toPx()),
                 size = androidx.compose.ui.geometry.Size(
-                    width = size.width - 3.6.dp.toPx(),
-                    height = size.height - 3.6.dp.toPx(),
+                    width = (size.width - 3.6.dp.toPx()).coerceAtLeast(0f),
+                    height = (size.height - 3.6.dp.toPx()).coerceAtLeast(0f),
                 ),
                 cornerRadius = CornerRadius(radiusPx * 0.92f, radiusPx * 0.92f),
             )
@@ -224,8 +228,8 @@ private fun LiquidGlassFallback(
                 color = strokeCool.copy(alpha = if (isDark) 0.26f else 0.48f),
                 topLeft = Offset(1.6.dp.toPx(), 1.6.dp.toPx()),
                 size = androidx.compose.ui.geometry.Size(
-                    width = size.width - 3.2.dp.toPx(),
-                    height = size.height - 3.2.dp.toPx(),
+                    width = (size.width - 3.2.dp.toPx()).coerceAtLeast(0f),
+                    height = (size.height - 3.2.dp.toPx()).coerceAtLeast(0f),
                 ),
                 style = Stroke(width = 0.8.dp.toPx()),
                 cornerRadius = CornerRadius(radiusPx * 0.94f, radiusPx * 0.94f),
@@ -239,6 +243,10 @@ private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
     private val sourceView = LiquidGlassSourceView(context)
     private val glassView = LiquidGlassView(context)
     private var bound = false
+    private var bindFailed = false
+    private var lastRole: LiquidGlassSurfaceRole? = null
+    private var lastCornerRadiusPx: Float = Float.NaN
+    private var lastIsDark: Boolean? = null
 
     init {
         clipChildren = false
@@ -286,6 +294,12 @@ private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
         cornerRadiusPx: Float,
         isDark: Boolean,
     ) {
+        if (lastRole == role && lastCornerRadiusPx == cornerRadiusPx && lastIsDark == isDark) {
+            return
+        }
+        lastRole = role
+        lastCornerRadiusPx = cornerRadiusPx
+        lastIsDark = isDark
         val density = resources.displayMetrics.density.coerceAtLeast(1f)
         alpha = when (role) {
             LiquidGlassSurfaceRole.Hero -> 0.54f
@@ -347,19 +361,41 @@ private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
         bindWhenLaidOut()
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        bindWhenLaidOut()
+    }
+
     private fun bindWhenLaidOut() {
-        if (width > 0 && height > 0) {
+        val hasBounds = width > 0 && height > 0
+        val canBind = !bound && !bindFailed && isHardwareAccelerated
+        if (!hasBounds || !canBind) {
+            return
+        }
+        try {
             glassView.bind(sourceContainer)
             bound = true
-        } else if (!bound) {
-            post { bindWhenLaidOut() }
+        } catch (_: RuntimeException) {
+            bindFailed = true
+            visibility = GONE
         }
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
+        if (width != oldWidth || height != oldHeight) {
+            bound = false
+            bindWhenLaidOut()
+        }
+    }
+
+    fun release() {
         bound = false
-        bindWhenLaidOut()
+        bindFailed = false
+        lastRole = null
+        lastCornerRadiusPx = Float.NaN
+        lastIsDark = null
+        removeAllViews()
     }
 }
 

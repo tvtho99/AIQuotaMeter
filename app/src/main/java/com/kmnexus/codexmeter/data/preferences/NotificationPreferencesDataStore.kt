@@ -1,11 +1,14 @@
 package com.kmnexus.codexmeter.data.preferences
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -37,17 +40,25 @@ class NotificationPreferencesDataStore(
             if (stored[Keys.THRESHOLD_SEMANTICS_VERSION] == CURRENT_THRESHOLD_SEMANTICS_VERSION) {
                 stored
             } else {
-                dataStore.edit { it.migrateThresholdSemantics() }
+                dataStore.edit { mutable ->
+                    if (mutable[Keys.THRESHOLD_SEMANTICS_VERSION] != CURRENT_THRESHOLD_SEMANTICS_VERSION) {
+                        mutable.migrateThresholdSemantics()
+                    }
+                }
             }
         }.let { stored ->
             migrateNotificationAccountSelection(stored)
         }
-        val caution = preferences[Keys.CAUTION_THRESHOLD]
-            ?.coerceIn(CAUTION_THRESHOLD_RANGE)
-            ?: DEFAULT_CAUTION_THRESHOLD
-        val warning = preferences[Keys.WARNING_THRESHOLD]
-            ?.takeIf { it in WARNING_THRESHOLD_RANGE && it < caution }
-            ?: DEFAULT_WARNING_THRESHOLD.coerceAtMost(caution - 1)
+        val (caution, warning) = normalizedRemainingThresholds(
+            caution = preferences[Keys.CAUTION_THRESHOLD],
+            warning = preferences[Keys.WARNING_THRESHOLD],
+        )
+        val (balanceCaution, balanceWarning) = normalizedBalanceThresholds(
+            rawCaution = preferences[Keys.BALANCE_CAUTION_THRESHOLD_DOUBLE]
+                ?: preferences[Keys.BALANCE_CAUTION_THRESHOLD]?.toDouble(),
+            rawWarning = preferences[Keys.BALANCE_WARNING_THRESHOLD_DOUBLE]
+                ?: preferences[Keys.BALANCE_WARNING_THRESHOLD]?.toDouble(),
+        )
 
         return NotificationPreferences(
             statusNotificationEnabled = preferences[Keys.STATUS_NOTIFICATION_ENABLED] ?: true,
@@ -56,10 +67,12 @@ class NotificationPreferencesDataStore(
             cautionThreshold = caution,
             warningThreshold = warning,
             limitThreshold = LIMIT_THRESHOLD,
-            balanceCautionThreshold = (preferences[Keys.BALANCE_CAUTION_THRESHOLD] ?: DEFAULT_BALANCE_CAUTION_THRESHOLD.toFloat()).toDouble(),
-            balanceWarningThreshold = (preferences[Keys.BALANCE_WARNING_THRESHOLD] ?: DEFAULT_BALANCE_WARNING_THRESHOLD.toFloat()).toDouble(),
-            backgroundRefreshIntervalMinutes = preferences[Keys.BACKGROUND_REFRESH_INTERVAL_MINUTES]
-                ?: DEFAULT_REFRESH_INTERVAL_MINUTES,
+            balanceCautionThreshold = balanceCaution,
+            balanceWarningThreshold = balanceWarning,
+            backgroundRefreshIntervalMinutes = (
+                preferences[Keys.BACKGROUND_REFRESH_INTERVAL_MINUTES]
+                    ?: DEFAULT_REFRESH_INTERVAL_MINUTES
+                ).coerceAtLeast(0),
             persistentNotificationAccount = preferences.toPersistentNotificationAccount(),
             persistentNotificationWindowId = preferences[Keys.PERSISTENT_NOTIFICATION_WINDOW_ID]
                 ?.takeIf { it.isNotBlank() }
@@ -69,20 +82,30 @@ class NotificationPreferencesDataStore(
                 .orEmpty()
                 .mapNotNull(::decodeAccountQuotaAlertSetting)
                 .toMap(),
+            backgroundRefreshEnabled = preferences[Keys.BACKGROUND_REFRESH_ENABLED] ?: true,
         )
     }
 
     override suspend fun updateNotificationPreferences(preferences: NotificationPreferences) {
+        val (balanceCaution, balanceWarning) = normalizedBalanceThresholds(
+            rawCaution = preferences.balanceCautionThreshold,
+            rawWarning = preferences.balanceWarningThreshold,
+        )
         dataStore.edit { stored ->
             stored[Keys.STATUS_NOTIFICATION_ENABLED] = preferences.statusNotificationEnabled
             stored[Keys.QUOTA_ALERTS_ENABLED] = preferences.quotaAlertsEnabled
             stored[Keys.ACCOUNT_ERRORS_ENABLED] = preferences.accountErrorsEnabled
             stored[Keys.CAUTION_THRESHOLD] = preferences.cautionThreshold
             stored[Keys.WARNING_THRESHOLD] = preferences.warningThreshold
-            stored[Keys.BALANCE_CAUTION_THRESHOLD] = preferences.balanceCautionThreshold.toFloat()
-            stored[Keys.BALANCE_WARNING_THRESHOLD] = preferences.balanceWarningThreshold.toFloat()
-            stored[Keys.BACKGROUND_REFRESH_INTERVAL_MINUTES] = preferences.backgroundRefreshIntervalMinutes
+            stored[Keys.BALANCE_CAUTION_THRESHOLD_DOUBLE] = balanceCaution
+            stored[Keys.BALANCE_WARNING_THRESHOLD_DOUBLE] = balanceWarning
+            stored.remove(Keys.BALANCE_CAUTION_THRESHOLD)
+            stored.remove(Keys.BALANCE_WARNING_THRESHOLD)
+            stored[Keys.BACKGROUND_REFRESH_INTERVAL_MINUTES] =
+                preferences.backgroundRefreshIntervalMinutes.coerceAtLeast(0)
+            stored[Keys.BACKGROUND_REFRESH_ENABLED] = preferences.backgroundRefreshEnabled
             stored[Keys.THRESHOLD_SEMANTICS_VERSION] = CURRENT_THRESHOLD_SEMANTICS_VERSION
+            stored[Keys.NOTIFICATION_ACCOUNT_MIGRATION_DONE] = true
             val notificationAccount = preferences.persistentNotificationAccount
             if (notificationAccount == null) {
                 stored.remove(Keys.PERSISTENT_NOTIFICATION_PROVIDER_ID)
@@ -142,15 +165,39 @@ class NotificationPreferencesDataStore(
         return safeCaution to safeWarning
     }
 
+    private fun normalizedBalanceThresholds(rawCaution: Double?, rawWarning: Double?): Pair<Double, Double> {
+        val caution = rawCaution
+            ?.takeIf { it.isFinite() && it > ZERO_BALANCE }
+            ?: DEFAULT_BALANCE_CAUTION_THRESHOLD
+        val warning = rawWarning
+            ?.takeIf { it.isFinite() && it > ZERO_BALANCE && it < caution }
+            ?: DEFAULT_BALANCE_WARNING_THRESHOLD.takeIf { it < caution }
+            ?: (caution * FALLBACK_BALANCE_WARNING_RATIO)
+        return if (warning > ZERO_BALANCE && warning < caution) {
+            caution to warning
+        } else {
+            DEFAULT_BALANCE_CAUTION_THRESHOLD to DEFAULT_BALANCE_WARNING_THRESHOLD
+        }
+    }
+
     private suspend fun migrateNotificationAccountSelection(stored: Preferences): Preferences {
-        if (stored.toPersistentNotificationAccount() != null) return stored
+        if (stored[Keys.NOTIFICATION_ACCOUNT_MIGRATION_DONE] == true) return stored
+        if (stored.toPersistentNotificationAccount() != null) {
+            return dataStore.edit { mutable ->
+                mutable[Keys.NOTIFICATION_ACCOUNT_MIGRATION_DONE] = true
+            }
+        }
         val hasDefaultSelection = stored[CurrentAccountPreferences.Keys.CURRENT_PROVIDER_ID]
             ?.isNotBlank() == true &&
             stored[CurrentAccountPreferences.Keys.CURRENT_LOCAL_ACCOUNT_ID]
                 ?.isNotBlank() == true
         if (!hasDefaultSelection) return stored
         return dataStore.edit { mutable ->
-            if (mutable.toPersistentNotificationAccount() != null) return@edit
+            if (mutable[Keys.NOTIFICATION_ACCOUNT_MIGRATION_DONE] == true) return@edit
+            if (mutable.toPersistentNotificationAccount() != null) {
+                mutable[Keys.NOTIFICATION_ACCOUNT_MIGRATION_DONE] = true
+                return@edit
+            }
             val defaultProviderId = mutable[CurrentAccountPreferences.Keys.CURRENT_PROVIDER_ID]
                 ?.takeIf { it.isNotBlank() }
                 ?: return@edit
@@ -159,6 +206,7 @@ class NotificationPreferencesDataStore(
                 ?: return@edit
             mutable[Keys.PERSISTENT_NOTIFICATION_PROVIDER_ID] = defaultProviderId
             mutable[Keys.PERSISTENT_NOTIFICATION_LOCAL_ACCOUNT_ID] = defaultLocalAccountId
+            mutable[Keys.NOTIFICATION_ACCOUNT_MIGRATION_DONE] = true
         }
     }
 
@@ -198,10 +246,13 @@ class NotificationPreferencesDataStore(
         private const val CURRENT_THRESHOLD_SEMANTICS_VERSION = 2
         private const val ACCOUNT_ALERT_SEPARATOR = "\u001F"
         private const val ACCOUNT_ALERT_FIELD_COUNT = 4
+        private const val ZERO_BALANCE = 0.0
+        private const val FALLBACK_BALANCE_WARNING_RATIO = 0.2
 
         fun create(file: File): NotificationPreferencesDataStore =
             NotificationPreferencesDataStore(
                 PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
                     produceFile = { file },
                 ),
             )
@@ -215,8 +266,12 @@ class NotificationPreferencesDataStore(
         val WARNING_THRESHOLD = intPreferencesKey("notification_warning_threshold")
         val BALANCE_CAUTION_THRESHOLD = floatPreferencesKey("balance_caution_threshold")
         val BALANCE_WARNING_THRESHOLD = floatPreferencesKey("balance_warning_threshold")
+        val BALANCE_CAUTION_THRESHOLD_DOUBLE = doublePreferencesKey("balance_caution_threshold_double")
+        val BALANCE_WARNING_THRESHOLD_DOUBLE = doublePreferencesKey("balance_warning_threshold_double")
         val BACKGROUND_REFRESH_INTERVAL_MINUTES = intPreferencesKey("background_refresh_interval_minutes")
+        val BACKGROUND_REFRESH_ENABLED = booleanPreferencesKey("background_refresh_enabled")
         val THRESHOLD_SEMANTICS_VERSION = intPreferencesKey("notification_threshold_semantics_version")
+        val NOTIFICATION_ACCOUNT_MIGRATION_DONE = booleanPreferencesKey("notification_account_migration_done")
         val PERSISTENT_NOTIFICATION_PROVIDER_ID = stringPreferencesKey("persistent_notification_provider_id")
         val PERSISTENT_NOTIFICATION_LOCAL_ACCOUNT_ID = stringPreferencesKey("persistent_notification_local_account_id")
         val PERSISTENT_NOTIFICATION_WINDOW_ID = stringPreferencesKey("persistent_notification_window_id")

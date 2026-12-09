@@ -8,6 +8,7 @@ import com.kmnexus.codexmeter.domain.quota.QuotaSnapshot
 import com.kmnexus.codexmeter.domain.quota.QuotaSnapshotSource
 import com.kmnexus.codexmeter.providers.SessionImporter
 import com.kmnexus.codexmeter.providers.ValidatedSessionImport
+import com.kmnexus.codexmeter.providers.common.auth.toSafeImporterMessageKey
 import com.kmnexus.codexmeter.providers.cursor.mapper.CursorUsageMapper
 import com.kmnexus.codexmeter.providers.cursor.network.CursorUsageClient
 import com.kmnexus.codexmeter.providers.cursor.session.CursorSessionPayload
@@ -29,11 +30,7 @@ class CursorSessionImporter(
 
         return when (usageResult) {
             is CursorUsageClient.Result.Failure ->
-                Result.failure(
-                    RuntimeException(
-                        "Cursor usage fetch failed: ${usageResult.error.safeMessageKey}",
-                    ),
-                )
+                Result.failure(RuntimeException(usageResult.error.toSafeImporterMessageKey()))
 
             is CursorUsageClient.Result.Success -> {
                 val now = clock.instant()

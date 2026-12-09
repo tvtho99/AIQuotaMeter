@@ -244,6 +244,11 @@ class Cm10R3LateWriteTest {
     )
 
     private class LateWriteHarness(val case: Case) {
+        init {
+            org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication())
+                .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+
         private val ctx: Context = RuntimeEnvironment.getApplication()
         private val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val db = Room.inMemoryDatabaseBuilder(ctx, CodexMeterDatabase::class.java)

@@ -20,9 +20,12 @@ internal object WidgetStatusGlowRenderer {
         widthDp: Float = DEFAULT_WIDTH_DP,
         heightDp: Float = DEFAULT_HEIGHT_DP,
     ): Bitmap {
-        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-        val width = max(1, (widthDp * density).roundToInt())
-        val height = max(1, (heightDp * density).roundToInt())
+        val density = context.resources.displayMetrics.density
+            .sanitizeBound(MIN_DENSITY, MAX_DENSITY, MIN_DENSITY)
+        val safeWidthDp = widthDp.sanitizeBound(MIN_DIMENSION_DP, MAX_DIMENSION_DP, DEFAULT_WIDTH_DP)
+        val safeHeightDp = heightDp.sanitizeBound(MIN_DIMENSION_DP, MAX_DIMENSION_DP, DEFAULT_HEIGHT_DP)
+        val width = max(MIN_BITMAP_PX, (safeWidthDp * density).roundToInt()).coerceAtMost(MAX_BITMAP_PX)
+        val height = max(MIN_BITMAP_PX, (safeHeightDp * density).roundToInt()).coerceAtMost(MAX_BITMAP_PX)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val style = styleSpec(tone)
@@ -143,8 +146,17 @@ internal object WidgetStatusGlowRenderer {
     private fun withAlpha(argb: Int, alpha: Int): Int =
         (argb and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
 
+    private fun Float.sanitizeBound(min: Float, max: Float, fallback: Float): Float =
+        if (isFinite()) coerceIn(min, max) else fallback
+
     private const val DEFAULT_WIDTH_DP = 9f
     private const val DEFAULT_HEIGHT_DP = 44f
+    private const val MIN_DENSITY = 1f
+    private const val MAX_DENSITY = 8f
+    private const val MIN_DIMENSION_DP = 1f
+    private const val MAX_DIMENSION_DP = 256f
+    private const val MIN_BITMAP_PX = 1
+    private const val MAX_BITMAP_PX = 1024
 }
 
 internal data class WidgetStatusGlowStyle(

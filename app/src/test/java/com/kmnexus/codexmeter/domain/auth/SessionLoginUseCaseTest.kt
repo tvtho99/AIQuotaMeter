@@ -5,14 +5,18 @@ import com.kmnexus.codexmeter.core.concurrency.VersionedStateGuard
 import com.kmnexus.codexmeter.data.local.db.CodexMeterDatabase
 import com.kmnexus.codexmeter.data.preferences.CurrentAccountSelection
 import com.kmnexus.codexmeter.data.preferences.CurrentAccountStore
+import com.kmnexus.codexmeter.data.repository.toEntity
+import com.kmnexus.codexmeter.data.secure.FakeSecureSessionStore
+import com.kmnexus.codexmeter.data.secure.ProviderSessionEnvelope
 import com.kmnexus.codexmeter.domain.model.LocalAccountId
 import com.kmnexus.codexmeter.domain.model.ProviderAccount
+import com.kmnexus.codexmeter.domain.model.ProviderAccountId
 import com.kmnexus.codexmeter.domain.model.ProviderId
 import com.kmnexus.codexmeter.domain.model.SnapshotId
 import com.kmnexus.codexmeter.domain.quota.QuotaSnapshot
 import com.kmnexus.codexmeter.domain.quota.QuotaSnapshotSource
+import com.kmnexus.codexmeter.notification.NotificationTargetBoundary
 import com.kmnexus.codexmeter.providers.SessionImportRouter
-import com.kmnexus.codexmeter.data.secure.ProviderSessionEnvelope
 import com.kmnexus.codexmeter.providers.SessionImporter
 import com.kmnexus.codexmeter.providers.ValidatedSessionImport
 import java.time.Clock
@@ -141,10 +145,59 @@ class SessionLoginUseCaseTest {
         }
     }
 
+    @Test
+    fun `import sanitizes control characters and bounds display name length`() = runTest {
+        withUseCase(initialSelection = null) { useCase, _, _ ->
+            val rawLabel = "  My\u0000\n" + "a".repeat(120)
+            val saved = useCase.importApiKey(
+                providerId = providerId,
+                providerDisplayName = "DeepSeek",
+                apiKey = "sk-first",
+                label = rawLabel,
+            ).getOrThrow()
+
+            assertEquals(80, saved.displayName.length)
+            assert(saved.displayName.startsWith("Mya"))
+            assert(saved.displayName.none { it.isISOControl() })
+        }
+    }
+
+    @Test
+    fun `relogin rejects mismatched provider account id`() = runTest {
+        val mismatchedImporter = object : SessionImporter by successImporter {
+            override suspend fun importFromApiKey(
+                apiKey: String,
+                account: ProviderAccount,
+                apiBaseUrl: String?,
+            ): Result<ValidatedSessionImport> = Result.success(
+                ValidatedSessionImport(
+                    snapshot(account.localAccountId).copy(providerAccountId = ProviderAccountId("other-sub")),
+                    envelope(account).copy(providerAccountId = "other-sub"),
+                ),
+            )
+        }
+        withUseCase(initialSelection = null, importer = mismatchedImporter) { useCase, _, database ->
+            val existing = ProviderAccount.createNew(
+                localAccountId = LocalAccountId("deepseek-1"),
+                providerId = providerId,
+                providerAccountId = ProviderAccountId("expected-sub"),
+                displayName = "DeepSeek",
+                now = fixedClock.instant(),
+            )
+            database.providerAccountDao().upsert(existing.toEntity())
+
+            val result = useCase.reloginApiKey(localAccountId = existing.localAccountId, apiKey = "sk-other")
+
+            assert(result.isFailure)
+            assertEquals("error_account_mismatch", result.exceptionOrNull()?.message)
+        }
+    }
+
     // --- helpers ----------------------------------------------------------------------------
 
     private suspend fun withUseCase(
         initialSelection: CurrentAccountSelection?,
+        importer: SessionImporter = successImporter,
         block: suspend (SessionLoginUseCase, RecordingCurrentAccountStore, CodexMeterDatabase) -> Unit,
     ) {
         val database = Room.inMemoryDatabaseBuilder(
@@ -152,7 +205,7 @@ class SessionLoginUseCaseTest {
             CodexMeterDatabase::class.java,
         ).build()
         val store = RecordingCurrentAccountStore(initialSelection)
-        val router = SessionImportRouter(mapOf(providerId to successImporter))
+        val router = SessionImportRouter(mapOf(providerId to importer))
         val useCase = SessionLoginUseCase(
             importRouter = router,
             database = database,
@@ -161,6 +214,8 @@ class SessionLoginUseCaseTest {
             currentAccountStore = store,
             stateGuard = VersionedStateGuard(),
             clock = fixedClock,
+            notificationTargetBoundary = NotificationTargetBoundary(),
+            secureSessionStore = FakeSecureSessionStore(),
         )
         try {
             block(useCase, store, database)

@@ -35,7 +35,6 @@ import com.kmnexus.codexmeter.domain.account.AccountListUseCase
 import com.kmnexus.codexmeter.domain.account.AccountRenameUseCase
 import com.kmnexus.codexmeter.domain.account.DefaultAccountSelectUseCase
 import com.kmnexus.codexmeter.domain.account.AccountSwitchRefreshRequester
-import com.kmnexus.codexmeter.domain.auth.ApiKeyLoginUseCase
 import com.kmnexus.codexmeter.domain.auth.SessionLoginUseCase
 import com.kmnexus.codexmeter.domain.auth.DeviceCodeLoginController
 import com.kmnexus.codexmeter.domain.auth.DeviceCodeLoginDiagnosticsReader
@@ -150,6 +149,7 @@ import com.kmnexus.codexmeter.widget.WidgetDeletedAccountStateCleaner
 import com.kmnexus.codexmeter.widget.WidgetQuotaStateUpdater
 import com.kmnexus.codexmeter.widget.WidgetQuotaStateLoader
 import com.kmnexus.codexmeter.ui.home.HomeTrendHistoryLoader
+import java.security.GeneralSecurityException
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -160,8 +160,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 class AppContainer private constructor(
@@ -205,16 +204,17 @@ class AppContainer private constructor(
     suspend fun activeQuotaRefreshAccounts(): List<ProviderAccount> =
         currentAccountStore.activeAccounts()
 
-    val accountRefreshAllUseCase: AccountRefreshAllUseCase
-        get() = AccountRefreshAllUseCase {
-            MultiAccountRefreshRunner(
-                refreshCoordinator = refreshCoordinator,
-                exchangeRateRefresher = exchangeRateRefresher,
-            ).refresh(
-                accounts = currentAccountStore.manuallyRefreshableAccounts(),
-                trigger = RefreshTrigger.Manual,
-            )
-        }
+    private val multiAccountRefreshRunner = MultiAccountRefreshRunner(
+        refreshCoordinator = refreshCoordinator,
+        exchangeRateRefresher = exchangeRateRefresher,
+    )
+
+    val accountRefreshAllUseCase: AccountRefreshAllUseCase = AccountRefreshAllUseCase {
+        multiAccountRefreshRunner.refresh(
+            accounts = currentAccountStore.manuallyRefreshableAccounts(),
+            trigger = RefreshTrigger.Manual,
+        )
+    }
 
     companion object {
         fun create(context: Context): AppContainer {
@@ -230,9 +230,7 @@ class AppContainer private constructor(
             val appearancePreferences = AppearancePreferences.create(
                 file = appContext.preferencesDataStoreFile(APPEARANCE_PREFERENCES_FILE_NAME),
             )
-            val initialThemeMode = runBlocking {
-                appearancePreferences.themeMode.first()
-            }
+            val initialThemeMode = ThemeMode.SYSTEM
             val retentionPreferences = RetentionPreferences(currentAccountPreferences.dataStore)
             val notificationPreferences = NotificationPreferencesDataStore(currentAccountPreferences.dataStore)
             val primaryQuotaWindowPreferences = PrimaryQuotaWindowPreferences(currentAccountPreferences.dataStore)
@@ -243,6 +241,7 @@ class AppContainer private constructor(
                 notificationSink = AndroidNotificationSink(appContext),
             )
             val httpClient = ProviderHttpClient()
+            val noRetryHttpClient = httpClient.withNoRetry()
             val usageClient = CodexUsageClient(httpClient)
             val sessionStore = FileSecureSessionStore(
                 directory = appContext.filesDir.resolve(SESSION_DIRECTORY_NAME),
@@ -293,7 +292,7 @@ class AppContainer private constructor(
             val codexRefreshProvider = CodexRefreshProvider(
                 sessionStore = sessionStore,
                 sessionCipher = sessionCipher,
-                tokenRefresh = CodexTokenRefresh(CodexTokenRefresher(httpClient)::refresh),
+                tokenRefresh = CodexTokenRefresh(CodexTokenRefresher(noRetryHttpClient)::refresh),
                 usageFetcher = CodexUsageFetcher(usageClient::fetchUsage),
                 clock = clock,
             )
@@ -348,7 +347,7 @@ class AppContainer private constructor(
             )
             val claudeUsageClient = ClaudeUsageClient(httpClient)
             val claudeTokenClient = OAuthTokenClient(
-                httpClient = httpClient,
+                httpClient = noRetryHttpClient,
                 // Anthropic OAuth: console.anthropic.com/v1/oauth/token 404s; exchange via claude.ai (ADR-0004).
                 tokenEndpoint = "https://claude.ai/v1/oauth/token",
                 clientId = "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
@@ -365,7 +364,7 @@ class AppContainer private constructor(
             )
             val antigravityQuotaClient = AntigravityQuotaClient(httpClient)
             val antigravityTokenClient = OAuthTokenClient(
-                httpClient = httpClient,
+                httpClient = noRetryHttpClient,
                 tokenEndpoint = "https://oauth2.googleapis.com/token",
                 clientId = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
                 clientSecret = BuildConfig.ANTIGRAVITY_OAUTH_CLIENT_SECRET,
@@ -380,8 +379,8 @@ class AppContainer private constructor(
             )
             val grokSessionCipher = AesGcmGrokSessionCipher(payloadCipher)
             val grokBillingClient = GrokBillingClient(httpClient)
-            // xAI rotates refresh tokens per grant; keep default ProviderHttpClient.noRetry() (ADR-0004).
-            val grokTokenRefresher = GrokTokenRefresher()
+            // xAI rotates refresh tokens per grant; disable connection-failure replay (ADR-0004).
+            val grokTokenRefresher = GrokTokenRefresher(httpClient = noRetryHttpClient)
             val grokRefreshProvider = GrokRefreshProvider(
                 sessionStore = sessionStore,
                 sessionCipher = grokSessionCipher,
@@ -699,7 +698,7 @@ class AppContainer private constructor(
                         codexDeviceCodeClient.pollAuthorization(challenge)
                 },
                 tokenExchanger = CodexDeviceCodeLoginUseCase.TokenExchanger(
-                    CodexOAuthTokenExchanger(httpClient)::exchange,
+                    CodexOAuthTokenExchanger(httpClient.withNoRetry())::exchange,
                 ),
                 sessionImporter = object : CodexDeviceCodeLoginUseCase.SessionImporter {
                     override suspend fun prepareDeviceCodeSession(
@@ -741,6 +740,11 @@ class AppContainer private constructor(
                     ): GrokSessionImporter.PreparedImport =
                         grokSessionImporter.prepareDeviceCodeSession(oauthToken, identity, tokenEndpoint)
 
+                    override suspend fun validatePreparedDeviceCodeSession(
+                        preparedImport: GrokSessionImporter.PreparedImport,
+                    ): GrokSessionImporter.PreparedImport =
+                        grokSessionImporter.validatePreparedDeviceCodeSession(preparedImport)
+
                     override suspend fun commitPreparedDeviceCodeSession(
                         preparedImport: GrokSessionImporter.PreparedImport,
                         allowNewRow: Boolean,
@@ -779,9 +783,13 @@ class AppContainer private constructor(
                 provider = refreshProvider,
                 snapshotStore = RoomQuotaSnapshotStore(database.quotaSnapshotDao()),
                 attemptStore = RoomRefreshAttemptStore(database.refreshAttemptDao()),
-                accountStatusStore = RoomRefreshAccountStatusStore(database.providerAccountDao()),
+                accountStatusStore = RoomRefreshAccountStatusStore(
+                    providerAccountDao = database.providerAccountDao(),
+                    database = database,
+                    notificationTargetBoundary = notificationTargetBoundary,
+                ),
                 attemptIdProvider = AttemptIdProvider {
-                    RefreshAttemptId("periodic-${UUID.randomUUID()}")
+                    RefreshAttemptId("attempt-${UUID.randomUUID()}")
                 },
                 currentQuotaStatePublisher = notificationOnlyPublisher,
                 primaryQuotaWindowPreferenceReader = primaryQuotaWindowPreferences,
@@ -813,6 +821,7 @@ class AppContainer private constructor(
                 primaryQuotaWindowPreferenceReader = primaryQuotaWindowPreferences,
                 clock = clock,
                 stateGuard = sharedStateGuard,
+                notificationPreferenceReader = notificationPreferences,
             )
             val postSelectionRefreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             val accountMutationRepository = AccountMutationRepository(
@@ -834,6 +843,7 @@ class AppContainer private constructor(
                 refreshScope = postSelectionRefreshScope,
                 stateGuard = sharedStateGuard,
                 notificationTargetBoundary = notificationTargetBoundary,
+                notificationPreferenceReader = notificationPreferences,
             )
             val homeRefreshUseCase = HomeRefreshCoordinatorUseCase(
                 currentAccountStore = currentQuotaRefreshAccountStore,
@@ -1014,6 +1024,7 @@ private class CodexSessionEnvelopeFactory(
 private val CODEX_PROVIDER_ID = ProviderId("codex")
 private val GROK_PROVIDER_ID = ProviderId("grok")
 private const val GROK_SESSION_SCHEMA_VERSION = 1
+private const val GROK_DECRYPT_ERROR_MESSAGE = "Unable to decrypt Grok session."
 
 private class AesGcmGrokSessionCipher(
     private val payloadCipher: PayloadCipher,
@@ -1024,12 +1035,20 @@ private class AesGcmGrokSessionCipher(
     }
 
     override fun decrypt(envelope: ProviderSessionEnvelope): Result<GrokSessionPayload> =
-        runCatching {
-            json.decodeFromString<GrokSessionPayload>(
-                payloadCipher
-                    .decrypt(envelope.payloadCiphertext, envelope.payloadNonce)
-                    .decodeToString(),
+        try {
+            Result.success(
+                json.decodeFromString<GrokSessionPayload>(
+                    payloadCipher
+                        .decrypt(envelope.payloadCiphertext, envelope.payloadNonce)
+                        .decodeToString(),
+                ),
             )
+        } catch (_: GeneralSecurityException) {
+            Result.failure(IllegalStateException(GROK_DECRYPT_ERROR_MESSAGE))
+        } catch (_: SerializationException) {
+            Result.failure(IllegalStateException(GROK_DECRYPT_ERROR_MESSAGE))
+        } catch (_: IllegalArgumentException) {
+            Result.failure(IllegalStateException(GROK_DECRYPT_ERROR_MESSAGE))
         }
 
     override fun encrypt(

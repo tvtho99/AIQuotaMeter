@@ -39,6 +39,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -269,13 +272,20 @@ private fun BalanceStepperRow(
     onDecrement: () -> Unit,
     onIncrement: () -> Unit,
 ) {
+    val title = stringResource(titleResId)
+    val decreaseDescription = "$title ${stringResource(R.string.settings_threshold_decrease)}"
+    val increaseDescription = "$title ${stringResource(R.string.settings_threshold_increase)}"
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(CodexMeterSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = stringResource(titleResId) + "  " + stringResource(R.string.settings_balance_amount_format, currencySymbol, value.toInt()),
+            text = title + "  " + stringResource(
+                R.string.settings_balance_amount_format,
+                currencySymbol,
+                value.toInt(),
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = color,
             modifier = Modifier.weight(1f),
@@ -284,10 +294,20 @@ private fun BalanceStepperRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(CodexMeterSpacing.sm),
         ) {
-            OutlinedButton(onClick = onDecrement, shape = CircleShape, contentPadding = StepperButtonPadding) {
+            OutlinedButton(
+                onClick = onDecrement,
+                modifier = Modifier.semantics { contentDescription = decreaseDescription },
+                shape = CircleShape,
+                contentPadding = StepperButtonPadding,
+            ) {
                 Text(text = "−")
             }
-            OutlinedButton(onClick = onIncrement, shape = CircleShape, contentPadding = StepperButtonPadding) {
+            OutlinedButton(
+                onClick = onIncrement,
+                modifier = Modifier.semantics { contentDescription = increaseDescription },
+                shape = CircleShape,
+                contentPadding = StepperButtonPadding,
+            ) {
                 Text(text = "+")
             }
         }
@@ -431,15 +451,25 @@ internal fun ThresholdSlider(
     color: Color,
     onValueChange: (Int) -> Unit,
 ) {
+    var draftValue by remember(value) { mutableFloatStateOf(value.toFloat()) }
     Column(verticalArrangement = Arrangement.spacedBy(CodexMeterSpacing.xs)) {
         Text(
-            text = stringResource(R.string.settings_threshold_value_format, stringResource(titleResId), value),
+            text = stringResource(
+                R.string.settings_threshold_value_format,
+                stringResource(titleResId),
+                draftValue.toInt(),
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = color,
         )
         Slider(
-            value = value.toFloat(),
-            onValueChange = { onValueChange(it.toInt()) },
+            value = draftValue,
+            onValueChange = { draftValue = it },
+            onValueChangeFinished = {
+                val committed = draftValue.toInt()
+                draftValue = value.toFloat()
+                onValueChange(committed)
+            },
             valueRange = valueRange,
             colors = SliderDefaults.colors(
                 thumbColor = Color.White,

@@ -2,14 +2,19 @@ package com.kmnexus.codexmeter.notification
 
 import android.app.PendingIntent
 import com.kmnexus.codexmeter.R
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 
 class DeviceCodeLoginNotificationOrchestrator(
     private val providerDisplayName: String = DEFAULT_PROVIDER_DISPLAY_NAME,
+    private val clock: Clock = Clock.systemUTC(),
 ) {
     fun waitingForAuthorization(
         attemptId: String,
         userCode: String,
         verificationUri: String,
+        expiresAt: Instant? = null,
     ): NotificationRequest =
         NotificationRequest(
             notificationId = NotificationOrchestrator.AUTH_LOGIN_NOTIFICATION_ID,
@@ -38,6 +43,9 @@ class DeviceCodeLoginNotificationOrchestrator(
                     ),
                 ),
             ),
+            timeoutAfterMillis = expiresAt?.let {
+                Duration.between(clock.instant(), it).toMillis().coerceAtLeast(MIN_TIMEOUT_MILLIS)
+            },
         )
 
     fun connected(accountDisplayName: String?): NotificationRequest =
@@ -117,27 +125,43 @@ class DeviceCodeLoginNotificationOrchestrator(
         const val AUTH_LOGIN_CONTENT_REQUEST_CODE = 41
         const val AUTH_LOGIN_COPY_REQUEST_CODE = 42
         const val CONNECTED_TIMEOUT_MILLIS = 5_000L
+        const val MIN_TIMEOUT_MILLIS = 1L
     }
 }
 
-open class DeviceCodeLoginNotificationRegistry {
+open class DeviceCodeLoginNotificationRegistry(
+    private val clock: Clock = Clock.systemUTC(),
+) {
     private var latestAttemptId: String? = null
     private var latestUserCode: String? = null
+    private var latestExpiresAt: Instant? = null
 
     @Synchronized
-    fun updateLatest(attemptId: String, userCode: String) {
+    fun updateLatest(
+        attemptId: String,
+        userCode: String,
+        expiresAt: Instant? = null,
+    ) {
         latestAttemptId = attemptId
         latestUserCode = userCode
+        latestExpiresAt = expiresAt
     }
 
     @Synchronized
-    fun codeForAttempt(attemptId: String?): String? =
-        latestUserCode.takeIf { attemptId != null && attemptId == latestAttemptId }
+    fun codeForAttempt(attemptId: String?): String? {
+        val expiresAt = latestExpiresAt
+        val expired = expiresAt != null && !clock.instant().isBefore(expiresAt)
+        if (expired) {
+            clear()
+        }
+        return latestUserCode.takeIf { !expired && attemptId != null && attemptId == latestAttemptId }
+    }
 
     @Synchronized
     fun clear() {
         latestAttemptId = null
         latestUserCode = null
+        latestExpiresAt = null
     }
 }
 

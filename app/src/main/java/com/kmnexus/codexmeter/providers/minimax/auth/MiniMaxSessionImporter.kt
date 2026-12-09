@@ -1,5 +1,6 @@
 package com.kmnexus.codexmeter.providers.minimax.auth
 
+import com.kmnexus.codexmeter.core.network.canonicalAllowedOrigin
 import com.kmnexus.codexmeter.data.secure.PayloadCipher
 import com.kmnexus.codexmeter.data.secure.ProviderSessionEnvelope
 import com.kmnexus.codexmeter.domain.model.ProviderAccount
@@ -8,6 +9,7 @@ import com.kmnexus.codexmeter.domain.quota.QuotaSnapshot
 import com.kmnexus.codexmeter.domain.quota.QuotaSnapshotSource
 import com.kmnexus.codexmeter.providers.SessionImporter
 import com.kmnexus.codexmeter.providers.ValidatedSessionImport
+import com.kmnexus.codexmeter.providers.common.auth.toSafeImporterMessageKey
 import com.kmnexus.codexmeter.providers.minimax.mapper.MiniMaxUsageMapper
 import com.kmnexus.codexmeter.providers.minimax.network.MiniMaxUsageClient
 import com.kmnexus.codexmeter.providers.minimax.session.MiniMaxSessionPayload
@@ -18,6 +20,7 @@ class MiniMaxSessionImporter(
     private val usageClient: MiniMaxUsageClient,
     private val payloadCipher: PayloadCipher,
     private val clock: Clock = Clock.systemUTC(),
+    internal val allowInsecureBaseUrlForTests: Boolean = false,
 ) : SessionImporter {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -26,16 +29,18 @@ class MiniMaxSessionImporter(
         account: ProviderAccount,
         apiBaseUrl: String?,
     ): Result<ValidatedSessionImport> {
-        val baseUrl = apiBaseUrl ?: MiniMaxUsageClient.DEFAULT_BASE_URL
+        val rawBaseUrl = apiBaseUrl ?: MiniMaxUsageClient.DEFAULT_BASE_URL
+        val baseUrl = if (allowInsecureBaseUrlForTests) {
+            rawBaseUrl
+        } else {
+            canonicalAllowedOrigin(rawBaseUrl, MiniMaxUsageClient.ALLOWED_ORIGINS)
+                ?: return Result.failure(RuntimeException("error_network"))
+        }
         val usageResult = usageClient.fetchUsage(apiKey, baseUrl)
 
         return when (usageResult) {
             is MiniMaxUsageClient.Result.Failure ->
-                Result.failure(
-                    RuntimeException(
-                        "MiniMax usage fetch failed: ${usageResult.error.safeMessageKey}",
-                    ),
-                )
+                Result.failure(RuntimeException(usageResult.error.toSafeImporterMessageKey()))
 
             is MiniMaxUsageClient.Result.Success -> {
                 val now = clock.instant()

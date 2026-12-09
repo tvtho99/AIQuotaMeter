@@ -6,4 +6,7 @@ import kotlinx.serialization.Serializable
 data class KimiCodeSessionPayload(
     val apiKey: String,
     val apiBaseUrl: String? = null,
-)
+) {
+    override fun toString(): String =
+        "KimiCodeSessionPayload(apiKey=[REDACTED], apiBaseUrl=$apiBaseUrl)"
+}

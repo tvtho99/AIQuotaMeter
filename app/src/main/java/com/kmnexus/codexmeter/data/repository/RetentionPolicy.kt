@@ -59,16 +59,21 @@ class RetentionCleanupRepository(
         now: Instant,
     ): RetentionCleanupResult {
         val plan = RetentionPolicy.forPreference(preference).evaluate(now)
-        val cutoffMillis = plan.deleteHistoryBefore?.toEpochMilli()
+        val cutoff = plan.deleteHistoryBefore
             ?: return RetentionCleanupResult(
                 deletedQuotaSnapshots = 0,
                 deletedRefreshAttempts = 0,
             )
+        val cutoffMillis = cutoff.toEpochMilli()
+        val cutoffIso = cutoff.toString()
 
         return database.withTransaction {
+            val deletedSnapshots = database.quotaSnapshotDao().deleteFetchedBefore(cutoffMillis)
+            val deletedAttempts = database.refreshAttemptDao().deleteStartedBefore(cutoffMillis)
+            database.alertStateDao().deleteResetBefore(cutoffIso = cutoffIso)
             RetentionCleanupResult(
-                deletedQuotaSnapshots = database.quotaSnapshotDao().deleteFetchedBefore(cutoffMillis),
-                deletedRefreshAttempts = database.refreshAttemptDao().deleteStartedBefore(cutoffMillis),
+                deletedQuotaSnapshots = deletedSnapshots,
+                deletedRefreshAttempts = deletedAttempts,
             )
         }
     }

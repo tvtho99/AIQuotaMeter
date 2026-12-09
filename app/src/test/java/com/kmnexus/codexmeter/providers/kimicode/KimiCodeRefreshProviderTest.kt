@@ -52,7 +52,7 @@ class KimiCodeRefreshProviderTest {
     )
 
     private fun refreshProvider() = KimiCodeRefreshProvider(
-        client = KimiCodeUsageClient(ProviderHttpClient()),
+        client = KimiCodeUsageClient(ProviderHttpClient(), allowInsecureBaseUrlForTests = true),
         sessionStore = sessionStore,
         payloadCipher = PassthroughPayloadCipher(),
         clock = clock,
@@ -110,7 +110,7 @@ class KimiCodeRefreshProviderTest {
         val snapshot = (result as com.kmnexus.codexmeter.refresh.ProviderRefreshResult.Success).snapshot
         assertEquals("kimi_code", snapshot.providerId.value)
         assertEquals(QuotaSnapshotSource.ManualRefresh, snapshot.source)
-        assertEquals("kimi_code_${now}", snapshot.snapshotId.value)
+        assertEquals("kimi_code_local-1-${now}", snapshot.snapshotId.value)
         assertEquals(1, snapshot.windows.size)
         val request = server.takeRequest()
         assertEquals("Bearer test-key", request.headers["Authorization"])
@@ -157,9 +157,10 @@ class KimiCodeSessionImporterTest {
     )
 
     private fun importer() = com.kmnexus.codexmeter.providers.kimicode.auth.KimiCodeSessionImporter(
-        usageClient = KimiCodeUsageClient(ProviderHttpClient()),
+        usageClient = KimiCodeUsageClient(ProviderHttpClient(), allowInsecureBaseUrlForTests = true),
         payloadCipher = PassthroughPayloadCipher(),
         clock = clock,
+        allowInsecureBaseUrlForTests = true,
     )
 
     private fun okEnqueue() {

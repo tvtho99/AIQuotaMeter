@@ -2,6 +2,7 @@ package com.kmnexus.codexmeter.data.repository
 
 import androidx.room.withTransaction
 import com.kmnexus.codexmeter.core.concurrency.VersionedStateGuard
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.data.local.db.CodexMeterDatabase
 import com.kmnexus.codexmeter.data.preferences.CurrentAccountSelection
 import com.kmnexus.codexmeter.data.preferences.CurrentAccountStore
@@ -14,6 +15,8 @@ import com.kmnexus.codexmeter.domain.model.ProviderId
 import com.kmnexus.codexmeter.domain.settings.NotificationAccountSelection
 import com.kmnexus.codexmeter.domain.settings.NotificationPreferenceStore
 import com.kmnexus.codexmeter.notification.NotificationTargetBoundary
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 class AccountDeletionRepository(
     private val database: CodexMeterDatabase,
@@ -105,28 +108,30 @@ class AccountDeletionRepository(
     }
 
     private suspend fun compensateDeleteFailure(context: DeleteCompensationContext) {
-        context.deletedAccountStateCleanup?.let { cleanup ->
-            runCatching { cleanup.restore() }
-        }
-        context.sessionBeforeDelete?.let { envelopeBeforeDelete ->
-            runCatching {
-                notificationTargetBoundary.serialize {
-                    val current = secureSessionStore.load(
-                        providerId = context.providerId,
-                        localAccountId = context.localAccountId,
-                    )
-                    if (current == null) {
-                        secureSessionStore.save(envelopeBeforeDelete)
+        withContext(NonCancellable) {
+            context.deletedAccountStateCleanup?.let { cleanup ->
+                suspendRunCatching { cleanup.restore() }
+            }
+            context.sessionBeforeDelete?.let { envelopeBeforeDelete ->
+                suspendRunCatching {
+                    notificationTargetBoundary.serialize {
+                        val current = secureSessionStore.load(
+                            providerId = context.providerId,
+                            localAccountId = context.localAccountId,
+                        )
+                        if (current == null) {
+                            secureSessionStore.save(envelopeBeforeDelete)
+                        }
                     }
                 }
             }
-        }
-        context.selectionRollback?.let { rollback ->
-            runCatching {
-                notificationTargetBoundary.serialize {
-                    val current = currentAccountStore.currentAccountSelection()
-                    if (current == rollback.nextSelection) {
-                        currentAccountStore.updateCurrentAccountSelection(rollback.previousSelection)
+            context.selectionRollback?.let { rollback ->
+                suspendRunCatching {
+                    notificationTargetBoundary.serialize {
+                        val current = currentAccountStore.currentAccountSelection()
+                        if (current == rollback.nextSelection) {
+                            currentAccountStore.updateCurrentAccountSelection(rollback.previousSelection)
+                        }
                     }
                 }
             }
@@ -151,22 +156,32 @@ class AccountDeletionRepository(
         localAccountId: LocalAccountId,
     ) {
         val store = notificationPreferenceStore ?: return
-        runCatching {
+        suspendRunCatching {
             notificationTargetBoundary.serialize {
                 val preferences = store.notificationPreferences()
                 val bound = preferences.persistentNotificationAccount
-                if (bound?.providerId != providerId || bound.localAccountId != localAccountId) {
+                val isBoundDeleted = bound?.providerId == providerId && bound.localAccountId == localAccountId
+                val filteredAlertSettings = preferences.accountQuotaAlertSettings.filterKeys { key ->
+                    key.providerId != providerId || key.localAccountId != localAccountId
+                }
+                val removedAlertSettings = filteredAlertSettings.size != preferences.accountQuotaAlertSettings.size
+                if (!isBoundDeleted && !removedAlertSettings) {
                     return@serialize
                 }
-                val fallback = currentAccountStore.currentAccountSelection()
+                val updatedBinding = if (isBoundDeleted) {
+                    currentAccountStore.currentAccountSelection()?.let {
+                        NotificationAccountSelection(
+                            providerId = it.providerId,
+                            localAccountId = it.localAccountId,
+                        )
+                    }
+                } else {
+                    bound
+                }
                 store.updateNotificationPreferences(
                     preferences.copy(
-                        persistentNotificationAccount = fallback?.let {
-                            NotificationAccountSelection(
-                                providerId = it.providerId,
-                                localAccountId = it.localAccountId,
-                            )
-                        },
+                        persistentNotificationAccount = updatedBinding,
+                        accountQuotaAlertSettings = filteredAlertSettings,
                     ),
                 )
             }
@@ -188,6 +203,7 @@ class AccountDeletionRepository(
         providerAccountDao
             .listByProvider(providerId.value)
             .filterNot { it.localAccountId == deletedLocalAccountId.value }
+            .filterNot { it.status.equals(DELETED_STATUS, ignoreCase = true) }
             .firstOrNull()
             ?.let { account ->
                 return CurrentAccountSelection(
@@ -197,7 +213,7 @@ class AccountDeletionRepository(
             }
         return providerAccountDao.listAll()
             .filterNot { it.localAccountId == deletedLocalAccountId.value }
-            .filterNot { it.status == "deleted" }
+            .filterNot { it.status.equals(DELETED_STATUS, ignoreCase = true) }
             .firstOrNull()
             ?.let { account ->
                 CurrentAccountSelection(
@@ -205,6 +221,10 @@ class AccountDeletionRepository(
                     localAccountId = LocalAccountId(account.localAccountId),
                 )
             }
+    }
+
+    private companion object {
+        const val DELETED_STATUS = "deleted"
     }
 }
 

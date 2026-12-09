@@ -101,10 +101,8 @@ fun QuotaWindow.hasDisplayableValue(): Boolean =
 
 internal fun QuotaWindow.canAlert(): Boolean = when {
     !availability.isPresentable -> false
-    displayKind == QuotaWindowDisplayKind.Balance -> {
-        val amount = balanceAmount?.toDoubleOrNull() ?: 0.0
-        amount > 0.0
-    }
+    displayKind == QuotaWindowDisplayKind.Balance ->
+        balanceAmount?.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true
     displayKind == QuotaWindowDisplayKind.UsageCount -> {
         usedCount != null && limitCount != null && usedCount > 0
     }

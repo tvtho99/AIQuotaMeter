@@ -51,6 +51,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kmnexus.codexmeter.R
 import com.kmnexus.codexmeter.app.NotificationWindowChoicesLoader
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.domain.account.AccountListUseCase
 import com.kmnexus.codexmeter.domain.account.NoopAccountListUseCase
 import com.kmnexus.codexmeter.domain.model.QuotaWindowId
@@ -116,7 +117,10 @@ fun SettingsRoute(
     val clipboardManager = context.getSystemService(ClipboardManager::class.java)
     val coroutineScope = rememberCoroutineScope()
     val diagnosticsClipboardLabel = stringResource(R.string.settings_diagnostics_clipboard_label)
-    var pendingPermissionTarget by remember { mutableStateOf<SettingsNotificationPermissionTarget?>(null) }
+    var pendingPermissionTargetName by rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingPermissionTarget = pendingPermissionTargetName?.let { name ->
+        SettingsNotificationPermissionTarget.entries.firstOrNull { it.name == name }
+    }
     var batteryOptimizationIgnored by remember { mutableStateOf(context.isIgnoringBatteryOptimizations()) }
     // System dialog always returns RESULT_CANCELED; re-read PowerManager on return.
     val batteryOptimizationLauncher = rememberLauncherForActivityResult(
@@ -140,7 +144,7 @@ fun SettingsRoute(
             }
             null -> Unit
         }
-        pendingPermissionTarget = null
+        pendingPermissionTargetName = null
     }
     LaunchedEffect(viewModel) {
         viewModel.loadSettings()
@@ -160,7 +164,7 @@ fun SettingsRoute(
                 requestedEnabled = requestedEnabled,
             )
         ) {
-            pendingPermissionTarget = target
+            pendingPermissionTargetName = target.name
         } else {
             when (target) {
                 SettingsNotificationPermissionTarget.StatusNotification ->
@@ -207,10 +211,11 @@ fun SettingsRoute(
         onDiagnosticsToggle = viewModel::toggleDiagnosticsExpanded,
         onDiagnosticsCopyClick = {
             coroutineScope.launch {
-                val copyModel = viewModel.copyDiagnostics()
-                clipboardManager.setPrimaryClip(
-                    ClipData.newPlainText(diagnosticsClipboardLabel, copyModel.text),
-                )
+                suspendRunCatching { viewModel.copyDiagnostics() }.onSuccess { copyModel ->
+                    clipboardManager?.setPrimaryClip(
+                        ClipData.newPlainText(diagnosticsClipboardLabel, copyModel.text),
+                    )
+                }
             }
         },
         onDiagnosticsRecheckClick = viewModel::requestDiagnosticsRecheck,
@@ -241,7 +246,7 @@ fun SettingsRoute(
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             },
             onDismiss = {
-                pendingPermissionTarget = null
+                pendingPermissionTargetName = null
             },
         )
     }
@@ -419,8 +424,15 @@ internal fun SettingsItemText(@StringRes titleResId: Int, @StringRes description
 }
 
 @Composable
-internal fun OptionColumn(content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(CodexMeterSpacing.sm), content = content)
+internal fun OptionColumn(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(CodexMeterSpacing.sm),
+        content = content,
+    )
 }
 
 @Composable
@@ -538,7 +550,7 @@ private fun SettingsChoiceDialogContent(
             )
         },
         text = {
-            OptionColumn {
+            OptionColumn(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 when (dialog) {
                     SettingsChoiceDialog.NotificationAccount ->
                         uiState.persistentNotification.accountChoices.forEach { choice ->

@@ -12,6 +12,8 @@ import com.kmnexus.codexmeter.providers.antigravity.mapper.AntigravityQuotaMappe
 import com.kmnexus.codexmeter.providers.antigravity.network.AntigravityQuotaClient
 import com.kmnexus.codexmeter.providers.antigravity.session.AntigravitySessionPayload
 import com.kmnexus.codexmeter.providers.common.auth.OAuthTokenClient
+import com.kmnexus.codexmeter.providers.common.auth.safeTokenExpiresAtEpochSeconds
+import com.kmnexus.codexmeter.providers.common.auth.toSafeImporterMessageKey
 import java.time.Clock
 import kotlinx.serialization.json.Json
 
@@ -31,22 +33,20 @@ class AntigravitySessionImporter(
     ): Result<ValidatedSessionImport> {
         val tokens = when (val result = tokenClient.exchangeAuthorizationCode(code, verifier, redirectUri)) {
             is OAuthTokenClient.Result.Failure ->
-                return Result.failure(RuntimeException("Antigravity OAuth token exchange failed: ${result.error}"))
+                return Result.failure(RuntimeException(result.error.toSafeImporterMessageKey()))
             is OAuthTokenClient.Result.Success -> result.tokens
         }
 
         return when (val quotaResult = client.fetchQuota(tokens.accessToken)) {
             is AntigravityQuotaClient.Result.Failure ->
-                Result.failure(
-                    RuntimeException("Antigravity quota fetch failed: ${quotaResult.error.diagnosticsDigest}"),
-                )
+                Result.failure(RuntimeException(quotaResult.error.toSafeImporterMessageKey()))
 
             is AntigravityQuotaClient.Result.Success -> {
                 val now = clock.instant()
                 val payload = AntigravitySessionPayload(
                     accessToken = tokens.accessToken,
                     refreshToken = tokens.refreshToken,
-                    tokenExpiresAtEpochSeconds = tokens.expiresInSeconds?.let { now.epochSecond + it },
+                    tokenExpiresAtEpochSeconds = safeTokenExpiresAtEpochSeconds(now, tokens.expiresInSeconds),
                     planTier = quotaResult.tier,
                 )
                 val jsonBytes = json.encodeToString(AntigravitySessionPayload.serializer(), payload).encodeToByteArray()

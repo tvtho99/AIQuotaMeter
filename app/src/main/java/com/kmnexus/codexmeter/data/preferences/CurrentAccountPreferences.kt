@@ -1,9 +1,11 @@
 package com.kmnexus.codexmeter.data.preferences
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kmnexus.codexmeter.domain.model.LocalAccountId
 import com.kmnexus.codexmeter.domain.model.ProviderId
@@ -57,6 +59,7 @@ class CurrentAccountPreferences(
         fun create(file: File): CurrentAccountPreferences =
             CurrentAccountPreferences(
                 PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
                     produceFile = { file },
                 ),
             )

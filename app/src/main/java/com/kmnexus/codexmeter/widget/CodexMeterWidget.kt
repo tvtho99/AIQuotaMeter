@@ -49,6 +49,7 @@ import com.kmnexus.codexmeter.ui.navigation.CodexMeterRoute
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class CodexMeterWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Responsive(WidgetLayoutVariant.referenceSizes)
@@ -559,7 +560,8 @@ internal fun WidgetQuotaTone.statusGlowArgb(): Int =
     statusGlowColor().toArgb()
 
 private fun Instant.formatShortDateTime(context: Context): String {
-    val locale = context.resources.configuration.locales[0]
+    val locales = context.resources.configuration.locales
+    val locale = if (!locales.isEmpty) locales[0] else Locale.getDefault()
     val pattern = DateFormat.getBestDateTimePattern(locale, "Mdjm")
     return DateTimeFormatter.ofPattern(pattern, locale)
         .withZone(ZoneId.systemDefault())

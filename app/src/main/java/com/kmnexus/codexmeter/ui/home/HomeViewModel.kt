@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.kmnexus.codexmeter.R
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.domain.model.LocalAccountId
 import com.kmnexus.codexmeter.providers.ProviderRegistry
 import com.kmnexus.codexmeter.ui.quota.quotaWindowLabelRes
@@ -28,7 +29,6 @@ import com.kmnexus.codexmeter.domain.settings.NotificationPreferenceReader
 import com.kmnexus.codexmeter.domain.settings.NotificationPreferences
 import com.kmnexus.codexmeter.ui.providerPlanDisplayName
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -105,6 +105,8 @@ class HomeViewModel(
     private var trendLoadJob: Job? = null
     private var accountListLoadJob: Job? = null
     private var selectAccountJob: Job? = null
+    private var refreshJob: Job? = null
+    private var accountSelectionGeneration: Long = 0L
     private var manualRefreshSuccessCount = 0
 
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -140,23 +142,20 @@ class HomeViewModel(
         previousJob?.cancel()
         selectAccountJob = viewModelScope.launch {
             previousJob?.join()
-            val saved = try {
+            val saved = suspendRunCatching {
                 defaultAccountSelectUseCase.persistDefaultAccountSelection(providerId, localAccountId)
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
-                false
-            }
+            }.getOrDefault(false)
             if (!saved) {
                 return@launch
             }
+            accountSelectionGeneration += 1
+            refreshJob?.cancel()
             currentStateLoadJob?.join()
             loadCurrentState()
-            try {
+            val refreshed = suspendRunCatching {
                 defaultAccountSelectUseCase.refreshSelectedAccount(providerId, localAccountId)
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
+            }.isSuccess
+            if (!refreshed) {
                 return@launch
             }
             currentStateLoadJob?.join()
@@ -167,7 +166,7 @@ class HomeViewModel(
     private fun loadAccountChoices() {
         if (accountListLoadJob?.isActive == true) return
         accountListLoadJob = viewModelScope.launch {
-            val choices = try {
+            val choices = suspendRunCatching {
                 accountListUseCase.loadAccounts().accounts
                     .filterNot { it.status == AccountStatus.Deleted }
                     .map { account ->
@@ -180,35 +179,61 @@ class HomeViewModel(
                             providerIconResId = ProviderRegistry.iconFor(account.providerId),
                         )
                     }
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
-                emptyList()
-            }
+            }.getOrDefault(emptyList())
             _uiState.value = _uiState.value.copy(accountChoices = choices)
         }
     }
 
     fun refreshNow() {
+        if (refreshJob?.isActive == true) return
+        val generation = accountSelectionGeneration
+        val expectedAccountId = currentTrendAccountId
         _uiState.value = _uiState.value.copy(isRefreshing = true)
-        viewModelScope.launch {
-            loadNotificationPreferences()
-            val refreshedState = refreshUseCase.refreshCurrentState()
-            if (refreshedState.status.isRefreshSweepSuccess()) {
-                manualRefreshSuccessCount += 1
+        refreshJob = viewModelScope.launch {
+            var applied = false
+            try {
+                loadNotificationPreferences()
+                val refreshedState = suspendRunCatching {
+                    refreshUseCase.refreshCurrentState()
+                }.getOrNull()
+                val isCurrentSelection = accountSelectionGeneration == generation &&
+                    currentTrendAccountId == expectedAccountId &&
+                    (
+                        expectedAccountId == null ||
+                            refreshedState?.account == null ||
+                            refreshedState.account.localAccountId == expectedAccountId
+                        )
+                if (refreshedState != null && isCurrentSelection) {
+                    if (refreshedState.status.isRefreshSweepSuccess()) {
+                        manualRefreshSuccessCount += 1
+                    }
+                    updateCurrentQuotaState(refreshedState)
+                    applied = true
+                }
+            } finally {
+                if (!applied) {
+                    _uiState.value = _uiState.value.copy(isRefreshing = false)
+                }
             }
-            updateCurrentQuotaState(refreshedState)
         }
     }
 
     private suspend fun loadNotificationPreferences() {
-        runCatching {
+        suspendRunCatching {
             notificationPreferenceReader.notificationPreferences()
         }.onSuccess { preferences ->
             notificationPreferences = preferences
         }
-        currencyPreferences = currencyPreferenceReader.currencyPreferences()
-        exchangeRates = exchangeRateReader.currentRates()
+        suspendRunCatching {
+            currencyPreferenceReader.currencyPreferences()
+        }.onSuccess { preferences ->
+            currencyPreferences = preferences
+        }
+        suspendRunCatching {
+            exchangeRateReader.currentRates()
+        }.onSuccess { rates ->
+            exchangeRates = rates
+        }
     }
 
     internal suspend fun loadPreferencesForTest() {
@@ -218,13 +243,9 @@ class HomeViewModel(
     }
 
     private suspend fun loadPersistedCurrentStateOrNull(): CurrentQuotaState? =
-        try {
+        suspendRunCatching {
             currentQuotaStateLoader.loadCurrentState()
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (_: Exception) {
-            null
-        }
+        }.getOrNull()
 
     fun mapToUiState(
         state: CurrentQuotaState,
@@ -356,13 +377,9 @@ class HomeViewModel(
         val query = currentTrendQuery ?: return
         trendLoadJob?.cancel()
         trendLoadJob = viewModelScope.launch {
-            val points = try {
+            val points = suspendRunCatching {
                 trendHistoryLoader.loadTrend(accountId = accountId, query = query)
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
-                emptyList()
-            }
+            }.getOrDefault(emptyList())
             trendPointsByAccount[accountId] = points
             if (currentTrendAccountId == accountId) {
                 _uiState.value = _uiState.value.copy(
@@ -422,7 +439,8 @@ class HomeViewModel(
     private fun QuotaWindow.toQuotaStatus(): HomeQuotaStatus {
         if (!availability.isPresentable) return HomeQuotaStatus.Unavailable
         if (displayKind == QuotaWindowDisplayKind.Balance) {
-            val amount = balanceAmount?.toDoubleOrNull() ?: return HomeQuotaStatus.Unavailable
+            val amount = balanceAmount?.toDoubleOrNull()?.takeIf { it.isFinite() }
+                ?: return HomeQuotaStatus.Unavailable
             return when {
                 availability == QuotaWindowAvailability.Depleted -> HomeQuotaStatus.Exhausted
                 amount <= 0.0 -> HomeQuotaStatus.Exhausted

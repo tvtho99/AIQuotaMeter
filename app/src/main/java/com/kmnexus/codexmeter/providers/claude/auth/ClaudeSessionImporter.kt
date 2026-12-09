@@ -12,6 +12,8 @@ import com.kmnexus.codexmeter.providers.claude.mapper.ClaudeUsageMapper
 import com.kmnexus.codexmeter.providers.claude.network.ClaudeUsageClient
 import com.kmnexus.codexmeter.providers.claude.session.ClaudeSessionPayload
 import com.kmnexus.codexmeter.providers.common.auth.OAuthTokenClient
+import com.kmnexus.codexmeter.providers.common.auth.safeTokenExpiresAtEpochSeconds
+import com.kmnexus.codexmeter.providers.common.auth.toSafeImporterMessageKey
 import java.time.Clock
 import kotlinx.serialization.json.Json
 
@@ -33,20 +35,20 @@ class ClaudeSessionImporter(
         val state = code.substringAfter('#', "").takeIf { it.isNotBlank() }
         val tokens = when (val result = tokenClient.exchangeAuthorizationCode(rawCode, verifier, redirectUri, state)) {
             is OAuthTokenClient.Result.Failure ->
-                return Result.failure(RuntimeException("Claude OAuth token exchange failed: ${result.error}"))
+                return Result.failure(RuntimeException(result.error.toSafeImporterMessageKey()))
             is OAuthTokenClient.Result.Success -> result.tokens
         }
 
         return when (val usageResult = client.fetchUsage(tokens.accessToken)) {
             is ClaudeUsageClient.Result.Failure ->
-                Result.failure(RuntimeException("Claude usage fetch failed: ${usageResult.error.safeMessageKey}"))
+                Result.failure(RuntimeException(usageResult.error.toSafeImporterMessageKey()))
 
             is ClaudeUsageClient.Result.Success -> {
                 val now = clock.instant()
                 val payload = ClaudeSessionPayload(
                     accessToken = tokens.accessToken,
                     refreshToken = tokens.refreshToken,
-                    tokenExpiresAtEpochSeconds = tokens.expiresInSeconds?.let { now.epochSecond + it },
+                    tokenExpiresAtEpochSeconds = safeTokenExpiresAtEpochSeconds(now, tokens.expiresInSeconds),
                 )
                 val jsonBytes = json.encodeToString(ClaudeSessionPayload.serializer(), payload).encodeToByteArray()
                 val encrypted = payloadCipher.encrypt(jsonBytes)

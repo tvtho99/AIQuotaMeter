@@ -10,13 +10,31 @@ class CodexDeviceCodeLoginController(
     private val useCase: CodexDeviceCodeLoginUseCase,
     private val onSaved: suspend (CodexDeviceCodeLoginState.Saved) -> Unit = {},
 ) : DeviceCodeLoginController, DeviceCodeLoginDiagnosticsReader {
+    private val notifiedSavedAttemptIds = mutableSetOf<DeviceCodeLoginAttemptId>()
+
+    private suspend fun notifySavedOnce(saved: CodexDeviceCodeLoginState.Saved) {
+        val shouldNotify = synchronized(notifiedSavedAttemptIds) {
+            if (saved.attemptId in notifiedSavedAttemptIds) {
+                false
+            } else {
+                if (notifiedSavedAttemptIds.size >= MAX_TRACKED_SAVED_ATTEMPTS) {
+                    notifiedSavedAttemptIds.clear()
+                }
+                notifiedSavedAttemptIds.add(saved.attemptId)
+            }
+        }
+        if (shouldNotify) {
+            onSaved(saved)
+        }
+    }
+
     override suspend fun startLogin(): DeviceCodeLoginResult =
-        useCase.startLogin().toDeviceCodeLoginResult(onSaved)
+        useCase.startLogin().toDeviceCodeLoginResult(::notifySavedOnce)
 
     override suspend fun startRelogin(expectedProviderAccountId: String): DeviceCodeLoginResult =
         useCase.startLogin(
             CodexDeviceCodeLoginMode.Relogin(ProviderAccountId(expectedProviderAccountId)),
-        ).toDeviceCodeLoginResult(onSaved)
+        ).toDeviceCodeLoginResult(::notifySavedOnce)
 
     override suspend fun startRelogin(
         expectedProviderAccountId: String,
@@ -28,22 +46,26 @@ class CodexDeviceCodeLoginController(
                 expectedLocalAccountId = expectedLocalAccountId
                     ?.let { com.kmnexus.codexmeter.domain.model.LocalAccountId(it) },
             ),
-        ).toDeviceCodeLoginResult(onSaved)
+        ).toDeviceCodeLoginResult(::notifySavedOnce)
 
     override suspend fun confirmAddAccountFromMismatch(): DeviceCodeLoginResult =
-        useCase.confirmAddAccountFromMismatch().toDeviceCodeLoginResult(onSaved)
+        useCase.confirmAddAccountFromMismatch().toDeviceCodeLoginResult(::notifySavedOnce)
 
     override suspend fun pollLatest(): DeviceCodeLoginResult =
-        useCase.pollLatest().toDeviceCodeLoginResult(onSaved)
+        useCase.pollLatest().toDeviceCodeLoginResult(::notifySavedOnce)
 
     override suspend fun retryValidation(): DeviceCodeLoginResult =
-        useCase.retryValidation().toDeviceCodeLoginResult(onSaved)
+        useCase.retryValidation().toDeviceCodeLoginResult(::notifySavedOnce)
 
     override suspend fun cancelLatest(): DeviceCodeLoginResult =
-        useCase.cancelLatest().toDeviceCodeLoginResult(onSaved)
+        useCase.cancelLatest().toDeviceCodeLoginResult(::notifySavedOnce)
 
     override fun latestDeviceCodeLoginDiagnostics(): DeviceCodeLoginDiagnosticsSnapshot =
         useCase.currentState.toDeviceCodeLoginDiagnosticsSnapshot()
+
+    private companion object {
+        const val MAX_TRACKED_SAVED_ATTEMPTS = 64
+    }
 }
 
 private fun CodexDeviceCodeLoginState.toDeviceCodeLoginDiagnosticsSnapshot(): DeviceCodeLoginDiagnosticsSnapshot =

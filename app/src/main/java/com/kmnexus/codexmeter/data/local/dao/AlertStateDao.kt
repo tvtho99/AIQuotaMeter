@@ -38,6 +38,12 @@ interface AlertStateDao {
         localAccountId: String,
     ): Int
 
+    @Query(
+        "DELETE FROM " + ALERT_STATES_TABLE_NAME +
+            " WHERE reset_at != '' AND reset_at < :cutoffIso",
+    )
+    suspend fun deleteResetBefore(cutoffIso: String): Int
+
     @Query("DELETE FROM " + ALERT_STATES_TABLE_NAME)
     suspend fun deleteAll(): Int
 }

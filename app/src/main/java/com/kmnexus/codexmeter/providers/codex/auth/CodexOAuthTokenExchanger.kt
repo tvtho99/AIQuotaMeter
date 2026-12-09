@@ -3,6 +3,7 @@ package com.kmnexus.codexmeter.providers.codex.auth
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
 import com.kmnexus.codexmeter.providers.codex.session.CodexSessionPayload
+import com.kmnexus.codexmeter.providers.common.auth.safeTokenExpiresAtEpochSeconds
 import java.io.IOException
 import java.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -103,9 +104,7 @@ class CodexOAuthTokenExchanger(
                     accountId = accountId,
                     accountEmail = accountEmail,
                     lastRefresh = now,
-                    tokenExpiresAtEpochSeconds = response.expiresInSeconds
-                        ?.takeIf { it > 0 }
-                        ?.let { now.epochSecond + it },
+                    tokenExpiresAtEpochSeconds = safeTokenExpiresAtEpochSeconds(now, response.expiresInSeconds),
                 ),
             )
         } catch (_: SerializationException) {
@@ -180,7 +179,8 @@ class CodexOAuthTokenExchanger(
 
     companion object {
         const val DEFAULT_ENDPOINT_URL = CodexOAuthConfig.TOKEN_ENDPOINT_URL
-        const val DEFAULT_USER_AGENT = "CodexMeter/0.1.0"
+        val DEFAULT_USER_AGENT: String
+            get() = ProviderHttpClient.defaultUserAgent()
 
         private const val ACCEPT_HEADER = "Accept"
         private const val USER_AGENT_HEADER = "User-Agent"

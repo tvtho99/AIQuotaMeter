@@ -31,7 +31,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import com.kmnexus.codexmeter.ui.components.GlassPullToRefreshIndicator
@@ -51,7 +50,6 @@ import com.kmnexus.codexmeter.ui.theme.CodexMeterTheme
 import com.kmnexus.codexmeter.ui.theme.CodexMeterShapes
 import com.kmnexus.codexmeter.ui.theme.CodexMeterSpacing
 import com.kmnexus.codexmeter.ui.theme.CodexMeterTypography
-import kotlinx.coroutines.launch
 
 @Composable
 fun AccountRoute(
@@ -82,7 +80,6 @@ fun AccountRoute(
     onReloginAccount: (com.kmnexus.codexmeter.domain.model.ProviderId, LocalAccountId, String?) -> Unit = { _, _, _ -> },
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val coroutineScope = rememberCoroutineScope()
     LaunchedEffect(viewModel) {
         viewModel.loadAccounts()
     }
@@ -102,25 +99,13 @@ fun AccountRoute(
         },
         onAddAccountDismiss = viewModel::dismissAddAccount,
         onRenameClick = viewModel::requestRenameAccount,
-        onRenameConfirm = { id, name ->
-            coroutineScope.launch {
-                viewModel.renameAccount(id, name)
-            }
-        },
+        onRenameConfirm = viewModel::submitRenameAccount,
         onRenameDismiss = viewModel::cancelRename,
         onReloginClick = { id -> viewModel.selectRelogin(id) },
-        onQuotaAlertToggle = { id, windowId, enabled ->
-            coroutineScope.launch {
-                viewModel.setQuotaAlertEnabled(id, windowId, enabled)
-            }
-        },
+        onQuotaAlertToggle = viewModel::submitQuotaAlertEnabled,
         onDeleteClick = viewModel::requestDeleteAccount,
         onToggleExpanded = viewModel::toggleAccountExpanded,
-        onDeleteConfirm = {
-            coroutineScope.launch {
-                viewModel.confirmDelete()
-            }
-        },
+        onDeleteConfirm = viewModel::submitConfirmDelete,
         onDeleteDismiss = viewModel::cancelDelete,
     )
 }

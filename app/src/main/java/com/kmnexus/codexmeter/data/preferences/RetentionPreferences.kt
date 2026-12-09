@@ -1,9 +1,11 @@
 package com.kmnexus.codexmeter.data.preferences
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kmnexus.codexmeter.domain.settings.RetentionPreference
 import com.kmnexus.codexmeter.domain.settings.RetentionPreferenceStore
@@ -29,6 +31,7 @@ class RetentionPreferences(
         fun create(file: File): RetentionPreferences =
             RetentionPreferences(
                 PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
                     produceFile = { file },
                 ),
             )

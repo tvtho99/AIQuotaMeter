@@ -10,6 +10,7 @@ import com.kmnexus.codexmeter.domain.account.CurrentAccountStateRepublisher
 import com.kmnexus.codexmeter.domain.model.ProviderAccount
 import com.kmnexus.codexmeter.domain.quota.CurrentQuotaStateFactory
 import com.kmnexus.codexmeter.domain.settings.DefaultPrimaryQuotaWindowPreferenceReader
+import com.kmnexus.codexmeter.domain.settings.NotificationPreferenceReader
 import com.kmnexus.codexmeter.domain.settings.PrimaryQuotaWindowPreferenceReader
 import com.kmnexus.codexmeter.refresh.CurrentQuotaStatePublisher
 import java.time.Clock
@@ -25,13 +26,11 @@ internal class CurrentAccountQuotaStateRepublisher(
         DefaultPrimaryQuotaWindowPreferenceReader,
     private val clock: Clock = Clock.systemUTC(),
     private val stateGuard: VersionedStateGuard,
+    private val notificationPreferenceReader: NotificationPreferenceReader? = null,
 ) : CurrentAccountStateRepublisher {
     override suspend fun republishCurrentAccountState(account: ProviderAccount) {
         val epoch = stateGuard.captureReadToken(account.localAccountId)
-        val currentSelection = currentAccountReader.currentAccountSelection() ?: return
-        if (currentSelection.providerId != account.providerId ||
-            currentSelection.localAccountId != account.localAccountId
-        ) {
+        if (!matchesCurrentOrPinnedTarget(account)) {
             return
         }
 
@@ -51,7 +50,11 @@ internal class CurrentAccountQuotaStateRepublisher(
         stateGuard.commitIfFresh(
             epoch = epoch,
             selectedAccountIdProvider = {
-                currentAccountReader.currentAccountSelection()?.localAccountId
+                if (matchesCurrentOrPinnedTarget(account)) {
+                    account.localAccountId
+                } else {
+                    currentAccountReader.currentAccountSelection()?.localAccountId
+                }
             },
         ) {
             currentQuotaStatePublisher.publish(
@@ -64,5 +67,15 @@ internal class CurrentAccountQuotaStateRepublisher(
                 ),
             )
         }
+    }
+
+    private suspend fun matchesCurrentOrPinnedTarget(account: ProviderAccount): Boolean {
+        val currentSelection = currentAccountReader.currentAccountSelection()
+        val matchesCurrent = currentSelection?.providerId == account.providerId &&
+            currentSelection.localAccountId == account.localAccountId
+        if (matchesCurrent) return true
+        val pinnedSelection = notificationPreferenceReader?.notificationPreferences()?.persistentNotificationAccount
+        return pinnedSelection?.providerId == account.providerId &&
+            pinnedSelection.localAccountId == account.localAccountId
     }
 }

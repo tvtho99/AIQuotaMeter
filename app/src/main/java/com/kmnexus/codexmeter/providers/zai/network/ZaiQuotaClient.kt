@@ -1,9 +1,12 @@
 package com.kmnexus.codexmeter.providers.zai.network
 
 import com.kmnexus.codexmeter.core.network.ProviderHttpClient
+import com.kmnexus.codexmeter.core.network.canonicalAllowedOrigin
+import com.kmnexus.codexmeter.core.network.sanitizeHeaderValue
 import com.kmnexus.codexmeter.domain.refresh.QuotaError
 import com.kmnexus.codexmeter.providers.zai.dto.ZaiQuotaResponseDto
 import java.io.IOException
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -15,50 +18,71 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
-class ZaiQuotaClient(private val httpClient: ProviderHttpClient) {
+class ZaiQuotaClient(
+    private val httpClient: ProviderHttpClient,
+    internal val allowInsecureBaseUrlForTests: Boolean = false,
+) {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun fetchQuota(apiKey: String, baseUrl: String = DEFAULT_BASE_URL): Result {
-        val url = "${baseUrl.trimEnd('/')}$QUOTA_PATH"
-        val response = try {
-            httpClient.get(
-                url = url,
-                headers = mapOf("Authorization" to "Bearer $apiKey"),
-            )
-        } catch (_: IOException) {
-            return Result.Failure(
-                QuotaError.Network(diagnosticsDigest = "zai_network_error"),
-            )
+        val sanitizedKey = sanitizeHeaderValue(apiKey)
+        val resolvedBase = if (allowInsecureBaseUrlForTests) {
+            baseUrl.trim().trimEnd('/')
+        } else {
+            canonicalAllowedOrigin(baseUrl, ALLOWED_ORIGINS)
         }
-
-        return when (response.statusCode) {
-            in 200..299 -> decodeSuccess(response.body)
-            401, 403 -> Result.Failure(
-                QuotaError.AuthRequired(
-                    httpStatus = response.statusCode,
-                    diagnosticsDigest = "zai_auth_required_${response.statusCode}",
-                ),
-            )
-            else -> Result.Failure(
-                QuotaError.Network(diagnosticsDigest = "zai_http_${response.statusCode}"),
-            )
+        return when {
+            sanitizedKey == null -> Result.Failure(QuotaError.Network(diagnosticsDigest = "zai_invalid_request"))
+            resolvedBase == null -> Result.Failure(QuotaError.Network(diagnosticsDigest = "zai_invalid_base_url"))
+            else -> executeRequest(sanitizedKey, "$resolvedBase$QUOTA_PATH")
         }
     }
+
+    private suspend fun executeRequest(sanitizedKey: String, url: String): Result =
+        try {
+            val response = httpClient.get(
+                url = url,
+                headers = mapOf("Authorization" to "Bearer $sanitizedKey"),
+            )
+            when (response.statusCode) {
+                in HTTP_SUCCESS_RANGE -> decodeSuccess(response.body)
+                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> Result.Failure(
+                    QuotaError.AuthRequired(
+                        httpStatus = response.statusCode,
+                        diagnosticsDigest = "zai_auth_required_${response.statusCode}",
+                    ),
+                )
+                else -> Result.Failure(
+                    QuotaError.Network(diagnosticsDigest = "zai_http_${response.statusCode}"),
+                )
+            }
+        } catch (_: IOException) {
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "zai_network_error"))
+        } catch (_: IllegalArgumentException) {
+            Result.Failure(QuotaError.Network(diagnosticsDigest = "zai_invalid_request"))
+        }
 
     private fun decodeSuccess(body: String): Result {
         val root = try {
             json.parseToJsonElement(body) as? JsonObject
-        } catch (_: Exception) {
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         } ?: return Result.Failure(QuotaError.Network(diagnosticsDigest = "zai_decode_error"))
 
         val code = root["code"].asInt()
+        if (code in AUTH_ERROR_CODES) {
+            return Result.Failure(
+                QuotaError.AuthRequired(httpStatus = null, diagnosticsDigest = "zai_auth_failed_$code"),
+            )
+        }
         val success = root["success"].asBool()
         val msg = root["msg"].asString() ?: root["message"].asString()
-        val isSuccess = success == true || code == 200 || code == 0
+        val isSuccess = success == true || (success == null && (code == HTTP_OK || code == 0))
         if (!isSuccess) {
             return Result.Failure(
-                QuotaError.Network(diagnosticsDigest = "zai_api_error_${code}_${msg ?: ""}"),
+                QuotaError.Network(diagnosticsDigest = "zai_api_error_$code"),
             )
         }
 
@@ -99,7 +123,20 @@ class ZaiQuotaClient(private val httpClient: ProviderHttpClient) {
 
     companion object {
         const val DEFAULT_BASE_URL = "https://open.bigmodel.cn"
+        internal val ALLOWED_ORIGINS = setOf("https://open.bigmodel.cn", "https://api.z.ai")
         private const val QUOTA_PATH = "/api/monitor/usage/quota/limit"
+        private const val HTTP_OK = 200
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val HTTP_FORBIDDEN = 403
+        private val HTTP_SUCCESS_RANGE = 200..299
+        private const val AUTH_CODE_UNAUTHORIZED = 401
+        private const val AUTH_CODE_INVALID_KEY = 1000
+        private const val AUTH_CODE_MISSING_HEADER = 1001
+        private val AUTH_ERROR_CODES = setOf(
+            AUTH_CODE_UNAUTHORIZED,
+            AUTH_CODE_INVALID_KEY,
+            AUTH_CODE_MISSING_HEADER,
+        )
     }
 }
 
@@ -108,13 +145,28 @@ private fun JsonElement?.prim(): JsonPrimitive? = this as? JsonPrimitive
 private fun JsonElement?.asString(): String? = prim()?.contentOrNull
 
 private fun JsonElement?.asInt(): Int? =
-    prim()?.let { it.intOrNull ?: it.doubleOrNull?.toInt() ?: it.contentOrNull?.trim()?.toIntOrNull() }
+    prim()?.let { primitive ->
+        primitive.intOrNull
+            ?: primitive.doubleOrNull
+                ?.takeIf { it.isFinite() && it >= Int.MIN_VALUE && it <= Int.MAX_VALUE }
+                ?.toInt()
+            ?: primitive.contentOrNull?.trim()?.toIntOrNull()
+    }
 
 private fun JsonElement?.asLong(): Long? =
-    prim()?.let { it.longOrNull ?: it.doubleOrNull?.toLong() ?: it.contentOrNull?.trim()?.toLongOrNull() }
+    prim()?.let { primitive ->
+        primitive.longOrNull
+            ?: primitive.doubleOrNull
+                ?.takeIf { it.isFinite() && it >= Long.MIN_VALUE.toDouble() && it < Long.MAX_VALUE.toDouble() }
+                ?.toLong()
+            ?: primitive.contentOrNull?.trim()?.toLongOrNull()
+    }
 
 private fun JsonElement?.asDouble(): Double? =
-    prim()?.let { it.doubleOrNull ?: it.contentOrNull?.trim()?.toDoubleOrNull() }
+    prim()?.let { primitive ->
+        (primitive.doubleOrNull ?: primitive.contentOrNull?.trim()?.toDoubleOrNull())
+            ?.takeIf { it.isFinite() }
+    }
 
 private fun JsonElement?.asBool(): Boolean? =
     prim()?.let { it.booleanOrNull ?: it.contentOrNull?.trim()?.toBooleanStrictOrNull() }

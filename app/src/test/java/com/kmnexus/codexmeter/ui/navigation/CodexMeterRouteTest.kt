@@ -101,5 +101,20 @@ class CodexMeterRouteTest {
         )
         assertEquals("devicecode:grok:acct-1:sub-789", reloginWithExpected.routeValue)
         assertEquals(reloginWithExpected, AddAccountEntryMode.fromRouteValue(reloginWithExpected.routeValue))
+
+        val expectedWithoutReloginId = AddAccountEntryMode.DeviceCodeLogin(
+            providerId = grok,
+            reloginAccountId = null,
+            expectedProviderAccountId = "sub-789",
+        )
+        assertEquals("devicecode:grok::sub-789", expectedWithoutReloginId.routeValue)
+        assertEquals(expectedWithoutReloginId, AddAccountEntryMode.fromRouteValue(expectedWithoutReloginId.routeValue))
+
+        val reservedChars = AddAccountEntryMode.DeviceCodeLogin(
+            providerId = grok,
+            reloginAccountId = com.kmnexus.codexmeter.domain.model.LocalAccountId("acct:1/2"),
+            expectedProviderAccountId = "sub?3#4%5 6",
+        )
+        assertEquals(reservedChars, AddAccountEntryMode.fromRouteValue(reservedChars.routeValue))
     }
 }

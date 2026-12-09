@@ -1,6 +1,7 @@
 package com.kmnexus.codexmeter.app
 
 import android.util.Log
+import com.kmnexus.codexmeter.core.concurrency.suspendRunCatching
 import com.kmnexus.codexmeter.data.repository.RetentionCleanup
 import com.kmnexus.codexmeter.domain.settings.RetentionPreferenceReader
 import java.time.Clock
@@ -15,7 +16,7 @@ class StartupMaintenance(
 ) {
     fun start(scope: CoroutineScope) {
         scope.launch {
-            runCatching {
+            suspendRunCatching {
                 retentionCleanup.cleanup(
                     preference = retentionPreferenceReader.retentionPreference(),
                     now = clock.instant(),

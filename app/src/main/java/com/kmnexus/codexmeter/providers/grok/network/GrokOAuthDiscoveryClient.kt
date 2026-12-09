@@ -20,7 +20,10 @@ class GrokOAuthDiscoveryClient(
     private val allowInsecureHttpForTests: Boolean = false,
 ) {
     suspend fun fetchEndpoints(): Result<GrokOAuthEndpoints> {
-        val endpoint = validatedDiscoveryUrl() ?: return Result.Failure(lastEndpointError)
+        val endpoint = when (val validation = validatedDiscoveryUrl()) {
+            is EndpointValidation.Invalid -> return Result.Failure(validation.error)
+            is EndpointValidation.Valid -> validation.url
+        }
 
         val response = try {
             httpClient.get(
@@ -47,22 +50,30 @@ class GrokOAuthDiscoveryClient(
         }
     }
 
-    private var lastEndpointError: QuotaError = QuotaError.Network(
-        diagnosticsDigest = "grok_discovery_invalid_endpoint",
-    )
-
-    private fun validatedDiscoveryUrl(): String? {
-        val endpoint = discoveryUrl.toHttpUrlOrNull()
-        if (endpoint == null) {
-            lastEndpointError = QuotaError.Network(diagnosticsDigest = "grok_discovery_invalid_endpoint")
-            return null
-        }
-        if (endpoint.scheme != HTTPS_SCHEME && !(allowInsecureHttpForTests && endpoint.scheme == HTTP_SCHEME)) {
-            lastEndpointError = QuotaError.Network(diagnosticsDigest = "grok_discovery_insecure_endpoint")
-            return null
-        }
-        return endpoint.toString()
+    private sealed interface EndpointValidation {
+        data class Valid(val url: String) : EndpointValidation
+        data class Invalid(val error: QuotaError) : EndpointValidation
     }
+
+    private fun validatedDiscoveryUrl(): EndpointValidation {
+        val endpoint = discoveryUrl.toHttpUrlOrNull()
+        val allowedHttp = allowInsecureHttpForTests && endpoint?.scheme == HTTP_SCHEME
+        val hasUserInfo = endpoint != null && (endpoint.username.isNotEmpty() || endpoint.password.isNotEmpty())
+        val hasInvalidPortOrAuth = !allowInsecureHttpForTests &&
+            (endpoint?.port != HTTPS_DEFAULT_PORT || hasUserInfo)
+        return when {
+            endpoint == null -> invalidEndpoint("grok_discovery_invalid_endpoint")
+            endpoint.scheme != HTTPS_SCHEME && !allowedHttp ->
+                invalidEndpoint("grok_discovery_insecure_endpoint")
+            !allowInsecureHttpForTests && endpoint.host != AUTHORITY_HOST ->
+                invalidEndpoint("grok_discovery_untrusted_host")
+            hasInvalidPortOrAuth -> invalidEndpoint("grok_discovery_invalid_endpoint")
+            else -> EndpointValidation.Valid(endpoint.toString())
+        }
+    }
+
+    private fun invalidEndpoint(digest: String): EndpointValidation.Invalid =
+        EndpointValidation.Invalid(QuotaError.Network(diagnosticsDigest = digest))
 
     private fun requestHeaders(): Map<String, String> =
         mapOf(
@@ -85,16 +96,23 @@ class GrokOAuthDiscoveryClient(
                         diagnosticsDigest = "grok_discovery_missing_token_endpoint",
                     ),
                 )
-            if (!isTrustedEndpointUrl(deviceAuthorizationEndpoint) || !isTrustedEndpointUrl(tokenEndpoint)) {
+            val normalizedDeviceEndpoint = trustedEndpointUrl(deviceAuthorizationEndpoint)
+            val normalizedTokenEndpoint = trustedEndpointUrl(tokenEndpoint)
+            if (normalizedDeviceEndpoint == null || normalizedTokenEndpoint == null) {
                 return Result.Failure(
                     QuotaError.Network(diagnosticsDigest = "grok_discovery_untrusted_host"),
+                )
+            }
+            if (response.issuer?.trimEnd('/') != GrokOAuthConfig.ISSUER_URL) {
+                return Result.Failure(
+                    QuotaError.Network(diagnosticsDigest = "grok_discovery_untrusted_issuer"),
                 )
             }
 
             Result.Success(
                 GrokOAuthEndpoints(
-                    deviceAuthorizationEndpoint = deviceAuthorizationEndpoint,
-                    tokenEndpoint = tokenEndpoint,
+                    deviceAuthorizationEndpoint = normalizedDeviceEndpoint,
+                    tokenEndpoint = normalizedTokenEndpoint,
                 ),
             )
         } catch (_: SerializationException) {
@@ -103,11 +121,12 @@ class GrokOAuthDiscoveryClient(
             discoveryDecodeFailure()
         }
 
-    private fun isTrustedEndpointUrl(candidate: String): Boolean {
-        val candidateUrl = candidate.toHttpUrlOrNull() ?: return false
-        if (candidateUrl.scheme != HTTPS_SCHEME) return false
-        return candidateUrl.host == AUTHORITY_HOST
-    }
+    private fun trustedEndpointUrl(candidate: String): String? =
+        candidate.toHttpUrlOrNull()?.takeIf { url ->
+            val validTransport = url.scheme == HTTPS_SCHEME && url.port == HTTPS_DEFAULT_PORT
+            val noUserInfo = url.username.isEmpty() && url.password.isEmpty()
+            validTransport && noUserInfo && url.host == AUTHORITY_HOST
+        }?.toString()
 
     private fun discoveryDecodeFailure(): Result.Failure =
         Result.Failure(
@@ -127,7 +146,10 @@ class GrokOAuthDiscoveryClient(
     }
 
     companion object {
-        const val DEFAULT_USER_AGENT = "CodexMeter/0.1.0"
+        val DEFAULT_USER_AGENT: String
+            get() = ProviderHttpClient.defaultUserAgent()
+
+        private const val HTTPS_DEFAULT_PORT = 443
 
         private const val ACCEPT_HEADER = "Accept"
         private const val USER_AGENT_HEADER = "User-Agent"
@@ -149,6 +171,8 @@ data class GrokOAuthEndpoints(
 
 @Serializable
 private data class GrokDiscoveryResponseDto(
+    @SerialName("issuer")
+    val issuer: String? = null,
     @SerialName("device_authorization_endpoint")
     val deviceAuthorizationEndpoint: String? = null,
     @SerialName("token_endpoint")

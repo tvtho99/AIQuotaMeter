@@ -38,7 +38,7 @@ class ZaiQuotaClientDecodeTest {
         """.trimIndent()
         server.enqueue(MockResponse.Builder().code(200).body(body).build())
 
-        val result = ZaiQuotaClient(ProviderHttpClient())
+        val result = ZaiQuotaClient(ProviderHttpClient(), allowInsecureBaseUrlForTests = true)
             .fetchQuota(apiKey = "sk-x", baseUrl = server.url("/").toString())
 
         assertTrue(result is ZaiQuotaClient.Result.Success)

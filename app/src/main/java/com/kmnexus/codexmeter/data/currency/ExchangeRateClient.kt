@@ -7,7 +7,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** Public unauthenticated USD FX feed (open.er-api.com); only non-provider network call, sends no PII/account data. */
+/** Public unauthenticated USD FX feed (open.er-api.com); sends no PII or account credentials. */
 class ExchangeRateClient(
     private val httpClient: ProviderHttpClient,
     private val endpoint: String = DEFAULT_ENDPOINT,
@@ -18,9 +18,13 @@ class ExchangeRateClient(
         val dto = runCatching { json.decodeFromString<ExchangeRateResponseDto>(response.body) }
             .getOrNull() ?: return null
         if (dto.result != "success" || dto.baseCode.isNullOrBlank() || dto.rates.isNullOrEmpty()) return null
+        val validRates = dto.rates
+            .mapKeys { it.key.uppercase() }
+            .filterValues { it.isFinite() && it > 0.0 }
+        if (validRates.isEmpty()) return null
         return ExchangeRates(
             base = dto.baseCode.uppercase(),
-            rates = dto.rates.mapKeys { it.key.uppercase() },
+            rates = validRates,
             fetchedAt = now,
         )
     }

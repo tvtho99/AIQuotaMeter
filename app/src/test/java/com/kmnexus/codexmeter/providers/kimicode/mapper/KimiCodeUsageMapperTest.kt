@@ -277,7 +277,7 @@ class KimiCodeUsageMapperTest {
         )
 
         assertEquals("kimi_code", snapshot.providerId.value)
-        assertEquals("kimi_code_${fetchedAt}", snapshot.snapshotId.value)
+        assertEquals("kimi_code_${localAccountId.value}-${fetchedAt}", snapshot.snapshotId.value)
         assertEquals(localAccountId, snapshot.localAccountId)
         assertNull(snapshot.planType)
         assertNull(snapshot.credits)

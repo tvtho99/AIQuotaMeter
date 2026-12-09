@@ -82,6 +82,52 @@ class OAuthCallbackDecisionTest {
             evaluateOAuthCallback("$prefix?code=c1&state=%41%42%43", prefix, "%41%42%43", appendStateToCode = true),
         )
     }
+
+    @Test
+    fun rejectsSiblingPathsAndUserInfoSpoofing() {
+        assertEquals(
+            OAuthCallbackDecision.NotCallback,
+            evaluateOAuthCallback("$prefix-other?code=c1&state=st1", prefix, "st1", false),
+        )
+        assertEquals(
+            OAuthCallbackDecision.NotCallback,
+            evaluateOAuthCallback("$prefix/extra?code=c1&state=st1", prefix, "st1", false),
+        )
+        assertEquals(
+            OAuthCallbackDecision.NotCallback,
+            evaluateOAuthCallback(
+                "https://console.anthropic.com@evil.test/oauth/code/callback?code=c1&state=st1",
+                prefix,
+                "st1",
+                false,
+            ),
+        )
+        assertEquals(
+            OAuthCallbackDecision.Capture("c1"),
+            evaluateOAuthCallback(
+                "https://console.anthropic.com:443/oauth/code/callback?code=c1&state=st1",
+                prefix,
+                "st1",
+                false,
+            ),
+        )
+    }
+
+    @Test
+    fun stripsTrailingFragmentFromQueryParameters() {
+        assertEquals(
+            OAuthCallbackDecision.Capture("c1#st1"),
+            evaluateOAuthCallback("$prefix?code=c1&state=st1#section", prefix, "st1", appendStateToCode = true),
+        )
+        assertEquals(
+            OAuthCallbackDecision.Capture("c1"),
+            evaluateOAuthCallback("$prefix?code=c1&state=st1#section", prefix, "st1", appendStateToCode = false),
+        )
+        assertEquals(
+            OAuthCallbackDecision.StateMismatch,
+            evaluateOAuthCallback("$prefix#?code=c1&state=st1", prefix, "st1", appendStateToCode = false),
+        )
+    }
 }
 
 class ParseManualAuthCodeTest {

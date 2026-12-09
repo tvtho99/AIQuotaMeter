@@ -1,14 +1,12 @@
 package com.kmnexus.codexmeter.providers.kimi.auth
 
-import java.util.Base64
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
+import com.kmnexus.codexmeter.providers.common.auth.JwtPayloadDecoder
 
 internal object KimiJwtClaims {
-    private val json = Json { ignoreUnknownKeys = true }
+    private const val DEVICE_ID_CLAIM = "device_id"
+    private const val SESSION_ID_CLAIM = "ssid"
+    private const val TRAFFIC_ID_CLAIM = "sub"
+    private const val EXPIRATION_CLAIM = "exp"
 
     data class Session(
         val deviceId: String?,
@@ -16,42 +14,16 @@ internal object KimiJwtClaims {
         val trafficId: String?,
     )
 
-    fun session(jwt: String?): Session {
-        val root = rootClaims(jwt)
-        return Session(
-            deviceId = root?.stringField("device_id"),
-            sessionId = root?.stringField("ssid"),
-            trafficId = root?.stringField("sub"),
+    fun session(jwt: String?): Session = with(JwtPayloadDecoder) {
+        val root = decode(jwt)
+        Session(
+            deviceId = root?.strictString(DEVICE_ID_CLAIM),
+            sessionId = root?.strictString(SESSION_ID_CLAIM),
+            trafficId = root?.strictString(TRAFFIC_ID_CLAIM),
         )
     }
 
-    private fun rootClaims(jwt: String?): JsonObject? {
-        val payload = jwt
-            ?.split('.')
-            ?.takeIf { it.size == JWT_PART_COUNT }
-            ?.get(1)
-            ?.takeIf { it.isNotBlank() }
-            ?: return null
-        val decoded = try {
-            Base64.getUrlDecoder().decode(payload.paddedBase64Url())
-        } catch (_: IllegalArgumentException) {
-            return null
-        }
-        return try {
-            json.parseToJsonElement(decoded.toString(Charsets.UTF_8)) as? JsonObject
-        } catch (_: SerializationException) {
-            null
-        } catch (_: IllegalArgumentException) {
-            null
-        }
+    fun expirationEpochSeconds(jwt: String?): Long? = with(JwtPayloadDecoder) {
+        decode(jwt)?.finiteEpochSeconds(EXPIRATION_CLAIM)?.takeIf { it > 0L }
     }
-
-    private fun JsonObject.stringField(name: String): String? =
-        (this[name] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-
-    private fun String.paddedBase64Url(): String =
-        this + "=".repeat((BASE64_BLOCK_SIZE - length % BASE64_BLOCK_SIZE) % BASE64_BLOCK_SIZE)
-
-    private const val JWT_PART_COUNT = 3
-    private const val BASE64_BLOCK_SIZE = 4
 }

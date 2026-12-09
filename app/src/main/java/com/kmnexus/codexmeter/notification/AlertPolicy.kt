@@ -7,6 +7,7 @@ import com.kmnexus.codexmeter.domain.model.QuotaWindowId
 import com.kmnexus.codexmeter.domain.quota.CurrentQuotaState
 import com.kmnexus.codexmeter.domain.quota.QuotaWindow
 import com.kmnexus.codexmeter.domain.quota.QuotaWindowDisplayKind
+import com.kmnexus.codexmeter.domain.quota.canAlert
 import java.time.Instant
 
 data class AlertThresholds(
@@ -84,6 +85,7 @@ class AlertPolicy {
         val account = state.account ?: return null
         if (window.windowId !in enabledWindowIds) return null
         if (!window.availability.isPresentable) return null
+        if (!window.canAlert()) return null
         if (window.windowId == state.primaryWindow?.windowId && !state.primaryWindowCanAlert) return null
 
         return when (window.displayKind) {
