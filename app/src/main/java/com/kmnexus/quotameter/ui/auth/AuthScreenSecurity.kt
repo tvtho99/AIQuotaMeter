@@ -34,28 +34,43 @@ internal fun Context.findHostActivity(): Activity? {
     return current as? Activity
 }
 
+private val SAFE_AUTH_ERROR_RESOURCES = mapOf(
+    "error_auth_required" to R.string.error_auth_required,
+    "error_network" to R.string.error_network,
+    "error_login_blocked" to R.string.error_login_blocked,
+    "error_session_persistence" to R.string.error_session_persistence,
+    "error_login_not_wired" to R.string.error_login_not_wired,
+    "error_grok_access_denied" to R.string.error_grok_access_denied,
+    "error_account_mismatch" to R.string.add_account_device_code_account_mismatch,
+    "error_device_code_account_mismatch" to R.string.add_account_device_code_account_mismatch,
+    "oauth_state_mismatch" to R.string.auth_callback_state_mismatch,
+    "OAuth state mismatch" to R.string.auth_callback_state_mismatch,
+    "oauth_denied" to R.string.auth_oauth_denied,
+    "oauth_loopback_timeout" to R.string.auth_oauth_timeout,
+    "oauth_loopback_failed" to R.string.auth_error_unexpected,
+    "oauth_loopback_not_started" to R.string.auth_error_unexpected,
+    "oauth_loopback_unexpected" to R.string.auth_error_unexpected,
+    "oauth_browser_launch_failed" to R.string.auth_error_unexpected,
+    "antigravity_verification_required" to R.string.auth_antigravity_verification_required,
+    "antigravity_oauth_not_configured" to R.string.auth_antigravity_oauth_not_configured,
+    "antigravity_sign_in_network" to R.string.auth_antigravity_sign_in_failed,
+)
+
+private const val ANTIGRAVITY_NETWORK_PREFIX = "antigravity_sign_in_network:"
+private val SAFE_DIGEST_PATTERN = Regex("^[a-z0-9_]{1,64}$")
+
 internal fun mapSafeAuthErrorMessage(
     context: Context,
     safeKey: String?,
     @StringRes fallbackResId: Int,
 ): String {
-    val resId = when (safeKey) {
-        "error_auth_required" -> R.string.error_auth_required
-        "error_network" -> R.string.error_network
-        "error_login_blocked" -> R.string.error_login_blocked
-        "error_session_persistence" -> R.string.error_session_persistence
-        "error_login_not_wired" -> R.string.error_login_not_wired
-        "error_grok_access_denied" -> R.string.error_grok_access_denied
-        "error_account_mismatch",
-        "error_device_code_account_mismatch",
-        -> R.string.add_account_device_code_account_mismatch
-        "oauth_state_mismatch",
-        "OAuth state mismatch",
-        -> R.string.auth_callback_state_mismatch
-        "oauth_denied" -> R.string.auth_oauth_denied
-        "oauth_loopback_timeout" -> R.string.auth_oauth_timeout
-        "antigravity_verification_required" -> R.string.auth_antigravity_verification_required
-        else -> fallbackResId
+    val diagnosticCode = safeKey
+        ?.takeIf { it.startsWith(ANTIGRAVITY_NETWORK_PREFIX) }
+        ?.removePrefix(ANTIGRAVITY_NETWORK_PREFIX)
+        ?.takeIf { SAFE_DIGEST_PATTERN.matches(it) }
+    return if (diagnosticCode != null) {
+        context.getString(R.string.auth_antigravity_sign_in_failed_code, diagnosticCode)
+    } else {
+        context.getString(SAFE_AUTH_ERROR_RESOURCES[safeKey] ?: fallbackResId)
     }
-    return context.getString(resId)
 }

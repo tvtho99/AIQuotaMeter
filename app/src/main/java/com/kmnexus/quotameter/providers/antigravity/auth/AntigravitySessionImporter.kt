@@ -51,7 +51,7 @@ class AntigravitySessionImporter(
     ): Result<ValidatedSessionImport> =
         when (val tokenResult = tokenClient.exchangeAuthorizationCode(code, verifier, redirectUri)) {
             is OAuthTokenClient.Result.Failure ->
-                Result.failure(RuntimeException(tokenResult.error.toSafeImporterMessageKey()))
+                Result.failure(RuntimeException(tokenResult.error.toAntigravityImporterMessageKey()))
             is OAuthTokenClient.Result.Success ->
                 importWithTokens(account, tokenResult.tokens)
         }
@@ -62,7 +62,7 @@ class AntigravitySessionImporter(
     ): Result<ValidatedSessionImport> =
         when (val identityResult = resolveIdentity(tokens)) {
             is IdentityOutcome.Failure ->
-                Result.failure(RuntimeException(identityResult.error.toSafeImporterMessageKey()))
+                Result.failure(RuntimeException(identityResult.error.toAntigravityImporterMessageKey()))
             is IdentityOutcome.Success -> {
                 val previousSession = loadPreviousSession(account, identityResult.identity.accountKey)
                 when (val quotaResult = client.fetchQuota(tokens.accessToken, previousSession?.projectId)) {
@@ -199,10 +199,20 @@ class AntigravitySessionImporter(
     }
 
     private fun QuotaError.toAntigravityImporterMessageKey(): String =
-        if (diagnosticsDigest == AntigravityQuotaClient.VERIFICATION_REQUIRED_DIGEST) {
-            ANTIGRAVITY_VERIFICATION_REQUIRED_KEY
-        } else {
-            toSafeImporterMessageKey()
+        when {
+            diagnosticsDigest == AntigravityQuotaClient.VERIFICATION_REQUIRED_DIGEST ->
+                ANTIGRAVITY_VERIFICATION_REQUIRED_KEY
+            diagnosticsDigest?.endsWith(CLIENT_CONFIG_DIGEST_SUFFIX) == true ->
+                ANTIGRAVITY_OAUTH_NOT_CONFIGURED_KEY
+            this is QuotaError.Network -> {
+                val safeCode = diagnosticsDigest?.takeIf { SAFE_DIAGNOSTIC_CODE.matches(it) }
+                if (safeCode != null) {
+                    "$ANTIGRAVITY_SIGN_IN_NETWORK_PREFIX$safeCode"
+                } else {
+                    ANTIGRAVITY_SIGN_IN_NETWORK_KEY
+                }
+            }
+            else -> toSafeImporterMessageKey()
         }
 
     override suspend fun importFromApiKey(
@@ -226,5 +236,10 @@ class AntigravitySessionImporter(
     private companion object {
         val ANTIGRAVITY_PROVIDER_ID = ProviderId("antigravity")
         const val ANTIGRAVITY_VERIFICATION_REQUIRED_KEY = "antigravity_verification_required"
+        const val ANTIGRAVITY_OAUTH_NOT_CONFIGURED_KEY = "antigravity_oauth_not_configured"
+        const val ANTIGRAVITY_SIGN_IN_NETWORK_KEY = "antigravity_sign_in_network"
+        const val ANTIGRAVITY_SIGN_IN_NETWORK_PREFIX = "antigravity_sign_in_network:"
+        const val CLIENT_CONFIG_DIGEST_SUFFIX = "_client_config"
+        val SAFE_DIAGNOSTIC_CODE = Regex("^[a-z0-9_]{1,64}$")
     }
 }

@@ -8,12 +8,19 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URLDecoder
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 
 // Google blocks OAuth in embedded WebViews, requiring an external-browser loopback redirect.
@@ -22,8 +29,15 @@ class LoopbackCallbackServer(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val overallTimeoutMillis: Long = DEFAULT_OVERALL_TIMEOUT_MILLIS,
     private val clientReadTimeoutMillis: Int = DEFAULT_CLIENT_READ_TIMEOUT_MILLIS,
+    returnUri: String? = null,
 ) {
     private val lock = Any()
+    private val validatedReturnUri: String? = returnUri?.trim()?.takeIf { candidate ->
+        val scheme = candidate.substringBefore("://", missingDelimiterValue = "").lowercase(Locale.US)
+        candidate.isNotEmpty() &&
+            scheme !in FORBIDDEN_RETURN_SCHEMES &&
+            SAFE_RETURN_URI_PATTERN.matches(candidate)
+    }
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -55,7 +69,20 @@ class LoopbackCallbackServer(
         }
         val deadlineNanos = System.nanoTime() + overallTimeoutMillis * NANOS_PER_MILLI
         try {
-            acceptUntilCallback(socket, deadlineNanos)
+            coroutineScope {
+                val state = AcceptState()
+                val acceptJob = launch(ioDispatcher) {
+                    coroutineScope {
+                        runAcceptLoop(socket, deadlineNanos, state)
+                    }
+                }
+                try {
+                    state.outcome.await()
+                } finally {
+                    close()
+                    acceptJob.cancel()
+                }
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: SocketTimeoutException) {
@@ -84,41 +111,68 @@ class LoopbackCallbackServer(
         }
     }
 
-    private suspend fun acceptUntilCallback(socket: ServerSocket, deadlineNanos: Long): Result<String> {
-        var ignoredRequests = 0
-        var resolved: Result<String>? = null
-        while (resolved == null && ignoredRequests < MAX_IGNORED_REQUESTS) {
+    private suspend fun CoroutineScope.runAcceptLoop(
+        socket: ServerSocket,
+        deadlineNanos: Long,
+        state: AcceptState,
+    ) {
+        while (!state.outcome.isCompleted && state.ignoredRequests.get() < MAX_IGNORED_REQUESTS) {
             currentCoroutineContext().ensureActive()
             val remainingMillis = (deadlineNanos - System.nanoTime()) / NANOS_PER_MILLI
-            if (remainingMillis <= 0L) {
-                resolved = Result.failure(IOException("oauth_loopback_timeout"))
+            val client = if (remainingMillis <= 0L) {
+                state.outcome.complete(Result.failure(IOException("oauth_loopback_timeout")))
+                null
             } else {
-                resolved = acceptSingleRequest(socket, remainingMillis, deadlineNanos)
-                if (resolved == null) ignoredRequests += 1
+                socket.soTimeout = remainingMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                try {
+                    socket.accept()
+                } catch (_: SocketTimeoutException) {
+                    null
+                } catch (_: IOException) {
+                    state.outcome.complete(Result.failure(IOException("oauth_loopback_failed")))
+                    null
+                }
+            } ?: continue
+            launch(ioDispatcher) { processClientSocket(client, state) }
+        }
+        if (!state.outcome.isCompleted && state.ignoredRequests.get() >= MAX_IGNORED_REQUESTS) {
+            state.outcome.complete(Result.failure(IOException("oauth_loopback_failed")))
+        }
+    }
+
+    private suspend fun processClientSocket(client: Socket, state: AcceptState) {
+        val cancelClose = currentCoroutineContext().job.invokeOnCompletion { cause ->
+            if (cause != null) closeSocketQuietly(client)
+        }
+        var permitAcquired = false
+        try {
+            state.activeClients.acquire()
+            permitAcquired = true
+            dispatchClientRequest(client, state)
+        } catch (_: IOException) {
+            recordIgnoredRequest(state)
+        } finally {
+            cancelClose.dispose()
+            closeSocketQuietly(client)
+            if (permitAcquired) {
+                state.activeClients.release()
             }
         }
-        return resolved ?: Result.failure(IOException("oauth_loopback_failed"))
     }
 
-    private fun acceptSingleRequest(
-        socket: ServerSocket,
-        remainingMillis: Long,
-        deadlineNanos: Long,
-    ): Result<String>? {
-        socket.soTimeout = remainingMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        return try {
-            socket.accept().use { client -> handleClient(client) }
-        } catch (_: SocketTimeoutException) {
-            if (System.nanoTime() >= deadlineNanos) Result.failure(IOException("oauth_loopback_timeout")) else null
-        }
-    }
-
-    private fun handleClient(client: Socket): Result<String>? {
+    private fun dispatchClientRequest(client: Socket, state: AcceptState) {
         client.soTimeout = clientReadTimeoutMillis
-        val requestLine = readBoundedLine(client.getInputStream(), MAX_REQUEST_LINE_BYTES)
+        val input = client.getInputStream()
+        val requestLine = readBoundedLine(input, MAX_REQUEST_LINE_BYTES)
+        var headerCount = 0
+        var headerLine = if (requestLine != null) readBoundedLine(input, MAX_HEADER_LINE_BYTES) else null
+        while (!headerLine.isNullOrEmpty() && headerCount < MAX_HEADER_LINES - 1) {
+            headerCount += 1
+            headerLine = readBoundedLine(input, MAX_HEADER_LINE_BYTES)
+        }
         val parts = requestLine?.split(' ').orEmpty()
         val rawPath = parts.getOrNull(1)?.substringBefore('?')?.substringBefore('#')
-        return when {
+        val result = when {
             requestLine == null -> {
                 writeResponse(client, status = "400 Bad Request", body = FAILURE_BODY)
                 null
@@ -128,6 +182,11 @@ class LoopbackCallbackServer(
                 null
             }
             else -> evaluateCallbackRequest(client, requestLine)
+        }
+        if (result != null) {
+            state.outcome.complete(result)
+        } else {
+            recordIgnoredRequest(state)
         }
     }
 
@@ -142,11 +201,26 @@ class LoopbackCallbackServer(
         val oauthError = params["error"]?.takeIf { it.isNotBlank() }
         val code = params["code"]?.takeIf { it.isNotBlank() }
         val ok = oauthError == null && code != null
-        writeResponse(
-            client,
-            status = if (ok) "200 OK" else "400 Bad Request",
-            body = if (ok) SUCCESS_BODY else FAILURE_BODY,
-        )
+        val returnTarget = validatedReturnUri
+        if (returnTarget != null) {
+            val safeHtmlHref = returnTarget.replace("&", "&amp;")
+            val body = if (ok) {
+                "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>" +
+                    "<body><h3>Login complete</h3><p>Returning to QuotaMeter…</p>" +
+                    "<p><a href=\"$safeHtmlHref\">Return to QuotaMeter</a></p></body></html>"
+            } else {
+                "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>" +
+                    "<body><h3>Login failed</h3>" +
+                    "<p><a href=\"$safeHtmlHref\">Return to QuotaMeter</a></p></body></html>"
+            }
+            writeResponse(client, status = "302 Found", body = body, location = returnTarget)
+        } else {
+            writeResponse(
+                client,
+                status = if (ok) "200 OK" else "400 Bad Request",
+                body = if (ok) SUCCESS_BODY else FAILURE_BODY,
+            )
+        }
         return when {
             oauthError != null -> Result.failure(IllegalStateException("oauth_denied"))
             code == null -> Result.failure(IllegalStateException("oauth_code_missing"))
@@ -158,25 +232,43 @@ class LoopbackCallbackServer(
         val bytes = ByteArray(maxBytes)
         var length = 0
         var failed = false
-        while (length < maxBytes && !failed) {
+        var eof = false
+        var done = false
+        while (length < maxBytes && !failed && !done) {
             val next = try {
                 input.read()
             } catch (_: IOException) {
                 failed = true
                 -1
             }
-            if (next == -1 || next == '\n'.code) break
-            if (next != '\r'.code) {
-                bytes[length++] = next.toByte()
+            when (next) {
+                -1 -> {
+                    eof = true
+                    done = true
+                }
+                '\n'.code -> done = true
+                '\r'.code -> Unit
+                else -> bytes[length++] = next.toByte()
             }
         }
-        return if (failed || length == maxBytes) null else String(bytes, 0, length, Charsets.UTF_8)
+        return when {
+            failed || length == maxBytes -> null
+            eof && length == 0 -> null
+            else -> String(bytes, 0, length, Charsets.UTF_8)
+        }
     }
 
-    private fun writeResponse(client: Socket, status: String, body: String) {
+    private fun writeResponse(
+        client: Socket,
+        status: String,
+        body: String,
+        location: String? = null,
+    ) {
         try {
             val payload = body.toByteArray(Charsets.UTF_8)
+            val locationHeader = location?.let { "Location: $it\r\n" }.orEmpty()
             val header = "HTTP/1.1 $status\r\n" +
+                locationHeader +
                 "Content-Type: text/html; charset=utf-8\r\n" +
                 "Cache-Control: no-store\r\n" +
                 "Content-Security-Policy: default-src 'none'\r\n" +
@@ -189,25 +281,56 @@ class LoopbackCallbackServer(
                 write(payload)
                 flush()
             }
+            try {
+                client.shutdownOutput()
+            } catch (_: IOException) {
+                // Peer already closed before half-close FIN.
+            }
         } catch (_: IOException) {
             // Peer already closed before reading completion HTML.
         }
     }
 
+    private class AcceptState {
+        val outcome = CompletableDeferred<Result<String>>()
+        val ignoredRequests = AtomicInteger(0)
+        val activeClients = Semaphore(MAX_CONCURRENT_CLIENTS)
+    }
+
     private companion object {
         const val LOOPBACK_HOST = "127.0.0.1"
         const val CALLBACK_PATH = "/callback"
-        const val LISTEN_BACKLOG = 4
-        const val MAX_REQUEST_LINE_BYTES = 4_096
-        const val MAX_IGNORED_REQUESTS = 16
+        const val LISTEN_BACKLOG = 8
+        const val MAX_CONCURRENT_CLIENTS = 8
+        const val MAX_REQUEST_LINE_BYTES = 8_192
+        const val MAX_HEADER_LINE_BYTES = 4_096
+        const val MAX_HEADER_LINES = 64
+        const val MAX_IGNORED_REQUESTS = 32
         const val DEFAULT_OVERALL_TIMEOUT_MILLIS = 300_000L
         const val DEFAULT_CLIENT_READ_TIMEOUT_MILLIS = 2_000
         const val NANOS_PER_MILLI = 1_000_000L
+        val FORBIDDEN_RETURN_SCHEMES = setOf("javascript", "data", "vbscript", "file")
+        val SAFE_RETURN_URI_PATTERN =
+            Regex("^[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]+$")
         const val SUCCESS_BODY =
             "<html><body><h3>Login complete</h3><p>Return to QuotaMeter.</p></body></html>"
         const val FAILURE_BODY =
             "<html><body><h3>Login failed</h3><p>Please try again in QuotaMeter.</p></body></html>"
         const val NOT_FOUND_BODY = "<html><body><p>Not found.</p></body></html>"
+
+        fun closeSocketQuietly(client: Socket) {
+            try {
+                client.close()
+            } catch (_: IOException) {
+                // Best-effort client socket close.
+            }
+        }
+
+        fun recordIgnoredRequest(state: AcceptState) {
+            if (state.ignoredRequests.incrementAndGet() >= MAX_IGNORED_REQUESTS) {
+                state.outcome.complete(Result.failure(IOException("oauth_loopback_failed")))
+            }
+        }
 
         fun parseQuery(requestLine: String): Map<String, String> {
             val path = requestLine.split(" ").getOrNull(1) ?: return emptyMap()

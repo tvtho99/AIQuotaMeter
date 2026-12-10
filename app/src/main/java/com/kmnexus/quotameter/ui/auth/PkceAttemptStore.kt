@@ -7,6 +7,10 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 internal class PkceAttemptStore : ViewModel() {
     data class AttemptKey(
@@ -22,6 +26,16 @@ internal class PkceAttemptStore : ViewModel() {
     )
 
     private val entries = mutableMapOf<AttemptKey, Params>()
+    private val _connectedAccounts = MutableStateFlow<List<String>>(emptyList())
+    val connectedAccounts: StateFlow<List<String>> = _connectedAccounts.asStateFlow()
+
+    fun recordConnectedAccount(displayName: String) {
+        val normalized = displayName.trim()
+        if (normalized.isEmpty()) return
+        _connectedAccounts.update { current ->
+            if (normalized in current) current else current + normalized
+        }
+    }
 
     fun paramsFor(key: AttemptKey): Params {
         entries.entries.removeAll { existing ->

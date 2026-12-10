@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -425,14 +426,13 @@ fun QuotaMeterNavHost(
                         val useCase = apiKeyLoginUseCase
                         if (useCase != null) {
                             val pkceStore: PkceAttemptStore = viewModel()
+                            val loginNotifier = deviceCodeLoginNotifiers[entryMode.providerId]
+                                ?: NoopDeviceCodeLoginNotifier
                             var attemptNonce by rememberSaveable(
                                 entryMode.providerId.value,
                                 entryMode.reloginAccountId?.value,
                             ) { mutableIntStateOf(0) }
-                            var connectedAccounts by rememberSaveable(
-                                entryMode.providerId.value,
-                                entryMode.reloginAccountId?.value,
-                            ) { mutableStateOf<List<String>>(emptyList()) }
+                            val connectedAccounts by pkceStore.connectedAccounts.collectAsState()
                             val pkceParams = remember(
                                 entryMode.providerId,
                                 entryMode.reloginAccountId,
@@ -473,7 +473,9 @@ fun QuotaMeterNavHost(
                                                 code = code,
                                                 verifier = codeVerifier,
                                                 redirectUri = redirectUri.orEmpty(),
-                                            ).map { }
+                                            ).map { savedAccount ->
+                                                loginNotifier.connected(savedAccount.displayName)
+                                            }
                                         } else {
                                             useCase.importOAuthPkce(
                                                 providerId = entryMode.providerId,
@@ -483,9 +485,8 @@ fun QuotaMeterNavHost(
                                                 verifier = codeVerifier,
                                                 redirectUri = redirectUri.orEmpty(),
                                             ).map { savedAccount ->
-                                                if (savedAccount.displayName !in connectedAccounts) {
-                                                    connectedAccounts = connectedAccounts + savedAccount.displayName
-                                                }
+                                                pkceStore.recordConnectedAccount(savedAccount.displayName)
+                                                loginNotifier.connected(savedAccount.displayName)
                                             }
                                         }
                                     },

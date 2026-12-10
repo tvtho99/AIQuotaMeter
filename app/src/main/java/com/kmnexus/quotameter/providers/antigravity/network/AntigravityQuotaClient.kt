@@ -7,6 +7,7 @@ import com.kmnexus.quotameter.providers.antigravity.dto.AntigravityCodeAssistDto
 import com.kmnexus.quotameter.providers.antigravity.dto.AntigravityOnboardDto
 import com.kmnexus.quotameter.providers.antigravity.dto.AntigravityQuotaResponseDto
 import com.kmnexus.quotameter.providers.antigravity.dto.AntigravityQuotaSummaryDto
+import com.kmnexus.quotameter.providers.antigravity.dto.extractAntigravityProjectId
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.SerializationException
@@ -74,7 +75,7 @@ class AntigravityQuotaClient(
             is CodeAssistOutcome.Loaded -> {
                 val tier = outcome.response?.currentTier?.name?.takeIf { it.isNotBlank() }
                     ?: outcome.response?.currentTier?.id?.takeIf { it.isNotBlank() }
-                val knownProject = outcome.response?.cloudaicompanionProject?.value?.takeIf { it.isNotBlank() }
+                val knownProject = outcome.response?.cloudaicompanionProject.extractAntigravityProjectId()
                     ?: storedProject
                 if (knownProject != null) {
                     BootstrapOutcome.Ready(project = knownProject, tier = tier)
@@ -166,7 +167,7 @@ class AntigravityQuotaClient(
             val terminal = terminalAuthErrorOrNull(response.statusCode, response.body)
             val onboarded = if (terminal == null && response.statusCode in HTTP_SUCCESS_RANGE) {
                 decode<AntigravityOnboardDto>(response.body)
-                    ?.response?.cloudaicompanionProject?.value?.takeIf { it.isNotBlank() }
+                    ?.response?.cloudaicompanionProject.extractAntigravityProjectId()
             } else {
                 null
             }
@@ -187,8 +188,8 @@ class AntigravityQuotaClient(
             delay(PROJECT_POLL_DELAY_MS)
             resolved = when (val polled = loadCodeAssist(headers)) {
                 is CodeAssistOutcome.TerminalFailure -> ProjectResolution.TerminalFailure(polled.error)
-                is CodeAssistOutcome.Loaded -> polled.response?.cloudaicompanionProject?.value
-                    ?.takeIf { it.isNotBlank() }
+                is CodeAssistOutcome.Loaded -> polled.response?.cloudaicompanionProject
+                    .extractAntigravityProjectId()
                     ?.let(ProjectResolution::Found)
                     ?: ProjectResolution.Unavailable
                 CodeAssistOutcome.Failed -> ProjectResolution.Unavailable

@@ -304,6 +304,38 @@ class AntigravityQuotaClientTest {
         assertEquals(2, server.requestCount)
     }
 
+    @Test
+    fun `parses string and id-object cloudaicompanionProject shapes without onboarding fallback`() = runTest {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body(
+                    """{"currentTier":{"id":"pro","name":"Pro"},"cloudaicompanionProject":"proj-string-1"}""",
+                )
+                .build(),
+        )
+        server.enqueue(summaryResponse())
+
+        val stringResult = newClient().fetchQuota("fake-access-token")
+        assertTrue(stringResult is AntigravityQuotaClient.Result.Success)
+        assertEquals("proj-string-1", (stringResult as AntigravityQuotaClient.Result.Success).projectId)
+        assertEquals("Pro", stringResult.tier)
+        assertEquals(2, server.requestCount)
+
+        server.enqueue(codeAssistResponse(project = null, allowedTiers = """[{"id":"free","isDefault":true}]"""))
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body("""{"response":{"cloudaicompanionProject":{"id":"proj-id-2"}}}""")
+                .build(),
+        )
+        server.enqueue(summaryResponse())
+
+        val idObjectResult = newClient().fetchQuota("fake-access-token")
+        assertTrue(idObjectResult is AntigravityQuotaClient.Result.Success)
+        assertEquals("proj-id-2", (idObjectResult as AntigravityQuotaClient.Result.Success).projectId)
+    }
+
     private fun newClient(): AntigravityQuotaClient {
         val rootUrl = server.url("/").toString().trimEnd('/')
         return AntigravityQuotaClient(

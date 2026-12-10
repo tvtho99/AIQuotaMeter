@@ -14,6 +14,7 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -50,9 +51,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,23 +77,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kmnexus.quotameter.R
 import com.kmnexus.quotameter.core.concurrency.suspendRunCatching
-import com.kmnexus.quotameter.core.network.LoopbackCallbackServer
 import com.kmnexus.quotameter.core.security.constantTimeEquals
 import com.kmnexus.quotameter.domain.model.ProviderId
 import com.kmnexus.quotameter.providers.ProviderRegistry
 import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
-import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URLDecoder
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 sealed interface WebViewAuthConfig {
@@ -149,6 +150,7 @@ fun WebViewAuthScreen(
     connectedAccounts: List<String> = emptyList(),
 ) {
     SecureScreenEffect()
+    BackHandler(enabled = connectedAccounts.isNotEmpty(), onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val screenTitle = remember(config.providerId) {
@@ -189,8 +191,11 @@ fun WebViewAuthScreen(
             config = config,
             session = session,
             connectedAccounts = connectedAccounts,
-            onSubmit = ::submit,
-            onSaved = onSaved,
+            callbacks = WebViewAuthCallbacks(
+                onSubmit = ::submit,
+                onLoopbackCredential = onCredentialExtracted,
+                onSaved = onSaved,
+            ),
             modifier = Modifier.weight(1f),
         )
     }
@@ -200,12 +205,17 @@ fun WebViewAuthScreen(
     }
 }
 
+private class WebViewAuthCallbacks(
+    val onSubmit: (String, String?) -> Unit,
+    val onLoopbackCredential: suspend (String, String?) -> Result<Unit>,
+    val onSaved: () -> Unit,
+)
+
 private class WebViewAuthSessionState(
     val screenRelease: WebViewReleaseFlag,
 ) {
     var isVerifying by mutableStateOf(false)
     var errorMessage by mutableStateOf<String?>(null)
-    var awaitingNextAccount by mutableStateOf(false)
     var consumed by mutableStateOf(false)
     var activeWebView by mutableStateOf<WebView?>(null)
     var webViewReload by mutableStateOf<(() -> Unit)?>(null)
@@ -215,13 +225,6 @@ private class WebViewAuthSessionState(
     fun beginSubmit() {
         consumed = true
         isVerifying = true
-        errorMessage = null
-    }
-
-    fun resetForNextAccount() {
-        awaitingNextAccount = false
-        consumed = false
-        isVerifying = false
         errorMessage = null
     }
 
@@ -248,9 +251,8 @@ private fun handleSubmitResult(
     onSaved: () -> Unit,
 ) {
     if (result.isSuccess) {
-        if (config is WebViewAuthConfig.OAuthLoopback && config.allowAddAnother) {
-            session.isVerifying = false
-            session.awaitingNextAccount = true
+        if (config is WebViewAuthConfig.OAuthLoopback) {
+            if (!session.screenRelease.released) onSaved()
         } else {
             val targetView = session.activeWebView
             clearWebViewSession(
@@ -289,8 +291,7 @@ private fun WebViewAuthContent(
     config: WebViewAuthConfig,
     session: WebViewAuthSessionState,
     connectedAccounts: List<String>,
-    onSubmit: (String, String?) -> Unit,
-    onSaved: () -> Unit,
+    callbacks: WebViewAuthCallbacks,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -300,7 +301,7 @@ private fun WebViewAuthContent(
             config = config,
             isVerifying = session.isVerifying,
             errorMessage = session.errorMessage,
-            onCredential = onSubmit,
+            onCredential = callbacks.onSubmit,
             onError = { session.errorMessage = it },
             onClearAction = { session.clearSession = it },
             onConfirmAction = { session.confirmLogin = it },
@@ -310,17 +311,16 @@ private fun WebViewAuthContent(
             config = config,
             isVerifying = session.isVerifying,
             errorMessage = session.errorMessage,
-            onCredential = onSubmit,
+            onCredential = callbacks.onSubmit,
             onFailure = { failure -> session.errorMessage = formatAuthFlowFailure(context, failure) },
             onWebViewReady = { webView -> bindInterceptWebView(webView, config, session) },
         )
         is WebViewAuthConfig.OAuthLoopback -> OAuthLoopbackBody(
             modifier = modifier,
             config = config,
-            session = session,
             connectedAccounts = connectedAccounts,
-            onCredential = onSubmit,
-            onDone = onSaved,
+            onCredentialExtracted = callbacks.onLoopbackCredential,
+            onDone = callbacks.onSaved,
         )
     }
 }
@@ -674,8 +674,7 @@ private fun OAuthInterceptBody(
 }
 
 private data class OAuthLoopbackViewState(
-    val isVerifying: Boolean,
-    val awaitingNextAccount: Boolean,
+    val phase: OAuthLoopbackPhase,
     val connectedAccounts: List<String>,
     val copiedFeedback: Boolean,
     val canCopyLink: Boolean,
@@ -684,6 +683,7 @@ private data class OAuthLoopbackViewState(
 
 private data class OAuthLoopbackActions(
     val onReopenBrowser: () -> Unit,
+    val onRetry: () -> Unit,
     val onCopyLoginLink: () -> Unit,
     val onAddAnother: () -> Unit,
     val onDone: () -> Unit,
@@ -692,100 +692,80 @@ private data class OAuthLoopbackActions(
 @Composable
 private fun OAuthLoopbackBody(
     config: WebViewAuthConfig.OAuthLoopback,
-    session: WebViewAuthSessionState,
     connectedAccounts: List<String>,
-    onCredential: (String, String?) -> Unit,
+    onCredentialExtracted: suspend (String, String?) -> Result<Unit>,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var attemptKey by remember(config.expectedState) { mutableIntStateOf(0) }
-    val server = remember(config.expectedState, attemptKey) { LoopbackCallbackServer(config.expectedState) }
-    var activeRedirectUri by remember(server) { mutableStateOf<String?>(null) }
-    var activeAuthUrl by remember(server) { mutableStateOf<String?>(null) }
-    var copiedFeedback by remember(server) { mutableStateOf(false) }
+    val viewModel: OAuthLoopbackViewModel = viewModel(factory = remember { OAuthLoopbackViewModel.factory() })
+    val uiState by viewModel.uiState.collectAsState()
+    var copiedFeedback by remember(config.expectedState) { mutableStateOf(false) }
 
-    fun launchAuthorization(redirectUri: String) {
-        val url = config.authorizationUrlForRedirect(redirectUri)
-        activeAuthUrl = url
-        if (!openSafeHttpsUrl(context, url)) {
-            session.errorMessage = context.getString(R.string.auth_error_unexpected)
+    val attemptRequest = remember(config, onCredentialExtracted) {
+        OAuthLoopbackAttemptRequest(
+            expectedState = config.expectedState,
+            authorizationUrlForRedirect = config.authorizationUrlForRedirect,
+            allowAddAnother = config.allowAddAnother,
+            onExchangeCredential = { code, redirectUri -> onCredentialExtracted(code, redirectUri) },
+        )
+    }
+
+    LaunchedEffect(config.expectedState) { viewModel.ensureAttemptStarted(attemptRequest) }
+    SyncLoopbackForegroundEffect(viewModel)
+    LaunchedEffect(uiState.pendingLaunchUrl) {
+        val url = uiState.pendingLaunchUrl ?: return@LaunchedEffect
+        viewModel.onBrowserLaunchHandled(succeeded = openSafeHttpsUrl(context, url))
+    }
+    LaunchedEffect(uiState.shouldCompleteFlow) {
+        if (uiState.shouldCompleteFlow) {
+            viewModel.consumeCompletion()
+            onDone()
         }
     }
 
-    DisposableEffect(server) { onDispose { server.close() } }
-    LaunchedEffect(server, session.awaitingNextAccount) {
-        if (!session.awaitingNextAccount) {
-            runLoopbackAttempt(
-                server = server,
-                context = context,
-                onStarted = { uri ->
-                    activeRedirectUri = uri
-                    launchAuthorization(uri)
-                },
-                onCredential = onCredential,
-                onError = { session.errorMessage = it },
-            )
-        }
+    val resolvedError = if (uiState.errorMessageKey != null || uiState.phase == OAuthLoopbackPhase.Failed) {
+        mapSafeAuthErrorMessage(context, uiState.errorMessageKey, R.string.auth_verification_failed)
+    } else {
+        null
     }
 
     OAuthLoopbackContent(
         state = OAuthLoopbackViewState(
-            isVerifying = session.isVerifying,
-            awaitingNextAccount = session.awaitingNextAccount,
+            phase = uiState.phase,
             connectedAccounts = connectedAccounts,
             copiedFeedback = copiedFeedback,
-            canCopyLink = activeAuthUrl != null,
-            errorMessage = session.errorMessage,
+            canCopyLink = uiState.activeAuthUrl != null,
+            errorMessage = resolvedError,
         ),
         actions = OAuthLoopbackActions(
-            onReopenBrowser = {
-                val redirectUri = activeRedirectUri
-                if (server.isRunning && redirectUri != null) launchAuthorization(redirectUri) else attemptKey += 1
-            },
-            onCopyLoginLink = {
-                if (copyTextToClipboard(context, activeAuthUrl)) copiedFeedback = true
-            },
-            onAddAnother = {
-                session.resetForNextAccount()
-                config.onStartAnotherAttempt?.invoke()
-            },
+            onReopenBrowser = { viewModel.reopenOrRetry(attemptRequest) },
+            onRetry = { config.onStartAnotherAttempt?.invoke() ?: viewModel.reopenOrRetry(attemptRequest) },
+            onCopyLoginLink = { if (copyTextToClipboard(context, uiState.activeAuthUrl)) copiedFeedback = true },
+            onAddAnother = { config.onStartAnotherAttempt?.invoke() },
             onDone = onDone,
         ),
         modifier = modifier,
     )
 }
 
-private suspend fun runLoopbackAttempt(
-    server: LoopbackCallbackServer,
-    context: Context,
-    onStarted: (String) -> Unit,
-    onCredential: (String, String?) -> Unit,
-    onError: (String) -> Unit,
-) {
-    val startedRedirectUri = startLoopbackServer(server)
-    if (startedRedirectUri == null) {
-        onError(context.getString(R.string.auth_error_unexpected))
-    } else {
-        onStarted(startedRedirectUri)
-        server.awaitCode()
-            .onSuccess { code -> onCredential(code, startedRedirectUri) }
-            .onFailure { throwable ->
-                onError(
-                    mapSafeAuthErrorMessage(
-                        context = context,
-                        safeKey = throwable.message,
-                        fallbackResId = R.string.auth_verification_failed,
-                    ),
-                )
-            }
-    }
-}
-
 private fun copyTextToClipboard(context: Context, text: String?): Boolean {
     val clipboard = if (text.isNullOrEmpty()) null else context.getSystemService(ClipboardManager::class.java)
     clipboard?.setPrimaryClip(ClipData.newPlainText("oauth_login_url", text))
     return clipboard != null
+}
+
+@Composable
+private fun SyncLoopbackForegroundEffect(viewModel: OAuthLoopbackViewModel) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        viewModel.setForeground(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        val observer = LifecycleEventObserver { source, _ ->
+            viewModel.setForeground(source.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 }
 
 @Composable
@@ -802,19 +782,60 @@ private fun OAuthLoopbackContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.md),
     ) {
-        when {
-            state.isVerifying -> VerifyingOverlay()
-            state.awaitingNextAccount -> OAuthLoopbackConnectedSection(
+        when (state.phase) {
+            OAuthLoopbackPhase.Verifying -> VerifyingOverlay()
+            OAuthLoopbackPhase.Connected -> OAuthLoopbackConnectedSection(
                 connectedAccounts = state.connectedAccounts,
                 onAddAnother = actions.onAddAnother,
                 onDone = actions.onDone,
             )
-            else -> OAuthLoopbackWaitingSection(
+            OAuthLoopbackPhase.Failed -> OAuthLoopbackFailedSection(
                 state = state,
                 actions = actions,
             )
+            OAuthLoopbackPhase.Starting,
+            OAuthLoopbackPhase.WaitingForBrowser,
+            -> {
+                OAuthLoopbackWaitingSection(state = state, actions = actions)
+                state.errorMessage?.let { ErrorLine(it) }
+            }
         }
-        state.errorMessage?.let { ErrorLine(it) }
+    }
+}
+
+@Composable
+private fun OAuthLoopbackFailedSection(
+    state: OAuthLoopbackViewState,
+    actions: OAuthLoopbackActions,
+) {
+    Text(
+        text = stringResource(R.string.auth_oauth_failed_title),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign = TextAlign.Center,
+    )
+    state.errorMessage?.let { ErrorLine(it) }
+    Button(
+        onClick = actions.onRetry,
+        modifier = Modifier.fillMaxWidth(),
+        shape = QuotaMeterShapes.md,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = QuotaMeterTheme.colors.accent,
+            contentColor = QuotaMeterTheme.colors.surface,
+        ),
+    ) {
+        Text(stringResource(R.string.auth_oauth_retry))
+    }
+    if (state.connectedAccounts.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(QuotaMeterSpacing.sm))
+        SessionConnectedAccountsCard(connectedAccounts = state.connectedAccounts)
+        OutlinedButton(
+            onClick = actions.onDone,
+            modifier = Modifier.fillMaxWidth(),
+            shape = QuotaMeterShapes.md,
+        ) {
+            Text(stringResource(R.string.auth_oauth_done))
+        }
     }
 }
 
@@ -973,23 +994,6 @@ private fun SessionConnectedAccountsCard(connectedAccounts: List<String>) {
         }
     }
 }
-
-private suspend fun startLoopbackServer(server: LoopbackCallbackServer): String? =
-    withContext(Dispatchers.IO) {
-        try {
-            server.start()
-            server.redirectUri
-        } catch (_: IOException) {
-            server.close()
-            null
-        } catch (_: SecurityException) {
-            server.close()
-            null
-        } catch (_: IllegalStateException) {
-            server.close()
-            null
-        }
-    }
 
 @Composable
 private fun VerifyingOverlay() {

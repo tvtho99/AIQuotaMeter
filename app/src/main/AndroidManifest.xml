@@ -40,6 +40,26 @@
         </activity>
 
         <activity
+            android:name=".ui.auth.OAuthCallbackReturnActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="oauth"
+                    android:path="/return"
+                    android:scheme="${applicationId}" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".widget.QuotaMeterWidgetConfigurationActivity"
             android:exported="true"
             android:theme="@style/Theme.QuotaMeter.WidgetConfigurationDialog">

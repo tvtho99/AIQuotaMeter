@@ -183,6 +183,91 @@ class AntigravitySessionImporterTest {
         assertEquals("antigravity_verification_required", result.exceptionOrNull()?.message)
     }
 
+    @Test
+    fun `maps missing client secret 400 to dedicated not configured error key`() = runTest {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(400)
+                .body("""{"error":"invalid_request","error_description":"client_secret is missing."}""")
+                .build(),
+        )
+
+        val result = newImporter().importFromOAuthPkce(
+            code = "code-missing-secret",
+            verifier = "ver-missing-secret",
+            redirectUri = "http://127.0.0.1:1239/callback",
+            account = provisionalAccount("antigravity-ms"),
+        )
+
+        assertTrue(result.isFailure)
+        assertEquals("antigravity_oauth_not_configured", result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `maps invalid client 401 to dedicated not configured error key`() = runTest {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(401)
+                .body("""{"error":"invalid_client","error_description":"Unauthorized"}""")
+                .build(),
+        )
+
+        val result = newImporter().importFromOAuthPkce(
+            code = "code-bad-secret",
+            verifier = "ver-bad-secret",
+            redirectUri = "http://127.0.0.1:1240/callback",
+            account = provisionalAccount("antigravity-ic"),
+        )
+
+        assertTrue(result.isFailure)
+        assertEquals("antigravity_oauth_not_configured", result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `preserves safe diagnostic digest on network failure during sign-in`() = runTest {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body("""{"access_token":"at-1","refresh_token":"rt-1","expires_in":3600}""")
+                .build(),
+        )
+        server.enqueue(MockResponse.Builder().code(200).body("""{"email":"net@gmail.com"}""").build())
+        server.enqueue(codeAssistResponse(project = "proj-n"))
+        server.enqueue(MockResponse.Builder().code(500).body("""{"error":"down"}""").build())
+        server.enqueue(MockResponse.Builder().code(400).body("""{"error":"bad_project"}""").build())
+
+        val result = newImporter().importFromOAuthPkce(
+            code = "code-net",
+            verifier = "ver-net",
+            redirectUri = "http://127.0.0.1:1241/callback",
+            account = provisionalAccount("antigravity-net"),
+        )
+
+        assertTrue(result.isFailure)
+        assertEquals("antigravity_sign_in_network:antigravity_http_400", result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `preserves safe diagnostic digest when userinfo fails without id token fallback`() = runTest {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body("""{"access_token":"at-1","refresh_token":"rt-1","expires_in":3600}""")
+                .build(),
+        )
+        server.enqueue(MockResponse.Builder().code(503).body("""{"error":"unavailable"}""").build())
+
+        val result = newImporter().importFromOAuthPkce(
+            code = "code-ui-fail",
+            verifier = "ver-ui-fail",
+            redirectUri = "http://127.0.0.1:1242/callback",
+            account = provisionalAccount("antigravity-ui-fail"),
+        )
+
+        assertTrue(result.isFailure)
+        assertEquals("antigravity_sign_in_network:antigravity_userinfo_http_503", result.exceptionOrNull()?.message)
+    }
+
     private fun newImporter(
         sessionStore: FakeSecureSessionStore? = null,
         existingLookup: ExistingAntigravityAccountLookup? = null,

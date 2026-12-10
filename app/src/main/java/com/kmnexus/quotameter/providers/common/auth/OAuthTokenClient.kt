@@ -77,38 +77,58 @@ class OAuthTokenClient(
     private fun mapResponse(statusCode: Int, body: String, stage: String): Result =
         when (statusCode) {
             in HTTP_SUCCESS_RANGE -> parse(body, stage)
-            HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> Result.Failure(
-                QuotaError.AuthRequired(
-                    httpStatus = statusCode,
-                    diagnosticsDigest = "${diagnosticsPrefix}_${stage}_auth_$statusCode",
-                ),
-            )
-            in HTTP_CLIENT_ERROR_RANGE -> {
-                val errorCode = extractErrorCode(body)
-                if (errorCode in TERMINAL_AUTH_ERROR_CODES) {
-                    Result.Failure(
-                        QuotaError.AuthRequired(
-                            httpStatus = statusCode,
-                            diagnosticsDigest = "${diagnosticsPrefix}_${stage}_$errorCode",
-                        ),
-                    )
-                } else {
-                    Result.Failure(
-                        QuotaError.Network(diagnosticsDigest = "${diagnosticsPrefix}_${stage}_http_$statusCode"),
-                    )
-                }
-            }
+            HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> mapUnauthorizedError(statusCode, body, stage)
+            in HTTP_CLIENT_ERROR_RANGE -> mapClientError(statusCode, body, stage)
             else -> Result.Failure(
                 QuotaError.Network(diagnosticsDigest = "${diagnosticsPrefix}_${stage}_http_$statusCode"),
             )
         }
 
-    private fun extractErrorCode(body: String): String? =
+    private fun mapUnauthorizedError(statusCode: Int, body: String, stage: String): Result.Failure {
+        val details = extractErrorDetails(body)
+        val digest = if (details?.error == ERROR_INVALID_CLIENT) {
+            "${diagnosticsPrefix}_${stage}_$CLIENT_CONFIG_SUFFIX"
+        } else {
+            "${diagnosticsPrefix}_${stage}_auth_$statusCode"
+        }
+        return Result.Failure(QuotaError.AuthRequired(httpStatus = statusCode, diagnosticsDigest = digest))
+    }
+
+    private fun mapClientError(statusCode: Int, body: String, stage: String): Result.Failure {
+        val details = extractErrorDetails(body)
+        val isClientConfig = details?.error == ERROR_INVALID_CLIENT ||
+            (
+                details?.error == ERROR_INVALID_REQUEST &&
+                    details.description?.contains(CLIENT_SECRET_HINT, ignoreCase = true) == true
+            )
+        val error = when {
+            isClientConfig -> QuotaError.AuthRequired(
+                httpStatus = statusCode,
+                diagnosticsDigest = "${diagnosticsPrefix}_${stage}_$CLIENT_CONFIG_SUFFIX",
+            )
+            details?.error in TERMINAL_AUTH_ERROR_CODES -> QuotaError.AuthRequired(
+                httpStatus = statusCode,
+                diagnosticsDigest = "${diagnosticsPrefix}_${stage}_${details?.error}",
+            )
+            else -> QuotaError.Network(diagnosticsDigest = "${diagnosticsPrefix}_${stage}_http_$statusCode")
+        }
+        return Result.Failure(error)
+    }
+
+    private fun extractErrorDetails(body: String): ErrorDetails? =
         try {
-            val root = json.parseToJsonElement(body) as? JsonObject ?: return null
-            val error = root["error"] as? JsonPrimitive ?: return null
-            if (!error.isString) return null
-            error.content.trim().takeIf { it.isNotEmpty() }
+            val root = json.parseToJsonElement(body) as? JsonObject
+            val error = (root?.get("error") as? JsonPrimitive)
+                ?.takeIf { it.isString }
+                ?.content
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            val description = (root?.get("error_description") as? JsonPrimitive)
+                ?.takeIf { it.isString }
+                ?.content
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            if (error == null && description == null) null else ErrorDetails(error, description)
         } catch (_: SerializationException) {
             null
         } catch (_: IllegalArgumentException) {
@@ -161,9 +181,18 @@ class OAuthTokenClient(
         @SerialName("id_token") val idToken: String? = null,
     )
 
+    private data class ErrorDetails(
+        val error: String?,
+        val description: String?,
+    )
+
     private companion object {
         const val HTTP_UNAUTHORIZED = 401
         const val HTTP_FORBIDDEN = 403
+        const val ERROR_INVALID_CLIENT = "invalid_client"
+        const val ERROR_INVALID_REQUEST = "invalid_request"
+        const val CLIENT_SECRET_HINT = "client_secret"
+        const val CLIENT_CONFIG_SUFFIX = "client_config"
         val HTTP_SUCCESS_RANGE = 200..299
         val HTTP_CLIENT_ERROR_RANGE = 400..499
         val TERMINAL_AUTH_ERROR_CODES = setOf(

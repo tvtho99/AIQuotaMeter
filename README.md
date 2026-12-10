@@ -46,7 +46,7 @@ QuotaMeter refreshes quota in the background with WorkManager (default every ~15
 | --- | --- |
 | Codex | Device-code authorization (external browser) |
 | Claude | OAuth sign-in (in-app WebView) |
-| Antigravity | Google OAuth sign-in (in-app WebView) |
+| Antigravity | Google OAuth sign-in (external browser) |
 | DeepSeek | API key |
 | z.ai | API key |
 | MiniMax | API key |

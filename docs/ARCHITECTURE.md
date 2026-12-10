@@ -605,8 +605,8 @@ MVP 不启用 per-use biometric / user-auth gating。
 
 **OAuth PKCE loopback（Antigravity）**
 
-- UI：`WebViewAuthScreen` + `LoopbackCallbackServer`。
-- `LoopbackCallbackServer` 绑定 `127.0.0.1` 随机端口，单次请求后关闭；仅对 `127.0.0.1` 放行明文。
+- UI：`WebViewAuthScreen` + `OAuthLoopbackViewModel` + `OAuthCallbackReturnActivity` + `LoopbackCallbackServer`。
+- `LoopbackCallbackServer` 绑定 `127.0.0.1` 随机端口、支持并发预连接并排空请求头，收到有效回调后返回 `302 Found` 跳转 `${applicationId}://oauth/return` 切回前台并关闭；仅对 `127.0.0.1` 放行明文。
 - 会话保存：`AntigravitySessionImporter`。
 
 **路由**

@@ -44,7 +44,7 @@ QuotaMeter 使用 WorkManager 在后台刷新额度（默认约 15 分钟一次�
 | --- | --- |
 | Codex | device-code 授权（外部浏览器） |
 | Claude | OAuth 登录（应用内 WebView） |
-| Antigravity | Google OAuth 登录（应用内 WebView） |
+| Antigravity | Google OAuth 登录（外部浏览器） |
 | DeepSeek | API Key |
 | z.ai | API Key |
 | MiniMax | API Key |

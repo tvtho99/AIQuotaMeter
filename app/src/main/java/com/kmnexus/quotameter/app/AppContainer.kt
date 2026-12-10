@@ -933,6 +933,10 @@ class AppContainer private constructor(
                 deviceCodeLoginNotifiers = mapOf(
                     ProviderId("codex") to deviceCodeLoginNotifier,
                     ProviderId("grok") to grokDeviceCodeLoginNotifier,
+                    ProviderRegistry.ANTIGRAVITY to AndroidDeviceCodeLoginNotifier(
+                        notificationSink = AndroidNotificationSink(appContext),
+                        providerDisplayName = ProviderRegistry.displayNameFor(ProviderRegistry.ANTIGRAVITY),
+                    ),
                 ),
                 deviceCodeLoginNotifier = deviceCodeLoginNotifier,
                 retentionPreferences = retentionPreferences,

@@ -1,13 +1,16 @@
 package com.kmnexus.quotameter.providers.antigravity.dto
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 internal data class AntigravityCodeAssistDto(
     val currentTier: TierInfo? = null,
     val paidTier: TierInfo? = null,
     val allowedTiers: List<TierInfo> = emptyList(),
-    val cloudaicompanionProject: ProjectRef? = null,
+    val cloudaicompanionProject: JsonElement? = null,
     val planInfo: PlanInfo? = null,
 ) {
     @Serializable
@@ -16,9 +19,6 @@ internal data class AntigravityCodeAssistDto(
         val name: String? = null,
         val isDefault: Boolean? = null,
     )
-
-    @Serializable
-    data class ProjectRef(val value: String? = null)
 
     @Serializable
     data class PlanInfo(val planType: String? = null)
@@ -30,9 +30,24 @@ internal data class AntigravityOnboardDto(
 ) {
     @Serializable
     data class OnboardPayload(
-        val cloudaicompanionProject: AntigravityCodeAssistDto.ProjectRef? = null,
+        val cloudaicompanionProject: JsonElement? = null,
     )
 }
+
+internal fun JsonElement?.extractAntigravityProjectId(): String? =
+    when (this) {
+        is JsonPrimitive -> if (isString) content.trim().takeIf { it.isNotEmpty() } else null
+        is JsonObject -> PROJECT_ID_KEYS.firstNotNullOfOrNull { key ->
+            (this[key] as? JsonPrimitive)
+                ?.takeIf { it.isString }
+                ?.content
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        }
+        else -> null
+    }
+
+private val PROJECT_ID_KEYS = listOf("value", "id", "projectId")
 
 @Serializable
 internal data class AntigravityAvailableModelsDto(

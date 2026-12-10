@@ -74,11 +74,11 @@ android {
         // but kept out of source so it never lands in the public repo. CI injects it
         // via env; local builds fall back to local.properties (gitignored).
         val antigravityOauthClientSecret =
-            System.getenv("ANTIGRAVITY_OAUTH_CLIENT_SECRET")
+            System.getenv("ANTIGRAVITY_OAUTH_CLIENT_SECRET")?.takeIf { it.isNotBlank() }
                 ?: Properties().run {
                     val propsFile = rootProject.file("local.properties")
                     if (propsFile.exists()) propsFile.inputStream().use { load(it) }
-                    getProperty("antigravity.oauth.clientSecret")
+                    getProperty("antigravity.oauth.clientSecret")?.takeIf { it.isNotBlank() }
                 }
                 ?: ""
         val escapedAntigravitySecret = antigravityOauthClientSecret
