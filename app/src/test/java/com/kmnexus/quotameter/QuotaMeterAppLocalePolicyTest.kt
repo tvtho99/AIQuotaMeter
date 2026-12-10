@@ -2,25 +2,25 @@ package com.kmnexus.quotameter
 
 import java.io.File
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuotaMeterAppLocalePolicyTest {
     @Test
-    fun `application startup clears persisted platform language override instead of applying saved in app choice`() {
+    fun `application startup initializes locale via applyStartupLocale without clearing platform override`() {
         val source = sourceFile("src/main/java/com/kmnexus/quotameter/QuotaMeterApp.kt").readText()
 
         assertFalse(
-            "QuotaMeter follows the system language now; startup must not re-apply old persisted " +
-                "in-app language overrides.",
+            "Startup must not call the legacy AppLocaleController.applyToApp helper.",
             source.contains("AppLocaleController.applyToApp"),
         )
         assertFalse(
-            "Startup should not read the old language preference just to mutate app locales.",
-            source.contains("languagePreferences.languagePreference()"),
+            "Startup must not wipe platform per-app locale overrides on API 33+.",
+            source.contains("AppLocaleController.ensureFollowsSystemLocale"),
         )
-        org.junit.Assert.assertTrue(
-            "Startup must clear any LocaleManager applicationLocales value left by older builds.",
-            source.contains("AppLocaleController.ensureFollowsSystemLocale(this)"),
+        assertTrue(
+            "Startup must initialize locale via AppLocaleController.applyStartupLocale.",
+            source.contains("AppLocaleController.applyStartupLocale"),
         )
     }
 

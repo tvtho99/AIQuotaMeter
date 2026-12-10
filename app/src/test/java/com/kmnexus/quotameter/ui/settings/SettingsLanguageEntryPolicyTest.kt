@@ -2,24 +2,38 @@ package com.kmnexus.quotameter.ui.settings
 
 import java.io.File
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsLanguageEntryPolicyTest {
     @Test
-    fun `settings screen does not expose in app language switcher`() {
-        val source = sourceFile("src/main/java/com/kmnexus/quotameter/ui/settings/SettingsScreen.kt").readText()
+    fun `settings screen wires language selector into appearance instead of a standalone language card`() {
+        val screenSource = sourceFile(
+            "src/main/java/com/kmnexus/quotameter/ui/settings/SettingsScreen.kt",
+        ).readText()
+        val cardsSource = sourceFile(
+            "src/main/java/com/kmnexus/quotameter/ui/settings/SettingsCards.kt",
+        ).readText()
 
         assertFalse(
-            "QuotaMeter follows the system language; Settings must not show an in-app language card.",
-            source.contains("LanguageCard("),
+            "Language selection belongs inside AppearanceCard, not a standalone LanguageCard.",
+            screenSource.contains("LanguageCard("),
         )
         assertFalse(
-            "QuotaMeter follows the system language; Settings must not open a language choice dialog.",
-            source.contains("SettingsChoiceDialog.Language"),
+            "The standalone Language section header should not exist alongside Appearance.",
+            screenSource.contains("settings_group_language"),
         )
-        assertFalse(
-            "The Language section header should be removed together with the in-app switcher.",
-            source.contains("settings_group_language"),
+        assertTrue(
+            "SettingsScreen must support SettingsChoiceDialog.Language.",
+            screenSource.contains("SettingsChoiceDialog.Language"),
+        )
+        assertTrue(
+            "SettingsScreen must pass onLanguageSelected to SettingsRoute/SettingsScreen.",
+            screenSource.contains("onLanguageSelected"),
+        )
+        assertTrue(
+            "AppearanceCard must render the language row.",
+            cardsSource.contains("settings_language_title"),
         )
     }
 

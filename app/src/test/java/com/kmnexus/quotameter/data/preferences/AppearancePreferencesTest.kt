@@ -1,6 +1,7 @@
 package com.kmnexus.quotameter.data.preferences
 
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.kmnexus.quotameter.domain.settings.LanguagePreference
 import com.kmnexus.quotameter.domain.theme.ThemeMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -29,5 +30,33 @@ class AppearancePreferencesTest {
             subject.setThemeMode(mode)
             assertEquals(mode, subject.themeMode.first())
         }
+    }
+
+    @Test fun `language defaults to system when unset`() = runTest {
+        assertEquals(
+            LanguagePreference.System,
+            store("appearance-language-default.preferences_pb").languagePreference.first(),
+        )
+    }
+
+    @Test fun `persists and reads back each language preference`() = runTest {
+        val subject = store("appearance-language-roundtrip.preferences_pb")
+        for (language in LanguagePreference.entries) {
+            subject.setLanguagePreference(language)
+            assertEquals(language, subject.languagePreference.first())
+        }
+    }
+
+    @Test fun `updating language preserves theme mode and vice versa`() = runTest {
+        val subject = store("appearance-combined.preferences_pb")
+        subject.setThemeMode(ThemeMode.DARK)
+        subject.setLanguagePreference(LanguagePreference.Vietnamese)
+
+        assertEquals(ThemeMode.DARK, subject.themeMode.first())
+        assertEquals(LanguagePreference.Vietnamese, subject.languagePreference.first())
+
+        subject.setThemeMode(ThemeMode.LIGHT)
+        assertEquals(ThemeMode.LIGHT, subject.themeMode.first())
+        assertEquals(LanguagePreference.Vietnamese, subject.languagePreference.first())
     }
 }

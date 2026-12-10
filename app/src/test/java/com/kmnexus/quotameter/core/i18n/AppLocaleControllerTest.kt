@@ -101,13 +101,82 @@ class AppLocaleControllerTest {
     }
 
     @Test
-    fun `ensure follows system clears persisted platform locale override`() {
+    fun `applyStartupLocale preserves persisted platform locale override on api 33+`() {
         val context = RuntimeEnvironment.getApplication()
         val localeManager = context.getSystemService(LocaleManager::class.java)
-        localeManager.applicationLocales = LocaleList.forLanguageTags("en")
+        localeManager.applicationLocales = LocaleList.forLanguageTags("vi")
 
-        AppLocaleController.ensureFollowsSystemLocale(context)
+        AppLocaleController.applyStartupLocale(context)
+
+        assertEquals("vi", localeManager.applicationLocales.toLanguageTags())
+        assertEquals(LanguagePreference.Vietnamese, AppLocaleController.currentPlatformLanguagePreference(context))
+    }
+
+    @Test
+    fun `applyStartupLocale leaves empty platform locale list unset when system default is active`() {
+        val context = RuntimeEnvironment.getApplication()
+        val localeManager = context.getSystemService(LocaleManager::class.java)
+        localeManager.applicationLocales = LocaleList.getEmptyLocaleList()
+
+        AppLocaleController.applyStartupLocale(context)
 
         assertEquals("", localeManager.applicationLocales.toLanguageTags())
+        assertEquals(LanguagePreference.System, AppLocaleController.currentPlatformLanguagePreference(context))
+    }
+
+    @Test
+    fun `applyLanguage updates LocaleManager applicationLocales and clears for system`() {
+        val context = RuntimeEnvironment.getApplication()
+        val localeManager = context.getSystemService(LocaleManager::class.java)
+
+        AppLocaleController.applyLanguage(context, LanguagePreference.English)
+        assertEquals("en", localeManager.applicationLocales.toLanguageTags())
+
+        AppLocaleController.applyLanguage(context, LanguagePreference.SimplifiedChinese)
+        assertEquals("zh-CN", localeManager.applicationLocales.toLanguageTags())
+
+        AppLocaleController.applyLanguage(context, LanguagePreference.Vietnamese)
+        assertEquals("vi", localeManager.applicationLocales.toLanguageTags())
+
+        AppLocaleController.applyLanguage(context, LanguagePreference.System)
+        assertEquals("", localeManager.applicationLocales.toLanguageTags())
+    }
+
+    @Test
+    fun `currentPlatformLanguagePreference maps platform locale tags`() {
+        val context = RuntimeEnvironment.getApplication()
+        val localeManager = context.getSystemService(LocaleManager::class.java)
+
+        localeManager.applicationLocales = LocaleList.getEmptyLocaleList()
+        assertEquals(LanguagePreference.System, AppLocaleController.currentPlatformLanguagePreference(context))
+
+        localeManager.applicationLocales = LocaleList.forLanguageTags("en-US")
+        assertEquals(LanguagePreference.English, AppLocaleController.currentPlatformLanguagePreference(context))
+
+        localeManager.applicationLocales = LocaleList.forLanguageTags("vi-VN")
+        assertEquals(LanguagePreference.Vietnamese, AppLocaleController.currentPlatformLanguagePreference(context))
+
+        localeManager.applicationLocales = LocaleList.forLanguageTags("zh-Hans-CN")
+        assertEquals(
+            LanguagePreference.SimplifiedChinese,
+            AppLocaleController.currentPlatformLanguagePreference(context),
+        )
+    }
+
+    @Test
+    fun `language preference parses storage values and locale tags`() {
+        assertEquals(LanguagePreference.System, LanguagePreference.fromStorage(null))
+        assertEquals(LanguagePreference.System, LanguagePreference.fromStorage("unknown"))
+        assertEquals(LanguagePreference.English, LanguagePreference.fromStorage("en"))
+        assertEquals(LanguagePreference.Vietnamese, LanguagePreference.fromStorage("vi"))
+        assertEquals(LanguagePreference.SimplifiedChinese, LanguagePreference.fromStorage("zh_hans"))
+
+        assertEquals(LanguagePreference.System, LanguagePreference.fromLocaleTag(null))
+        assertEquals(LanguagePreference.System, LanguagePreference.fromLocaleTag("ja-JP"))
+        assertEquals(LanguagePreference.System, LanguagePreference.fromLocaleTag("zh-TW"))
+        assertEquals(LanguagePreference.English, LanguagePreference.fromLocaleTag("en-GB"))
+        assertEquals(LanguagePreference.Vietnamese, LanguagePreference.fromLocaleTag("vi-VN"))
+        assertEquals(LanguagePreference.SimplifiedChinese, LanguagePreference.fromLocaleTag("zh-CN"))
+        assertEquals(LanguagePreference.SimplifiedChinese, LanguagePreference.fromLocaleTag("zh-Hans"))
     }
 }

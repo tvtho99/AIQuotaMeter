@@ -1,6 +1,8 @@
 package com.kmnexus.quotameter
 
 import android.app.Application
+import android.content.res.Configuration as AndroidConfiguration
+import android.os.Build
 import androidx.work.Configuration
 import com.kmnexus.quotameter.BuildConfig
 import com.kmnexus.quotameter.app.AppContainer
@@ -20,6 +22,7 @@ import com.kmnexus.quotameter.domain.home.HomeDisplayPreferenceStore
 import com.kmnexus.quotameter.domain.model.ProviderAccount
 import com.kmnexus.quotameter.domain.model.ProviderId
 import com.kmnexus.quotameter.domain.settings.DEFAULT_REFRESH_INTERVAL_MINUTES
+import com.kmnexus.quotameter.domain.settings.LanguagePreference
 import com.kmnexus.quotameter.domain.settings.NotificationPreferenceStore
 import com.kmnexus.quotameter.domain.settings.PrimaryQuotaWindowPreferenceStore
 import com.kmnexus.quotameter.domain.settings.QuotaHistoryClearUseCase
@@ -49,7 +52,9 @@ import com.kmnexus.quotameter.widget.WidgetQuotaStateLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 class QuotaMeterApp :
     Application(),
@@ -184,7 +189,19 @@ class QuotaMeterApp :
 
     override fun onCreate() {
         super.onCreate()
-        AppLocaleController.ensureFollowsSystemLocale(this)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            val storedLanguage = runBlocking(Dispatchers.IO) {
+                suspendRunCatching {
+                    appContainer.appearancePreferences.languagePreference.first()
+                }.getOrDefault(LanguagePreference.System)
+            }
+            AppLocaleController.applyStartupLocale(this, storedLanguage)
+            AppLocaleController.registerLegacyLocaleAppliedListener {
+                triggerQuotaSurfaceRepublish()
+            }
+        } else {
+            AppLocaleController.applyStartupLocale(this)
+        }
         val scheduler = RefreshWorkScheduler.from(this)
         applicationScope.launch {
             appContainer.startupMaintenance.start(applicationScope)
@@ -200,6 +217,21 @@ class QuotaMeterApp :
                 appContainer.updatePreferenceStore.preferences().autoCheckEnabled
             }.getOrDefault(true)
             updateScheduler.setAutoCheckEnabled(autoCheck)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: AndroidConfiguration) {
+        super.onConfigurationChanged(newConfig)
+        if (AppLocaleController.onConfigurationChanged(this, newConfig)) {
+            triggerQuotaSurfaceRepublish()
+        }
+    }
+
+    private fun triggerQuotaSurfaceRepublish() {
+        applicationScope.launch {
+            suspendRunCatching {
+                appContainer.republishCurrentQuotaSurfaces()
+            }
         }
     }
 

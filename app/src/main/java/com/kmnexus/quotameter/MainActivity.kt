@@ -1,5 +1,6 @@
 package com.kmnexus.quotameter
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kmnexus.quotameter.core.i18n.AppLocaleController
 import com.kmnexus.quotameter.domain.theme.resolveDarkAppearance
 import com.kmnexus.quotameter.ui.home.HomeDisplayDependencies
 import com.kmnexus.quotameter.ui.home.LocalHomeDisplayDependencies
@@ -21,6 +23,10 @@ import com.kmnexus.quotameter.ui.theme.QuotaMeterFontScheme
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocaleController.wrapContextForLegacyApi(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val quotaMeterApp = application as QuotaMeterApp
