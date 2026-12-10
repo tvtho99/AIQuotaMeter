@@ -183,8 +183,31 @@ fun QuotaMeterNavHost(
 
     fun navigateToAccountAfterSave() {
         navController.navigate(QuotaMeterRoute.Account.route) {
-            popUpTo(QuotaMeterRoute.Home.route) { inclusive = false }
+            popUpTo(navController.graph.findStartDestination().id) {
+                inclusive = false
+                saveState = false
+            }
             launchSingleTop = true
+            restoreState = false
+        }
+    }
+
+    fun navigateToBottomTab(tab: QuotaMeterRoute) {
+        providerSheetVisible = false
+        if (tab == QuotaMeterRoute.Home) {
+            val poppedToHome = navController.popBackStack(
+                route = QuotaMeterRoute.Home.route,
+                inclusive = false,
+                saveState = true,
+            )
+            if (poppedToHome) return
+        }
+        navController.navigate(tab.route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
         }
     }
 
@@ -629,16 +652,7 @@ fun QuotaMeterNavHost(
             modifier = Modifier.align(Alignment.BottomCenter),
             tabs = tabs,
             currentRoute = currentRoute,
-            onTabSelected = { tab ->
-                providerSheetVisible = false
-                navController.navigate(tab.route) {
-                    popUpTo(navController.graph.findStartDestination().id) {
-                        saveState = true
-                    }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            },
+            onTabSelected = ::navigateToBottomTab,
         )
         }
         ProviderSelectionSheet(
