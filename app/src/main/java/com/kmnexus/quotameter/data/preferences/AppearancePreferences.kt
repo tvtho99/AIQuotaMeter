@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.kmnexus.quotameter.domain.settings.LanguagePreference
 import com.kmnexus.quotameter.domain.theme.AppearancePreferenceStore
 import com.kmnexus.quotameter.domain.theme.ThemeMode
 import java.io.File
@@ -23,8 +24,16 @@ class AppearancePreferences(
         dataStore.edit { it[Keys.THEME_MODE] = mode.storageValue }
     }
 
+    override val languagePreference: Flow<LanguagePreference> =
+        dataStore.data.map { prefs -> LanguagePreference.fromStorage(prefs[Keys.LANGUAGE_PREFERENCE]) }
+
+    override suspend fun setLanguagePreference(preference: LanguagePreference) {
+        dataStore.edit { it[Keys.LANGUAGE_PREFERENCE] = preference.storageName }
+    }
+
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val LANGUAGE_PREFERENCE = stringPreferencesKey("language_preference")
     }
 
     companion object {

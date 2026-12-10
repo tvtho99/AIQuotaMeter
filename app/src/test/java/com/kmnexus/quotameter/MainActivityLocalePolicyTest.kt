@@ -2,6 +2,7 @@ package com.kmnexus.quotameter
 
 import java.io.File
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MainActivityLocalePolicyTest {
@@ -15,18 +16,21 @@ class MainActivityLocalePolicyTest {
             source.contains("LaunchedEffect(languagePreference)"),
         )
         assertFalse(
-            "MainActivity must not collect the old in-app language override; QuotaMeter follows the " +
-                "system language now.",
+            "MainActivity must not collect language overrides directly inside Compose.",
             source.contains("languagePreferenceFlow()"),
         )
         assertFalse(
-            "MainActivity should use the normal Activity context; explicit in-app locale overrides were " +
-                "removed.",
+            "MainActivity should not wrap Compose content with QuotaMeterLocalizedContent.",
             source.contains("QuotaMeterLocalizedContent("),
         )
         assertFalse(
             "MainActivity should not apply app locales directly.",
             source.contains("AppLocaleController.applyToApp(this@MainActivity"),
+        )
+        assertTrue(
+            "MainActivity must wrap base context via AppLocaleController.wrapContextForLegacyApi.",
+            source.contains("attachBaseContext") &&
+                source.contains("AppLocaleController.wrapContextForLegacyApi"),
         )
     }
 

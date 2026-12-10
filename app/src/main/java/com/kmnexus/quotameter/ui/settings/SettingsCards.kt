@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -68,6 +69,7 @@ import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
 internal fun AppearanceCard(
     appearance: SettingsAppearanceUi,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    onLanguageClick: () -> Unit = {},
 ) {
     SettingsSurfaceCard {
         Column(verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.md)) {
@@ -79,6 +81,13 @@ internal fun AppearanceCard(
                 text = stringResource(R.string.settings_appearance_widget_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider(color = QuotaMeterTheme.colors.border)
+            ChoiceSummaryRow(
+                titleResId = R.string.settings_language_title,
+                descriptionResId = R.string.settings_language_description,
+                valueResId = appearance.language.labelResId,
+                onClick = onLanguageClick,
             )
         }
     }

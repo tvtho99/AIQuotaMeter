@@ -60,7 +60,7 @@ The MVP must support:
 - Threshold behavior uses remaining quota percent: 30/10/0 defaults; 30% only changes state color/copy; 10% and 0% may notify.
 - Notification channels: status, quota alerts, account/errors.
 - Local history retention: default 30 days, options 7/30/90/permanent.
-- Simplified Chinese, English, and Vietnamese resources, default following the system language, unsupported system languages falling back to English, and no in-app manual language override.
+- Simplified Chinese, English, and Vietnamese resources, with an in-app language selector inside the Appearance card defaulting to Follow System (unsupported system languages fall back to English).
 - Redacted diagnostics safe to copy.
 
 ### 2.2 Explicit non-goals
@@ -571,7 +571,7 @@ Use DataStore for non-sensitive preferences:
 - notification toggles
 - persistent status notification enabled/disabled
 - refresh preference metadata
-- no in-app language-mode preference is consumed at runtime; the app follows the system language and falls back to English when unsupported
+- appearance preference (Light / Dark / Follow System theme mode, and display language Follow System / `English` / `Tiếng Việt` / `简体中文`, default Follow System) stored independently of accounts in `appearance.preferences_pb` (synced with `LocaleManager` on API 33+ and `attachBaseContext` on API 31–32)
 - retention: 7, 30, 90, forever
 - onboarding dismissed flags
 
@@ -1019,7 +1019,7 @@ Rules:
 
 Required groups:
 
-- Appearance: a standalone card with a 3-option segmented pill control (Light / Dark / Follow System); default is Follow System; the selection applies immediately to the app only — the home-screen widget always follows the system theme regardless of this preference; the preference is persisted independently of accounts.
+- Appearance: a standalone card with a 3-option segmented pill control (Light / Dark / Follow System) and a Language selector row (`Follow system` default, `English`, `Tiếng Việt`, `简体中文`); theme mode applies immediately to the app only (the home-screen widget always follows the system theme regardless of this preference), while language updates the app, notifications, and widgets; both preferences persist independently of accounts.
 - Persistent notification: status notification switch, concrete saved notification account selection (no follow-current option; lazy upgrade migration atomically locks prior unset state to the stored default account inside `dataStore.edit`), notification display quota.
 - Alerts: account/error notification switch and thresholds.
 - Refresh: background refresh switch and latest-result summary.
@@ -1255,8 +1255,7 @@ Rules:
 
 - Default follows system.
 - Unsupported system languages fall back to English.
-- The app does not expose an in-app manual language override.
-- Startup clears any platform app-locale override left by older builds so a previously selected language cannot keep overriding the system setting.
+- The Appearance card provides an in-app language selector (`Follow system`, `English`, `Tiếng Việt`, `简体中文`) defaulting to `Follow system`. On API 33+, the selection syncs with `LocaleManager.applicationLocales`; on API 31–32, it persists in `appearance.preferences_pb` and wraps Activity base contexts. Language changes republish status notifications and widgets.
 - All user-visible UI, Widget, notification, error and diagnostics labels must be resource-backed or resolved through a localized string resolver.
 - `Codex`, `OpenAI`, `auth.json`, `OAuth`, `WebView` are not translated.
 - Tests should not rely on localized visible strings where stable test tags are possible.

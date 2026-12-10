@@ -416,9 +416,9 @@ QuotaMeter 将本地数据分为三类。
 - 历史保留天数
 - 通知开关
 - 状态通知开关
-- 外观主题偏好：浅色 / 深色 / 跟随系统，持久化在独立 DataStore 文件 `appearance.preferences_pb`，与账号数据解耦；启动时同步预热首值（`runBlocking { first() }`）以避免首帧主题闪烁
+- 外观主题与语言偏好：浅色 / 深色 / 跟随系统主题以及显示语言（跟随系统 / `English` / `Tiếng Việt` / `简体中文`，默认跟随系统）持久化在独立 DataStore 文件 `appearance.preferences_pb`，与账号数据解耦；主题启动时同步预热首值（`runBlocking { first() }`）以避免首帧闪烁。
 
-历史版本残留的语言 / 字体偏好不再驱动当前 UI：App 启动时清理平台 App 专属语言覆盖，字体方案固定为 Mono Focus；明暗主题由外观偏好驱动，仅作用于 App（桌面微件始终跟随系统深浅色）。
+字体方案固定为 Mono Focus；明暗主题由外观偏好驱动，仅作用于 App（桌面微件始终跟随系统深浅色）。显示语言在 Android 13+（API 33+）与系统 `LocaleManager.applicationLocales` 双向同步，在 Android 12/12L（API 31–32）于 `Application.onCreate` 同步预热并用 `attachBaseContext` 包装生效；语言变更会触发当前通知与桌面微件文案重发布。
 
 ### 8.4 应用更新检查
 

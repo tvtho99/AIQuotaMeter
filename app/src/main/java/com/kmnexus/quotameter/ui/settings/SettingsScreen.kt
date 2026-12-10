@@ -52,6 +52,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kmnexus.quotameter.R
 import com.kmnexus.quotameter.app.NotificationWindowChoicesLoader
 import com.kmnexus.quotameter.core.concurrency.suspendRunCatching
+import com.kmnexus.quotameter.core.i18n.AppLocaleController
 import com.kmnexus.quotameter.domain.account.AccountListUseCase
 import com.kmnexus.quotameter.domain.account.NoopAccountListUseCase
 import com.kmnexus.quotameter.domain.model.QuotaWindowId
@@ -203,6 +204,11 @@ fun SettingsRoute(
         onRefreshIntervalSelected = viewModel::updateRefreshInterval,
         onCurrencyTargetSelected = viewModel::updateCurrencyTarget,
         onThemeModeSelected = viewModel::updateThemeMode,
+        onLanguageSelected = { language ->
+            viewModel.updateLanguage(language) {
+                AppLocaleController.applyLanguage(context, language.preference)
+            }
+        },
         onRetentionSelected = viewModel::updateRetention,
         onClearCurrentHistoryClick = viewModel::requestClearCurrentHistory,
         onClearAllHistoryClick = viewModel::requestClearAllHistory,
@@ -270,6 +276,7 @@ fun SettingsScreen(
     onRefreshIntervalSelected: (SettingsRefreshInterval) -> Unit = {},
     onCurrencyTargetSelected: (String) -> Unit = {},
     onThemeModeSelected: (ThemeMode) -> Unit = {},
+    onLanguageSelected: (SettingsLanguageOption) -> Unit = {},
     onRetentionSelected: (SettingsRetentionOption) -> Unit = {},
     onClearCurrentHistoryClick: () -> Unit = {},
     onClearAllHistoryClick: () -> Unit = {},
@@ -288,6 +295,85 @@ fun SettingsScreen(
     showBatteryOptimizationHint: Boolean = false,
     onBatteryOptimizationClick: () -> Unit = {},
 ) {
+    val actions = SettingsScreenActions(
+        onChoiceDialogRequested = onChoiceDialogRequested,
+        onChoiceDialogDismiss = onChoiceDialogDismiss,
+        onPersistentNotificationAccountSelected = onPersistentNotificationAccountSelected,
+        onPersistentNotificationWindowSelected = onPersistentNotificationWindowSelected,
+        onStatusNotificationChanged = onStatusNotificationChanged,
+        onAccountErrorsChanged = onAccountErrorsChanged,
+        onCautionThresholdChanged = onCautionThresholdChanged,
+        onWarningThresholdChanged = onWarningThresholdChanged,
+        onBalanceCautionChanged = onBalanceCautionChanged,
+        onBalanceWarningChanged = onBalanceWarningChanged,
+        onBackgroundRefreshChanged = onBackgroundRefreshChanged,
+        onRefreshIntervalSelected = onRefreshIntervalSelected,
+        onCurrencyTargetSelected = onCurrencyTargetSelected,
+        onThemeModeSelected = onThemeModeSelected,
+        onLanguageSelected = onLanguageSelected,
+        onRetentionSelected = onRetentionSelected,
+        onClearCurrentHistoryClick = onClearCurrentHistoryClick,
+        onClearAllHistoryClick = onClearAllHistoryClick,
+        onDataActionConfirm = onDataActionConfirm,
+        onDataActionDismiss = onDataActionDismiss,
+        onDiagnosticsToggle = onDiagnosticsToggle,
+        onDiagnosticsCopyClick = onDiagnosticsCopyClick,
+        onDiagnosticsRecheckClick = onDiagnosticsRecheckClick,
+        onAboutRepositoryClick = onAboutRepositoryClick,
+        onAppUpdateCheckClick = onAppUpdateCheckClick,
+        onAppUpdateDismiss = onAppUpdateDismiss,
+        onAppUpdateDownloadClick = onAppUpdateDownloadClick,
+        onAppUpdateAvailableClick = onAppUpdateAvailableClick,
+        onAppUpdateAutoCheckChanged = onAppUpdateAutoCheckChanged,
+        onAppUpdateNotifyChanged = onAppUpdateNotifyChanged,
+        showBatteryOptimizationHint = showBatteryOptimizationHint,
+        onBatteryOptimizationClick = onBatteryOptimizationClick,
+    )
+    SettingsCardsColumn(uiState = uiState, modifier = modifier, actions = actions)
+    SettingsDialogs(uiState = uiState, actions = actions)
+}
+
+private data class SettingsScreenActions(
+    val onChoiceDialogRequested: (SettingsChoiceDialog) -> Unit = {},
+    val onChoiceDialogDismiss: () -> Unit = {},
+    val onPersistentNotificationAccountSelected: (SettingsNotificationAccountSelection) -> Unit = {},
+    val onPersistentNotificationWindowSelected: (QuotaWindowId) -> Unit = {},
+    val onStatusNotificationChanged: (Boolean) -> Unit = {},
+    val onAccountErrorsChanged: (Boolean) -> Unit = {},
+    val onCautionThresholdChanged: (Int) -> Unit = {},
+    val onWarningThresholdChanged: (Int) -> Unit = {},
+    val onBalanceCautionChanged: (Double) -> Unit = {},
+    val onBalanceWarningChanged: (Double) -> Unit = {},
+    val onBackgroundRefreshChanged: (Boolean) -> Unit = {},
+    val onRefreshIntervalSelected: (SettingsRefreshInterval) -> Unit = {},
+    val onCurrencyTargetSelected: (String) -> Unit = {},
+    val onThemeModeSelected: (ThemeMode) -> Unit = {},
+    val onLanguageSelected: (SettingsLanguageOption) -> Unit = {},
+    val onRetentionSelected: (SettingsRetentionOption) -> Unit = {},
+    val onClearCurrentHistoryClick: () -> Unit = {},
+    val onClearAllHistoryClick: () -> Unit = {},
+    val onDataActionConfirm: () -> Unit = {},
+    val onDataActionDismiss: () -> Unit = {},
+    val onDiagnosticsToggle: () -> Unit = {},
+    val onDiagnosticsCopyClick: () -> Unit = {},
+    val onDiagnosticsRecheckClick: () -> Unit = {},
+    val onAboutRepositoryClick: () -> Unit = {},
+    val onAppUpdateCheckClick: () -> Unit = {},
+    val onAppUpdateDismiss: () -> Unit = {},
+    val onAppUpdateDownloadClick: () -> Unit = {},
+    val onAppUpdateAvailableClick: () -> Unit = {},
+    val onAppUpdateAutoCheckChanged: (Boolean) -> Unit = {},
+    val onAppUpdateNotifyChanged: (Boolean) -> Unit = {},
+    val showBatteryOptimizationHint: Boolean = false,
+    val onBatteryOptimizationClick: () -> Unit = {},
+)
+
+@Composable
+private fun SettingsCardsColumn(
+    uiState: SettingsUiState,
+    modifier: Modifier,
+    actions: SettingsScreenActions,
+) {
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -296,79 +382,102 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.lg),
     ) {
         SettingsHeader()
-        SettingsSectionLabel(R.string.settings_group_appearance)
-        AppearanceCard(
-            appearance = uiState.appearance,
-            onThemeModeSelected = onThemeModeSelected,
-        )
-        SettingsSectionLabel(R.string.settings_group_persistent_notification)
-        PersistentNotificationCard(
-            persistentNotification = uiState.persistentNotification,
-            onEnabledChanged = onStatusNotificationChanged,
-            onAccountClick = { onChoiceDialogRequested(SettingsChoiceDialog.NotificationAccount) },
-            onWindowClick = { onChoiceDialogRequested(SettingsChoiceDialog.NotificationWindow) },
-        )
-        SettingsSectionLabel(R.string.settings_group_alerts)
-        AlertsCard(
-            alerts = uiState.alerts,
-            targetCurrency = uiState.currency.targetCurrency,
-            onAccountErrorsChanged = onAccountErrorsChanged,
-            onCautionThresholdChanged = onCautionThresholdChanged,
-            onWarningThresholdChanged = onWarningThresholdChanged,
-            onBalanceCautionChanged = onBalanceCautionChanged,
-            onBalanceWarningChanged = onBalanceWarningChanged,
-            onCurrencyTargetClick = { onChoiceDialogRequested(SettingsChoiceDialog.CurrencyTarget) },
-        )
-        SettingsSectionLabel(R.string.settings_group_refresh)
-        RefreshCard(
-            refresh = uiState.refresh,
-            onBackgroundRefreshChanged = onBackgroundRefreshChanged,
-            onIntervalClick = { onChoiceDialogRequested(SettingsChoiceDialog.RefreshInterval) },
-            showBatteryOptimizationHint = showBatteryOptimizationHint,
-            onBatteryOptimizationClick = onBatteryOptimizationClick,
-        )
-        SettingsSectionLabel(R.string.settings_group_data)
-        DataCard(
-            data = uiState.data,
-            onRetentionClick = { onChoiceDialogRequested(SettingsChoiceDialog.Retention) },
-            onClearCurrentHistoryClick = onClearCurrentHistoryClick,
-            onClearAllHistoryClick = onClearAllHistoryClick,
-        )
-        SettingsSectionLabel(R.string.settings_group_diagnostics)
-        DiagnosticsCard(uiState.diagnostics, onDiagnosticsToggle, onDiagnosticsCopyClick, onDiagnosticsRecheckClick)
-        SettingsSectionLabel(R.string.settings_group_about)
-        AboutCard(uiState.about, onAboutRepositoryClick)
-        AppUpdateCard(
-            update = uiState.update,
-            onCheckClick = onAppUpdateCheckClick,
-            onAvailableUpdateClick = onAppUpdateAvailableClick,
-            onAutoCheckChanged = onAppUpdateAutoCheckChanged,
-            onNotifyOnUpdateChanged = onAppUpdateNotifyChanged,
-        )
+        SettingsPrimaryCards(uiState = uiState, actions = actions)
+        SettingsSecondaryCards(uiState = uiState, actions = actions)
         Spacer(modifier = Modifier.height(QuotaMeterSpacing.bottomNavigationClearance))
     }
+}
 
+@Composable
+private fun SettingsPrimaryCards(
+    uiState: SettingsUiState,
+    actions: SettingsScreenActions,
+) {
+    SettingsSectionLabel(R.string.settings_group_appearance)
+    AppearanceCard(
+        appearance = uiState.appearance,
+        onThemeModeSelected = actions.onThemeModeSelected,
+        onLanguageClick = { actions.onChoiceDialogRequested(SettingsChoiceDialog.Language) },
+    )
+    SettingsSectionLabel(R.string.settings_group_persistent_notification)
+    PersistentNotificationCard(
+        persistentNotification = uiState.persistentNotification,
+        onEnabledChanged = actions.onStatusNotificationChanged,
+        onAccountClick = { actions.onChoiceDialogRequested(SettingsChoiceDialog.NotificationAccount) },
+        onWindowClick = { actions.onChoiceDialogRequested(SettingsChoiceDialog.NotificationWindow) },
+    )
+    SettingsSectionLabel(R.string.settings_group_alerts)
+    AlertsCard(
+        alerts = uiState.alerts,
+        targetCurrency = uiState.currency.targetCurrency,
+        onAccountErrorsChanged = actions.onAccountErrorsChanged,
+        onCautionThresholdChanged = actions.onCautionThresholdChanged,
+        onWarningThresholdChanged = actions.onWarningThresholdChanged,
+        onBalanceCautionChanged = actions.onBalanceCautionChanged,
+        onBalanceWarningChanged = actions.onBalanceWarningChanged,
+        onCurrencyTargetClick = { actions.onChoiceDialogRequested(SettingsChoiceDialog.CurrencyTarget) },
+    )
+    SettingsSectionLabel(R.string.settings_group_refresh)
+    RefreshCard(
+        refresh = uiState.refresh,
+        onBackgroundRefreshChanged = actions.onBackgroundRefreshChanged,
+        onIntervalClick = { actions.onChoiceDialogRequested(SettingsChoiceDialog.RefreshInterval) },
+        showBatteryOptimizationHint = actions.showBatteryOptimizationHint,
+        onBatteryOptimizationClick = actions.onBatteryOptimizationClick,
+    )
+}
+
+@Composable
+private fun SettingsSecondaryCards(
+    uiState: SettingsUiState,
+    actions: SettingsScreenActions,
+) {
+    SettingsSectionLabel(R.string.settings_group_data)
+    DataCard(
+        data = uiState.data,
+        onRetentionClick = { actions.onChoiceDialogRequested(SettingsChoiceDialog.Retention) },
+        onClearCurrentHistoryClick = actions.onClearCurrentHistoryClick,
+        onClearAllHistoryClick = actions.onClearAllHistoryClick,
+    )
+    SettingsSectionLabel(R.string.settings_group_diagnostics)
+    DiagnosticsCard(
+        diagnostics = uiState.diagnostics,
+        onDiagnosticsToggle = actions.onDiagnosticsToggle,
+        onDiagnosticsCopyClick = actions.onDiagnosticsCopyClick,
+        onDiagnosticsRecheckClick = actions.onDiagnosticsRecheckClick,
+    )
+    SettingsSectionLabel(R.string.settings_group_about)
+    AboutCard(uiState.about, actions.onAboutRepositoryClick)
+    AppUpdateCard(
+        update = uiState.update,
+        onCheckClick = actions.onAppUpdateCheckClick,
+        onAvailableUpdateClick = actions.onAppUpdateAvailableClick,
+        onAutoCheckChanged = actions.onAppUpdateAutoCheckChanged,
+        onNotifyOnUpdateChanged = actions.onAppUpdateNotifyChanged,
+    )
+}
+
+@Composable
+private fun SettingsDialogs(
+    uiState: SettingsUiState,
+    actions: SettingsScreenActions,
+) {
     uiState.data.pendingAction?.let { action ->
-        ConfirmDataActionDialog(action, onDataActionConfirm, onDataActionDismiss)
+        ConfirmDataActionDialog(action, actions.onDataActionConfirm, actions.onDataActionDismiss)
     }
     uiState.pendingChoiceDialog?.let { dialog ->
         SettingsChoiceDialogContent(
             dialog = dialog,
             uiState = uiState,
-            onPersistentNotificationAccountSelected = onPersistentNotificationAccountSelected,
-            onPersistentNotificationWindowSelected = onPersistentNotificationWindowSelected,
-            onRetentionSelected = onRetentionSelected,
-            onRefreshIntervalSelected = onRefreshIntervalSelected,
-            onCurrencyTargetSelected = onCurrencyTargetSelected,
-            onDismiss = onChoiceDialogDismiss,
+            actions = actions,
         )
     }
     uiState.update.pendingUpdate?.let { update ->
         AppUpdateAvailableDialog(
             versionName = update.versionName,
             releaseNotes = update.releaseNotes,
-            onDownloadClick = onAppUpdateDownloadClick,
-            onDismiss = onAppUpdateDismiss,
+            onDownloadClick = actions.onAppUpdateDownloadClick,
+            onDismiss = actions.onAppUpdateDismiss,
         )
     }
 }
@@ -527,77 +636,89 @@ private fun AppUpdateAvailableDialog(
 private fun SettingsChoiceDialogContent(
     dialog: SettingsChoiceDialog,
     uiState: SettingsUiState,
-    onPersistentNotificationAccountSelected: (SettingsNotificationAccountSelection) -> Unit,
-    onPersistentNotificationWindowSelected: (QuotaWindowId) -> Unit,
-    onRetentionSelected: (SettingsRetentionOption) -> Unit,
-    onRefreshIntervalSelected: (SettingsRefreshInterval) -> Unit,
-    onCurrencyTargetSelected: (String) -> Unit,
-    onDismiss: () -> Unit,
+    actions: SettingsScreenActions,
 ) {
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(
-                    when (dialog) {
-                        SettingsChoiceDialog.NotificationAccount -> R.string.settings_notification_account_title
-                        SettingsChoiceDialog.NotificationWindow -> R.string.settings_notification_display_quota_title
-                        SettingsChoiceDialog.Retention -> R.string.settings_retention_title
-                        SettingsChoiceDialog.RefreshInterval -> R.string.settings_refresh_interval_title
-                        SettingsChoiceDialog.CurrencyTarget -> R.string.settings_currency_target_title
-                    },
-                ),
-            )
-        },
+        onDismissRequest = actions.onChoiceDialogDismiss,
+        title = { Text(text = stringResource(choiceDialogTitleResId(dialog))) },
         text = {
             OptionColumn(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                when (dialog) {
-                    SettingsChoiceDialog.NotificationAccount ->
-                        uiState.persistentNotification.accountChoices.forEach { choice ->
-                            OptionTextButton(
-                                label = choice.selection.displayName,
-                                selected = uiState.persistentNotification.accountSelection == choice.selection,
-                            ) {
-                                onPersistentNotificationAccountSelected(choice.selection)
-                            }
-                        }
-                    SettingsChoiceDialog.NotificationWindow ->
-                        uiState.persistentNotification.windowChoices.forEach { choice ->
-                            OptionButton(
-                                choice.labelResId,
-                                uiState.persistentNotification.selectedWindowId == choice.windowId,
-                            ) {
-                                onPersistentNotificationWindowSelected(choice.windowId)
-                            }
-                        }
-                    SettingsChoiceDialog.Retention -> SettingsRetentionOption.entries.forEach { option ->
-                        OptionButton(option.labelResId, uiState.data.retention == option) {
-                            onRetentionSelected(option)
-                        }
-                    }
-                    SettingsChoiceDialog.RefreshInterval -> SettingsRefreshInterval.entries.forEach { option ->
-                        OptionButton(option.labelResId, uiState.refresh.interval == option) {
-                            onRefreshIntervalSelected(option)
-                        }
-                    }
-                    SettingsChoiceDialog.CurrencyTarget -> uiState.currency.supportedCurrencies.forEach { code ->
-                        OptionTextButton(
-                            label = code,
-                            selected = uiState.currency.targetCurrency == code,
-                        ) {
-                            onCurrencyTargetSelected(code)
-                        }
-                    }
-                }
+                SettingsChoiceDialogOptions(
+                    dialog = dialog,
+                    uiState = uiState,
+                    actions = actions,
+                )
             }
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = actions.onChoiceDialogDismiss) {
                 Text(text = stringResource(R.string.account_cancel))
             }
         },
     )
+}
+
+@StringRes
+private fun choiceDialogTitleResId(dialog: SettingsChoiceDialog): Int =
+    when (dialog) {
+        SettingsChoiceDialog.NotificationAccount -> R.string.settings_notification_account_title
+        SettingsChoiceDialog.NotificationWindow -> R.string.settings_notification_display_quota_title
+        SettingsChoiceDialog.Retention -> R.string.settings_retention_title
+        SettingsChoiceDialog.RefreshInterval -> R.string.settings_refresh_interval_title
+        SettingsChoiceDialog.CurrencyTarget -> R.string.settings_currency_target_title
+        SettingsChoiceDialog.Language -> R.string.settings_language_title
+    }
+
+@Composable
+private fun SettingsChoiceDialogOptions(
+    dialog: SettingsChoiceDialog,
+    uiState: SettingsUiState,
+    actions: SettingsScreenActions,
+) {
+    when (dialog) {
+        SettingsChoiceDialog.NotificationAccount ->
+            uiState.persistentNotification.accountChoices.forEach { choice ->
+                OptionTextButton(
+                    label = choice.selection.displayName,
+                    selected = uiState.persistentNotification.accountSelection == choice.selection,
+                ) {
+                    actions.onPersistentNotificationAccountSelected(choice.selection)
+                }
+            }
+        SettingsChoiceDialog.NotificationWindow ->
+            uiState.persistentNotification.windowChoices.forEach { choice ->
+                OptionButton(
+                    choice.labelResId,
+                    uiState.persistentNotification.selectedWindowId == choice.windowId,
+                ) {
+                    actions.onPersistentNotificationWindowSelected(choice.windowId)
+                }
+            }
+        SettingsChoiceDialog.Retention -> SettingsRetentionOption.entries.forEach { option ->
+            OptionButton(option.labelResId, uiState.data.retention == option) {
+                actions.onRetentionSelected(option)
+            }
+        }
+        SettingsChoiceDialog.RefreshInterval -> SettingsRefreshInterval.entries.forEach { option ->
+            OptionButton(option.labelResId, uiState.refresh.interval == option) {
+                actions.onRefreshIntervalSelected(option)
+            }
+        }
+        SettingsChoiceDialog.CurrencyTarget -> uiState.currency.supportedCurrencies.forEach { code ->
+            OptionTextButton(
+                label = code,
+                selected = uiState.currency.targetCurrency == code,
+            ) {
+                actions.onCurrencyTargetSelected(code)
+            }
+        }
+        SettingsChoiceDialog.Language -> SettingsLanguageOption.entries.forEach { option ->
+            OptionButton(option.labelResId, uiState.appearance.language == option) {
+                actions.onLanguageSelected(option)
+            }
+        }
+    }
 }
 
 @Composable

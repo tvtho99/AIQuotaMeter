@@ -12,7 +12,7 @@ Current UI expectations:
 - Add Account exposes only the Codex device-code sign-in flow, with code display, copy, external verification-page open, cancellation and validation retry.
 - Home signed-in state shows the current-account glass summary, 5h quota, weekly quota, rounded hourly trend bars and refresh status.
 - Account tab is the only account-management surface: add, set current, rename, relogin, delete, and per-account quota alert switches.
-- Settings groups are persistent notification, alerts, refresh, data, diagnostics and about; there is no account-management card, display group, language picker, font picker, primary-window picker, or refresh-card `Check now` action.
+- Settings groups are appearance (theme + display language), persistent notification, alerts, refresh, data, diagnostics and about; there is no account-management card, display group, standalone language card, font picker, primary-window picker, or refresh-card `Check now` action.
 - Widget defaults to current account + 5h unless a specific widget configuration overrides account or compact primary quota window.
 
 Recommended automated gates for current changes:

@@ -219,6 +219,12 @@
     <string name="settings_appearance_dark">Dark</string>
     <string name="settings_appearance_system">Follow system</string>
     <string name="settings_appearance_widget_hint">This applies to the app. Home-screen widgets always follow the system light/dark theme.</string>
+    <string name="settings_language_title">Language</string>
+    <string name="settings_language_description">Choose the display language for the app.</string>
+    <string name="settings_language_system">Follow system</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_vietnamese">Tiếng Việt</string>
+    <string name="settings_language_simplified_chinese">简体中文</string>
     <string name="settings_group_persistent_notification">Persistent notification</string>
     <string name="settings_group_alerts">Alerts</string>
     <string name="settings_group_refresh">Refresh</string>

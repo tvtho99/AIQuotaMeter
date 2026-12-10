@@ -3,6 +3,7 @@ package com.kmnexus.quotameter.widget
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -18,6 +19,7 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.lifecycle.lifecycleScope
 import com.kmnexus.quotameter.QuotaMeterApp
 import com.kmnexus.quotameter.core.concurrency.suspendRunCatching
+import com.kmnexus.quotameter.core.i18n.AppLocaleController
 import com.kmnexus.quotameter.domain.model.AccountStatus
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class QuotaMeterWidgetConfigurationActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocaleController.wrapContextForLegacyApi(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setResult(Activity.RESULT_CANCELED)

@@ -236,6 +236,12 @@ class AppContainer private constructor(
     lateinit var homeDisplayPreferenceStore: HomeDisplayPreferenceStore
         private set
 
+    private lateinit var republishQuotaSurfaces: suspend () -> Unit
+
+    suspend fun republishCurrentQuotaSurfaces() {
+        republishQuotaSurfaces()
+    }
+
     companion object {
         fun create(context: Context): AppContainer {
             val appContext = context.applicationContext
@@ -247,8 +253,11 @@ class AppContainer private constructor(
             val currentAccountPreferences = CurrentAccountPreferences.create(
                 file = appContext.preferencesDataStoreFile(PREFERENCES_FILE_NAME),
             )
-            val appearancePreferences = AppearancePreferences.create(
-                file = appContext.preferencesDataStoreFile(APPEARANCE_PREFERENCES_FILE_NAME),
+            val appearancePreferences: AppearancePreferenceStore = LocaleSyncedAppearancePreferenceStore(
+                delegate = AppearancePreferences.create(
+                    file = appContext.preferencesDataStoreFile(APPEARANCE_PREFERENCES_FILE_NAME),
+                ),
+                appContext = appContext,
             )
             val initialThemeMode = ThemeMode.SYSTEM
             val retentionPreferences = RetentionPreferences(currentAccountPreferences.dataStore)
@@ -1000,6 +1009,11 @@ class AppContainer private constructor(
                 ),
             ).apply {
                 homeDisplayPreferenceStore = HomeDisplayPreferencesDataStore(currentAccountPreferences.dataStore)
+                republishQuotaSurfaces = {
+                    sharedStateGuard.commitSerialized {
+                        currentQuotaStatePublisher.publish(currentQuotaStateRepository.loadCurrentState())
+                    }
+                }
                 if (BuildConfig.DEBUG) {
                     debugFixtureBridge = DebugFixtureBridge(
                         database = database,

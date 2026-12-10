@@ -27,6 +27,7 @@ import com.kmnexus.quotameter.domain.settings.DEFAULT_CAUTION_THRESHOLD
 import com.kmnexus.quotameter.domain.settings.DEFAULT_NOTIFICATION_WINDOW_ID
 import com.kmnexus.quotameter.domain.settings.DEFAULT_WARNING_THRESHOLD
 import com.kmnexus.quotameter.domain.settings.LIMIT_THRESHOLD
+import com.kmnexus.quotameter.domain.settings.LanguagePreference
 import com.kmnexus.quotameter.domain.settings.NoopQuotaHistoryClearUseCase
 import com.kmnexus.quotameter.domain.settings.NotificationAccountSelection
 import com.kmnexus.quotameter.domain.settings.NotificationPreferenceStore
@@ -95,6 +96,26 @@ enum class SettingsChoiceDialog {
     Retention,
     RefreshInterval,
     CurrencyTarget,
+    Language,
+}
+
+enum class SettingsLanguageOption(
+    val preference: LanguagePreference,
+    @get:StringRes val labelResId: Int,
+) {
+    System(LanguagePreference.System, R.string.settings_language_system),
+    English(LanguagePreference.English, R.string.settings_language_english),
+    Vietnamese(LanguagePreference.Vietnamese, R.string.settings_language_vietnamese),
+    SimplifiedChinese(
+        LanguagePreference.SimplifiedChinese,
+        R.string.settings_language_simplified_chinese,
+    ),
+    ;
+
+    companion object {
+        fun fromPreference(preference: LanguagePreference): SettingsLanguageOption =
+            entries.firstOrNull { it.preference == preference } ?: System
+    }
 }
 
 data class SettingsAlertThresholdsUi(
@@ -145,6 +166,7 @@ data class SettingsCurrencyUi(
 
 data class SettingsAppearanceUi(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val language: SettingsLanguageOption = SettingsLanguageOption.System,
 )
 
 fun interface BackgroundRefreshScheduler {
@@ -170,8 +192,11 @@ internal object NoopCurrencyPreferenceStore : CurrencyPreferenceStore {
 
 internal object NoopAppearancePreferenceStore : AppearancePreferenceStore {
     override val themeMode: Flow<ThemeMode> = flowOf(ThemeMode.SYSTEM)
+    override val languagePreference: Flow<LanguagePreference> = flowOf(LanguagePreference.System)
 
     override suspend fun setThemeMode(mode: ThemeMode) = Unit
+
+    override suspend fun setLanguagePreference(preference: LanguagePreference) = Unit
 }
 
 data class SettingsDataUi(
@@ -360,6 +385,7 @@ class SettingsViewModel(
     private var retentionStoreWriteVersion = 0
     private var currencyStoreWriteVersion = 0
     private var themeStoreWriteVersion = 0
+    private var languageStoreWriteVersion = 0
     private var updatePrefsStoreWriteVersion = 0
 
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -558,6 +584,26 @@ class SettingsViewModel(
         }
     }
 
+    fun updateLanguage(
+        language: SettingsLanguageOption,
+        onPersisted: () -> Unit = {},
+    ) {
+        languageStoreWriteVersion += 1
+        update { state ->
+            state.copy(
+                appearance = state.appearance.copy(language = language),
+                pendingChoiceDialog = null,
+            )
+        }
+        viewModelScope.launch {
+            suspendRunCatching {
+                appearancePreferenceStore.setLanguagePreference(language.preference)
+            }.onSuccess {
+                onPersisted()
+            }
+        }
+    }
+
     fun loadSettings() {
         viewModelScope.launch {
             val retentionVersionBeforeRead = retentionStoreWriteVersion
@@ -626,6 +672,20 @@ class SettingsViewModel(
                 if (themeStoreWriteVersion == themeVersionBeforeRead) {
                     update { state ->
                         state.copy(appearance = state.appearance.copy(themeMode = themeMode))
+                    }
+                }
+            }
+            val languageVersionBeforeRead = languageStoreWriteVersion
+            suspendRunCatching {
+                appearancePreferenceStore.languagePreference.first()
+            }.onSuccess { languagePreference ->
+                if (languageStoreWriteVersion == languageVersionBeforeRead) {
+                    update { state ->
+                        state.copy(
+                            appearance = state.appearance.copy(
+                                language = SettingsLanguageOption.fromPreference(languagePreference),
+                            ),
+                        )
                     }
                 }
             }
