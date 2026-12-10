@@ -12,6 +12,7 @@ import com.github.takahirom.roborazzi.RoborazziComposeSizeOption
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.kmnexus.quotameter.R
+import com.kmnexus.quotameter.domain.home.HomeDisplayMode
 import com.kmnexus.quotameter.domain.model.AccountStatus
 import com.kmnexus.quotameter.domain.model.LocalAccountId
 import com.kmnexus.quotameter.domain.model.ProviderId
@@ -35,6 +36,9 @@ import com.kmnexus.quotameter.ui.home.HomeActionKind
 import com.kmnexus.quotameter.ui.home.HomeActionUi
 import com.kmnexus.quotameter.ui.home.HomeContentStatus
 import com.kmnexus.quotameter.ui.home.HomeCreditsUi
+import com.kmnexus.quotameter.ui.home.HomeProviderAccountUi
+import com.kmnexus.quotameter.ui.home.HomeProviderChoiceUi
+import com.kmnexus.quotameter.ui.home.HomeProviderOverviewUi
 import com.kmnexus.quotameter.ui.home.HomeQuotaCardUi
 import com.kmnexus.quotameter.ui.home.HomeQuotaStatus
 import com.kmnexus.quotameter.ui.home.HomeRefreshUi
@@ -274,6 +278,86 @@ class UiGoldenScreenshotTest {
             }
         }
     }
+
+    @Test
+    fun home_providerAccountsMode() {
+        forEachLocale { locale ->
+            golden("home_provider_accounts", locale, heightDp = 1280) {
+                HomeScreen(uiState = providerAccountsHomeState())
+            }
+        }
+    }
+
+    private fun providerAccountsHomeState(): HomeUiState {
+        val providerId = ProviderId("antigravity")
+        return homeState(
+            HomeContentStatus.Fresh,
+            antigravityCards(),
+            accountChoices = listOf(
+                accountChoice("demo-local-1", "antigravity", "Alpha AG"),
+                accountChoice("demo-local-2", "antigravity", "Beta AG"),
+                accountChoice("demo-local-3", "codex", "Demo Main"),
+            ),
+        ).copy(
+            displayMode = HomeDisplayMode.ProviderAccounts,
+            selectedProviderId = providerId,
+            providerChoices = listOf(
+                HomeProviderChoiceUi(
+                    providerId = providerId,
+                    displayName = ProviderRegistry.displayNameFor(providerId),
+                    accountCount = 2,
+                    providerIconResId = ProviderRegistry.iconFor(providerId),
+                ),
+                HomeProviderChoiceUi(
+                    providerId = ProviderId("codex"),
+                    displayName = ProviderRegistry.displayNameFor(ProviderId("codex")),
+                    accountCount = 1,
+                    providerIconResId = ProviderRegistry.iconFor(ProviderId("codex")),
+                ),
+            ),
+            providerOverview = HomeProviderOverviewUi(
+                providerId = providerId,
+                displayName = ProviderRegistry.displayNameFor(providerId),
+                providerIconResId = ProviderRegistry.iconFor(providerId),
+                accountCount = 2,
+                readyAccountCount = 2,
+                attentionAccountCount = 0,
+                contentStatus = HomeContentStatus.Fresh,
+                tone = HomeStatusTone.Success,
+                statusTitleResId = R.string.home_state_fresh_title,
+                statusDescriptionResId = R.string.home_state_fresh_description,
+                accounts = listOf(
+                    providerOverviewAccount("demo-local-1", "Alpha AG", isDefault = true, antigravityCards()),
+                    providerOverviewAccount("demo-local-2", "Beta AG", isDefault = false, codexCards()),
+                ),
+            ),
+        )
+    }
+
+    private fun providerOverviewAccount(
+        id: String,
+        name: String,
+        isDefault: Boolean,
+        cards: List<HomeQuotaCardUi>,
+    ) = HomeProviderAccountUi(
+        localAccountId = LocalAccountId(id),
+        providerId = ProviderId("antigravity"),
+        providerAccountId = "remote-$id",
+        displayName = name,
+        avatarInitial = name.first().uppercase(),
+        avatarColorKey = id,
+        isDefault = isDefault,
+        contentStatus = HomeContentStatus.Fresh,
+        tone = HomeStatusTone.Success,
+        statusTitleResId = R.string.home_state_fresh_title,
+        statusDescriptionResId = R.string.home_state_fresh_description,
+        errorMessageResId = null,
+        planType = "Pro",
+        credits = HomeCreditsUi.Unavailable,
+        quotaCards = cards,
+        lastSuccessfulRefreshAt = fixedNow,
+        lastAttemptFinishedAt = fixedNow,
+    )
 
     @Test
     fun home_antigravityTwoByTwoGrid() {

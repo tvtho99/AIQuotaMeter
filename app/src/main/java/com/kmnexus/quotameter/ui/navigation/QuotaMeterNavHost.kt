@@ -105,6 +105,7 @@ import com.kmnexus.quotameter.ui.home.HomeCurrentQuotaStateLoader
 import com.kmnexus.quotameter.ui.home.HomeRefreshUseCase
 import com.kmnexus.quotameter.ui.home.HomeTrendHistoryLoader
 import com.kmnexus.quotameter.ui.home.HomeRoute
+import com.kmnexus.quotameter.ui.home.LocalHomeDisplayDependencies
 import com.kmnexus.quotameter.ui.motion.QuotaMeterMotion
 import com.kmnexus.quotameter.ui.motion.QuotaMeterPageCascade
 import com.kmnexus.quotameter.ui.motion.rememberQuotaMeterAnimatorsEnabled
@@ -531,6 +532,7 @@ fun QuotaMeterNavHost(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = innerPadding,
                 ) {
+                    val homeDisplayDependencies = LocalHomeDisplayDependencies.current
                     HomeRoute(
                         currentQuotaStateLoader = homeCurrentQuotaStateLoader,
                         refreshUseCase = homeRefreshUseCase,
@@ -540,7 +542,13 @@ fun QuotaMeterNavHost(
                         exchangeRateReader = exchangeRateReader,
                         accountListUseCase = accountListUseCase,
                         defaultAccountSelectUseCase = defaultAccountSelectUseCase,
+                        displayPreferenceStore = homeDisplayDependencies.displayPreferenceStore,
+                        providerQuotaStatesLoader = homeDisplayDependencies.providerQuotaStatesLoader,
+                        providerRefreshUseCase = homeDisplayDependencies.providerRefreshUseCase,
                         onLoginClick = { navigateToProviderSelection() },
+                        onReloginAccount = { providerId, localAccountId, providerAccountId ->
+                            navigateToRelogin(providerId, localAccountId, providerAccountId)
+                        },
                     )
                 }
             }

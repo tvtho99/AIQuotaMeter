@@ -66,6 +66,14 @@
     <string name="home_viewing_account">正在查看</string>
     <string name="home_account_selector">选择账号</string>
     <string name="home_account_selector_placeholder">未连接账号</string>
+    <string name="home_display_mode_single">单账号视图</string>
+    <string name="home_display_mode_provider">按供应商查看全部账号</string>
+    <string name="home_provider_selector">选择供应商</string>
+    <string name="home_provider_account_count_one">1 个账号</string>
+    <string name="home_provider_account_count_format">%1$d 个账号</string>
+    <string name="home_provider_ready_summary_format">%1$d/%2$d 可用</string>
+    <string name="home_provider_attention_summary_format">%1$d 个需关注</string>
+    <string name="home_provider_empty_accounts">该供应商下暂无账号。</string>
     <string name="home_account_plan_label">套餐</string>
     <string name="home_account_plan_unavailable">暂不可用</string>
     <string name="home_account_credits_label">Credits 余量</string>
@@ -91,7 +99,6 @@
     <string name="home_reset_countdown_unavailable">--:--:--</string>
     <string name="home_reset_toggle_countdown">切换为倒计时</string>
     <string name="home_reset_toggle_date">切换为重置时间</string>
-    <string name="home_quota_card_reveal_toggle">显示卡片缩放按钮</string>
     <string name="home_quota_card_collapse">折叠额度卡片</string>
     <string name="home_quota_card_expand">展开额度卡片</string>
     <string name="home_last_refresh_format">最近成功刷新 %1$s</string>

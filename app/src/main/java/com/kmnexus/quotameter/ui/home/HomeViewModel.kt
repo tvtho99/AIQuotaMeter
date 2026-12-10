@@ -5,28 +5,30 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.kmnexus.quotameter.R
 import com.kmnexus.quotameter.core.concurrency.suspendRunCatching
-import com.kmnexus.quotameter.domain.model.LocalAccountId
-import com.kmnexus.quotameter.providers.ProviderRegistry
-import com.kmnexus.quotameter.ui.quota.quotaWindowLabelRes
-import com.kmnexus.quotameter.domain.quota.CurrentQuotaState
-import com.kmnexus.quotameter.domain.quota.CurrentQuotaStatus
-import com.kmnexus.quotameter.domain.quota.Credits
 import com.kmnexus.quotameter.data.currency.ExchangeRateReader
+import com.kmnexus.quotameter.domain.account.AccountListUseCase
+import com.kmnexus.quotameter.domain.account.DefaultAccountSelectUseCase
+import com.kmnexus.quotameter.domain.account.NoopAccountListUseCase
+import com.kmnexus.quotameter.domain.account.NoopDefaultAccountSelectUseCase
 import com.kmnexus.quotameter.domain.currency.CurrencyPreferenceReader
 import com.kmnexus.quotameter.domain.currency.CurrencyPreferences
 import com.kmnexus.quotameter.domain.currency.ExchangeRates
 import com.kmnexus.quotameter.domain.currency.withConvertedBalance
+import com.kmnexus.quotameter.domain.home.HomeDisplayMode
+import com.kmnexus.quotameter.domain.home.HomeDisplayPreferenceStore
+import com.kmnexus.quotameter.domain.home.HomeDisplayPreferences
+import com.kmnexus.quotameter.domain.home.NoopHomeDisplayPreferenceStore
+import com.kmnexus.quotameter.domain.model.AccountStatus
+import com.kmnexus.quotameter.domain.model.LocalAccountId
+import com.kmnexus.quotameter.domain.model.ProviderId
+import com.kmnexus.quotameter.domain.quota.CurrentQuotaState
+import com.kmnexus.quotameter.domain.quota.CurrentQuotaStatus
 import com.kmnexus.quotameter.domain.quota.QuotaWindow
 import com.kmnexus.quotameter.domain.quota.QuotaWindowAvailability
 import com.kmnexus.quotameter.domain.quota.QuotaWindowDisplayKind
-import com.kmnexus.quotameter.domain.account.AccountListUseCase
-import com.kmnexus.quotameter.domain.account.NoopAccountListUseCase
-import com.kmnexus.quotameter.domain.account.DefaultAccountSelectUseCase
-import com.kmnexus.quotameter.domain.account.NoopDefaultAccountSelectUseCase
-import com.kmnexus.quotameter.domain.model.AccountStatus
-import com.kmnexus.quotameter.domain.model.ProviderId
 import com.kmnexus.quotameter.domain.settings.NotificationPreferenceReader
 import com.kmnexus.quotameter.domain.settings.NotificationPreferences
+import com.kmnexus.quotameter.providers.ProviderRegistry
 import com.kmnexus.quotameter.ui.providerPlanDisplayName
 import java.time.Instant
 import kotlinx.coroutines.Job
@@ -69,7 +71,10 @@ private object NoopHomeRefreshUseCase : HomeRefreshUseCase {
 }
 
 private object NoopHomeTrendHistoryLoader : HomeTrendHistoryLoader {
-    override suspend fun loadTrend(accountId: LocalAccountId?, query: HomeTrendQuery): List<HomeTrendPointUi> = emptyList()
+    override suspend fun loadTrend(
+        accountId: LocalAccountId?,
+        query: HomeTrendQuery,
+    ): List<HomeTrendPointUi> = emptyList()
 }
 
 private object DefaultHomeNotificationPreferenceReader : NotificationPreferenceReader {
@@ -93,6 +98,9 @@ class HomeViewModel(
     private val exchangeRateReader: ExchangeRateReader = DefaultHomeExchangeRateReader,
     private val accountListUseCase: AccountListUseCase = NoopAccountListUseCase,
     private val defaultAccountSelectUseCase: DefaultAccountSelectUseCase = NoopDefaultAccountSelectUseCase,
+    private val displayPreferenceStore: HomeDisplayPreferenceStore = NoopHomeDisplayPreferenceStore,
+    private val providerQuotaStatesLoader: HomeProviderQuotaStatesLoader = NoopHomeProviderQuotaStatesLoader,
+    private val providerRefreshUseCase: HomeProviderRefreshUseCase = NoopHomeProviderRefreshUseCase,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState.loading())
     private var currentTrendAccountId: LocalAccountId? = null
@@ -100,14 +108,20 @@ class HomeViewModel(
     private var notificationPreferences = NotificationPreferences()
     private var currencyPreferences: CurrencyPreferences = CurrencyPreferences()
     private var exchangeRates: ExchangeRates? = null
+    private var displayPreferences = HomeDisplayPreferences()
     private val trendPointsByAccount = mutableMapOf<LocalAccountId?, List<HomeTrendPointUi>>()
     private var currentStateLoadJob: Job? = null
     private var trendLoadJob: Job? = null
     private var accountListLoadJob: Job? = null
     private var selectAccountJob: Job? = null
+    private var providerLoadJob: Job? = null
+    private var displayModeMutationJob: Job? = null
     private var refreshJob: Job? = null
     private var accountSelectionGeneration: Long = 0L
+    private var displayPreferencesGeneration: Long = 0L
+    private var refreshGeneration: Long = 0L
     private var manualRefreshSuccessCount = 0
+    private var hasLoadedPersistedState = false
 
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
@@ -122,18 +136,112 @@ class HomeViewModel(
     }
 
     fun loadCurrentState() {
-        loadAccountChoices()
         if (currentStateLoadJob?.isActive == true) {
             return
         }
         currentStateLoadJob = viewModelScope.launch {
+            val prefGeneration = displayPreferencesGeneration
             loadNotificationPreferences()
-            val persistedState = loadPersistedCurrentStateOrNull()
-            if (persistedState != null) {
-                updateCurrentQuotaState(state = persistedState, isRefreshing = false)
-            } else {
-                _uiState.value = _uiState.value.copy(isRefreshing = false)
+            loadDisplayPreferencesIfUnchanged(prefGeneration)
+            val loadedChoices = loadAccountChoicesOrNull()
+            if (loadedChoices != null) {
+                applyAccountChoices(loadedChoices)
             }
+            val persistedState = loadPersistedCurrentStateOrNull()
+            val activeRefresh = refreshJob?.isActive == true
+            if (persistedState != null) {
+                hasLoadedPersistedState = true
+                updateCurrentQuotaState(state = persistedState, isRefreshing = activeRefresh)
+                if (
+                    persistedState.status != CurrentQuotaStatus.Unauthenticated &&
+                    displayPreferences.displayMode == HomeDisplayMode.ProviderAccounts
+                ) {
+                    val targetProviderId = resolveActiveProviderId(persistedState.account?.providerId)
+                    if (targetProviderId != null) {
+                        loadProviderOverview(targetProviderId)
+                    } else {
+                        _uiState.value = _uiState.value.copy(
+                            selectedProviderId = null,
+                            providerOverview = null,
+                        )
+                    }
+                }
+            } else {
+                _uiState.value = _uiState.value.copy(isRefreshing = activeRefresh)
+            }
+        }
+    }
+
+    fun selectDisplayMode(mode: HomeDisplayMode) {
+        if (displayPreferences.displayMode == mode && _uiState.value.displayMode == mode) return
+        displayPreferencesGeneration += 1
+        val generation = displayPreferencesGeneration
+        cancelActiveRefresh()
+        providerLoadJob?.cancel()
+        val resolvedProviderId = resolveActiveProviderId(_uiState.value.account?.providerId)
+        val updatedPreferences = HomeDisplayPreferences(
+            displayMode = mode,
+            selectedProviderId = resolvedProviderId,
+        )
+        displayPreferences = updatedPreferences
+        val existingOverview = _uiState.value.providerOverview?.takeIf { it.providerId == resolvedProviderId }
+        _uiState.value = _uiState.value.copy(
+            displayMode = mode,
+            selectedProviderId = resolvedProviderId,
+            providerOverview = if (mode == HomeDisplayMode.ProviderAccounts) existingOverview else null,
+            isRefreshing = false,
+        )
+        val previousJob = displayModeMutationJob
+        previousJob?.cancel()
+        displayModeMutationJob = viewModelScope.launch {
+            previousJob?.join()
+            if (displayPreferencesGeneration != generation) return@launch
+            suspendRunCatching {
+                displayPreferenceStore.updateHomeDisplayPreferences(updatedPreferences)
+            }
+            if (displayPreferencesGeneration != generation) return@launch
+            if (mode == HomeDisplayMode.ProviderAccounts) {
+                if (resolvedProviderId != null) {
+                    loadProviderOverview(resolvedProviderId)
+                }
+            } else if (hasLoadedPersistedState) {
+                loadCurrentState()
+            }
+        }
+    }
+
+    fun selectProvider(providerId: ProviderId) {
+        val currentState = _uiState.value
+        val alreadyShowingProvider =
+            displayPreferences.displayMode == HomeDisplayMode.ProviderAccounts &&
+                currentState.selectedProviderId == providerId &&
+                currentState.providerOverview?.providerId == providerId
+        if (alreadyShowingProvider) return
+        displayPreferencesGeneration += 1
+        val generation = displayPreferencesGeneration
+        cancelActiveRefresh()
+        providerLoadJob?.cancel()
+        val updatedPreferences = HomeDisplayPreferences(
+            displayMode = HomeDisplayMode.ProviderAccounts,
+            selectedProviderId = providerId,
+        )
+        displayPreferences = updatedPreferences
+        _uiState.value = _uiState.value.copy(
+            displayMode = HomeDisplayMode.ProviderAccounts,
+            selectedProviderId = providerId,
+            providerOverview = _uiState.value.providerOverview?.takeIf { it.providerId == providerId },
+            isRefreshing = false,
+        )
+        val previousJob = displayModeMutationJob
+        previousJob?.cancel()
+        displayModeMutationJob = viewModelScope.launch {
+            previousJob?.join()
+            if (displayPreferencesGeneration != generation) return@launch
+            suspendRunCatching {
+                displayPreferenceStore.updateHomeDisplayPreferences(updatedPreferences)
+            }
+            if (displayPreferencesGeneration != generation) return@launch
+            loadProviderOverview(providerId)
         }
     }
 
@@ -149,7 +257,7 @@ class HomeViewModel(
                 return@launch
             }
             accountSelectionGeneration += 1
-            refreshJob?.cancel()
+            cancelActiveRefresh()
             currentStateLoadJob?.join()
             loadCurrentState()
             val refreshed = suspendRunCatching {
@@ -163,30 +271,71 @@ class HomeViewModel(
         }
     }
 
-    private fun loadAccountChoices() {
+    private suspend fun loadAccountChoicesOrNull(): List<HomeAccountChoiceUi>? =
+        suspendRunCatching {
+            accountListUseCase.loadAccounts().accounts
+                .filterNot { it.status == AccountStatus.Deleted }
+                .map { account ->
+                    HomeAccountChoiceUi(
+                        localAccountId = account.localAccountId,
+                        providerId = account.providerId,
+                        displayName = account.displayName,
+                        avatarInitial = account.avatarInitial,
+                        avatarColorKey = account.avatarColorKey,
+                        providerIconResId = ProviderRegistry.iconFor(account.providerId),
+                    )
+                }
+        }.getOrNull()
+
+    private fun applyAccountChoices(choices: List<HomeAccountChoiceUi>): ProviderId? {
+        val providerChoices = buildProviderChoices(choices)
+        val resolvedProviderId = resolveSelectedProviderId(
+            storedProviderId = displayPreferences.selectedProviderId,
+            fallbackProviderId = _uiState.value.account?.providerId,
+            providerChoices = providerChoices,
+        )
+        _uiState.value = _uiState.value.copy(
+            accountChoices = choices,
+            providerChoices = providerChoices,
+            selectedProviderId = resolvedProviderId,
+        )
+        return resolvedProviderId
+    }
+
+    private fun refreshAccountChoices() {
         if (accountListLoadJob?.isActive == true) return
         accountListLoadJob = viewModelScope.launch {
-            val choices = suspendRunCatching {
-                accountListUseCase.loadAccounts().accounts
-                    .filterNot { it.status == AccountStatus.Deleted }
-                    .map { account ->
-                        HomeAccountChoiceUi(
-                            localAccountId = account.localAccountId,
-                            providerId = account.providerId,
-                            displayName = account.displayName,
-                            avatarInitial = account.avatarInitial,
-                            avatarColorKey = account.avatarColorKey,
-                            providerIconResId = ProviderRegistry.iconFor(account.providerId),
-                        )
-                    }
-            }.getOrDefault(emptyList())
-            _uiState.value = _uiState.value.copy(accountChoices = choices)
+            val choices = loadAccountChoicesOrNull() ?: return@launch
+            val resolvedProviderId = applyAccountChoices(choices)
+            val shouldReloadProvider =
+                displayPreferences.displayMode == HomeDisplayMode.ProviderAccounts &&
+                    _uiState.value.contentStatus != HomeContentStatus.Unauthenticated &&
+                    resolvedProviderId != null &&
+                    _uiState.value.providerOverview?.providerId != resolvedProviderId
+            if (shouldReloadProvider) {
+                loadProviderOverview(resolvedProviderId)
+            }
         }
     }
 
+    private fun cancelActiveRefresh() {
+        refreshGeneration += 1
+        refreshJob?.cancel()
+    }
+
     fun refreshNow() {
+        if (displayPreferences.displayMode == HomeDisplayMode.ProviderAccounts) {
+            refreshProviderNow()
+        } else {
+            refreshSingleAccountNow()
+        }
+    }
+
+    private fun refreshSingleAccountNow() {
         if (refreshJob?.isActive == true) return
         val generation = accountSelectionGeneration
+        val prefGeneration = displayPreferencesGeneration
+        val currentRefreshGeneration = ++refreshGeneration
         val expectedAccountId = currentTrendAccountId
         _uiState.value = _uiState.value.copy(isRefreshing = true)
         refreshJob = viewModelScope.launch {
@@ -197,6 +346,8 @@ class HomeViewModel(
                     refreshUseCase.refreshCurrentState()
                 }.getOrNull()
                 val isCurrentSelection = accountSelectionGeneration == generation &&
+                    displayPreferencesGeneration == prefGeneration &&
+                    displayPreferences.displayMode == HomeDisplayMode.SingleAccount &&
                     currentTrendAccountId == expectedAccountId &&
                     (
                         expectedAccountId == null ||
@@ -211,10 +362,103 @@ class HomeViewModel(
                     applied = true
                 }
             } finally {
-                if (!applied) {
+                if (!applied && refreshGeneration == currentRefreshGeneration) {
                     _uiState.value = _uiState.value.copy(isRefreshing = false)
                 }
             }
+        }
+    }
+
+    private fun refreshProviderNow() {
+        if (refreshJob?.isActive == true) return
+        val targetProviderId = resolveActiveProviderId(_uiState.value.account?.providerId) ?: return
+        val prefGeneration = displayPreferencesGeneration
+        val currentRefreshGeneration = ++refreshGeneration
+        _uiState.value = _uiState.value.copy(isRefreshing = true)
+        refreshJob = viewModelScope.launch {
+            var applied = false
+            try {
+                loadNotificationPreferences()
+                val refreshedStates = suspendRunCatching {
+                    providerRefreshUseCase.refreshProviderStates(targetProviderId)
+                }.getOrNull()
+                val isStillActive = displayPreferencesGeneration == prefGeneration &&
+                    displayPreferences.displayMode == HomeDisplayMode.ProviderAccounts &&
+                    resolveActiveProviderId(_uiState.value.account?.providerId) == targetProviderId
+                if (refreshedStates != null && isStillActive) {
+                    if (refreshedStates.any { it.status.isRefreshSweepSuccess() }) {
+                        manualRefreshSuccessCount += 1
+                    }
+                    val overview = mapProviderOverview(
+                        providerId = targetProviderId,
+                        states = refreshedStates,
+                        defaultAccountId = _uiState.value.account?.localAccountId,
+                        isRefreshing = false,
+                        preferences = currentMappingPreferences(),
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        selectedProviderId = targetProviderId,
+                        providerOverview = overview,
+                        isRefreshing = false,
+                        manualRefreshSuccessCount = manualRefreshSuccessCount,
+                    )
+                    refreshAccountChoices()
+                    applied = true
+                }
+            } finally {
+                if (!applied && refreshGeneration == currentRefreshGeneration) {
+                    _uiState.value = _uiState.value.copy(isRefreshing = false)
+                }
+            }
+        }
+    }
+
+    private fun loadProviderOverview(providerId: ProviderId) {
+        val prefGeneration = displayPreferencesGeneration
+        providerLoadJob?.cancel()
+        providerLoadJob = viewModelScope.launch {
+            val states = suspendRunCatching {
+                providerQuotaStatesLoader.loadProviderStates(providerId)
+            }.getOrNull()
+            val isStillActive = displayPreferencesGeneration == prefGeneration &&
+                displayPreferences.displayMode == HomeDisplayMode.ProviderAccounts
+            if (!isStillActive) return@launch
+            if (states == null) {
+                if (_uiState.value.providerOverview?.providerId != providerId) {
+                    val fallbackOverview = mapProviderOverview(
+                        providerId = providerId,
+                        states = emptyList(),
+                        defaultAccountId = _uiState.value.account?.localAccountId,
+                        isRefreshing = false,
+                        preferences = currentMappingPreferences(),
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        selectedProviderId = providerId,
+                        providerOverview = fallbackOverview,
+                    )
+                }
+                return@launch
+            }
+            val overview = mapProviderOverview(
+                providerId = providerId,
+                states = states,
+                defaultAccountId = _uiState.value.account?.localAccountId,
+                isRefreshing = _uiState.value.isRefreshing,
+                preferences = currentMappingPreferences(),
+            )
+            _uiState.value = _uiState.value.copy(
+                selectedProviderId = providerId,
+                providerOverview = overview,
+            )
+        }
+    }
+
+    private suspend fun loadDisplayPreferencesIfUnchanged(expectedGeneration: Long) {
+        val loaded = suspendRunCatching {
+            displayPreferenceStore.homeDisplayPreferences()
+        }.getOrNull() ?: return
+        if (displayPreferencesGeneration == expectedGeneration) {
+            displayPreferences = loaded
         }
     }
 
@@ -247,30 +491,55 @@ class HomeViewModel(
             currentQuotaStateLoader.loadCurrentState()
         }.getOrNull()
 
+    private fun resolveActiveProviderId(fallbackProviderId: ProviderId?): ProviderId? =
+        resolveSelectedProviderId(
+            storedProviderId = displayPreferences.selectedProviderId,
+            fallbackProviderId = fallbackProviderId,
+            providerChoices = _uiState.value.providerChoices,
+        )
+
+    private fun currentMappingPreferences(): HomeMappingPreferences =
+        HomeMappingPreferences(
+            notificationPreferences = notificationPreferences,
+            currencyPreferences = currencyPreferences,
+            exchangeRates = exchangeRates,
+        )
+
     fun mapToUiState(
         state: CurrentQuotaState,
         isRefreshing: Boolean = false,
     ): HomeUiState {
+        val current = _uiState.value
+        val activeDisplayMode = displayPreferences.displayMode
         if (state.status == CurrentQuotaStatus.Unauthenticated) {
-            return HomeUiState.unauthenticated(isRefreshing = isRefreshing)
-                .copy(accountChoices = _uiState.value.accountChoices)
+            return HomeUiState.unauthenticated(isRefreshing = isRefreshing).copy(
+                accountChoices = current.accountChoices,
+                displayMode = activeDisplayMode,
+                providerChoices = current.providerChoices,
+                selectedProviderId = null,
+                providerOverview = null,
+            )
         }
 
-        val contentStatus = state.status.toHomeStatus()
-        val statusTitleResId = state.statusTitleResId()
-        val statusDescriptionResId = state.statusDescriptionResId()
-        val allWindows = state.allWindows()
-        val quotaCards = allWindows
+        val contentStatus = state.status.toHomeContentStatus()
+        val statusTitleResId = contentStatus.toStatusTitleResId()
+        val statusDescriptionResId = contentStatus.toStatusDescriptionResId()
+        val quotaCards = state.allWindows()
             .filterNot { it.availability == QuotaWindowAvailability.Missing }
             .map { it.withConvertedBalance(currencyPreferences.targetCurrency, exchangeRates) }
-            .map { window -> window.toQuotaCard() }
+            .map { window -> window.toHomeQuotaCard(notificationPreferences) }
         val effectiveRefreshing = isRefreshing || state.status == CurrentQuotaStatus.Loading
+        val resolvedProviderId = resolveSelectedProviderId(
+            storedProviderId = displayPreferences.selectedProviderId,
+            fallbackProviderId = state.account?.providerId,
+            providerChoices = current.providerChoices,
+        )
 
         return HomeUiState(
             contentStatus = contentStatus,
             statusTitleResId = statusTitleResId,
             statusDescriptionResId = statusDescriptionResId,
-            errorMessageResId = state.error?.safeMessageKey?.toErrorMessageResId(),
+            errorMessageResId = state.error?.safeMessageKey?.toHomeErrorMessageResId(),
             account = state.account?.let {
                 HomeAccountUi(
                     localAccountId = it.localAccountId,
@@ -279,20 +548,17 @@ class HomeViewModel(
                     avatarInitial = it.avatarInitial,
                     avatarColorKey = it.avatarColorKey,
                     planType = providerPlanDisplayName(it.providerId, state.snapshot?.planType),
-                    credits = state.snapshot?.credits.toHomeCredits(),
+                    credits = state.snapshot?.credits.toHomeCreditsUi(),
                     providerIconResId = ProviderRegistry.iconFor(it.providerId),
                 )
             },
-            accountChoices = _uiState.value.accountChoices,
+            accountChoices = current.accountChoices,
             quotaCards = quotaCards,
             trend = HomeTrendUi(
                 metricLabelResId = state.trendWindow()?.displayKind.metricLabelResId(),
                 points = trendPointsByAccount[state.account?.localAccountId].orEmpty(),
             ),
-            loading = if (
-                state.status == CurrentQuotaStatus.Loading &&
-                quotaCards.isEmpty()
-            ) {
+            loading = if (state.status == CurrentQuotaStatus.Loading && quotaCards.isEmpty()) {
                 HomeLoadingUi(
                     titleResId = R.string.home_loading_card_title,
                     descriptionResId = R.string.home_loading_card_description,
@@ -312,62 +578,33 @@ class HomeViewModel(
                 lastAttemptFinishedAt = state.latestAttempt?.finishedAt,
             ),
             primaryAction = state.primaryAction(),
-            secondaryAction = state.secondaryAction(),
+            secondaryAction = null,
             isRefreshing = effectiveRefreshing,
             manualRefreshSuccessCount = manualRefreshSuccessCount,
+            displayMode = activeDisplayMode,
+            providerChoices = current.providerChoices,
+            selectedProviderId = resolvedProviderId,
+            providerOverview = if (activeDisplayMode == HomeDisplayMode.ProviderAccounts) {
+                current.providerOverview?.takeIf { it.providerId == resolvedProviderId }
+            } else {
+                null
+            },
         )
     }
-
-    private fun CurrentQuotaStatus.toHomeStatus(): HomeContentStatus =
-        when (this) {
-            CurrentQuotaStatus.Unauthenticated -> HomeContentStatus.Unauthenticated
-            CurrentQuotaStatus.Loading -> HomeContentStatus.Loading
-            CurrentQuotaStatus.Fresh -> HomeContentStatus.Fresh
-            CurrentQuotaStatus.PossiblyStale -> HomeContentStatus.PossiblyStale
-            CurrentQuotaStatus.Expired -> HomeContentStatus.Expired
-            CurrentQuotaStatus.AuthRequired -> HomeContentStatus.AuthRequired
-            CurrentQuotaStatus.ErrorWithLastKnownGood -> HomeContentStatus.ErrorWithLastKnownGood
-            CurrentQuotaStatus.NoData -> HomeContentStatus.NoData
-        }
 
     private fun CurrentQuotaStatus.isRefreshSweepSuccess(): Boolean =
         this == CurrentQuotaStatus.Fresh || this == CurrentQuotaStatus.PossiblyStale
 
-    private fun CurrentQuotaState.statusTitleResId(): Int =
-        when (status) {
-            CurrentQuotaStatus.Unauthenticated -> R.string.home_state_unauthenticated_title
-            CurrentQuotaStatus.Loading -> R.string.home_state_loading_title
-            CurrentQuotaStatus.Fresh -> R.string.home_state_fresh_title
-            CurrentQuotaStatus.PossiblyStale -> R.string.home_state_possibly_stale_title
-            CurrentQuotaStatus.Expired -> R.string.home_state_expired_title
-            CurrentQuotaStatus.AuthRequired -> R.string.home_state_auth_required_title
-            CurrentQuotaStatus.ErrorWithLastKnownGood -> R.string.home_state_error_lkg_title
-            CurrentQuotaStatus.NoData -> R.string.home_state_no_data_title
-        }
-
-    private fun CurrentQuotaState.statusDescriptionResId(): Int =
-        when (status) {
-            CurrentQuotaStatus.Unauthenticated -> R.string.home_state_unauthenticated_description
-            CurrentQuotaStatus.Loading -> R.string.home_state_loading_description
-            CurrentQuotaStatus.Fresh -> R.string.home_state_fresh_description
-            CurrentQuotaStatus.PossiblyStale -> R.string.home_state_possibly_stale_description
-            CurrentQuotaStatus.Expired -> R.string.home_state_expired_description
-            CurrentQuotaStatus.AuthRequired -> R.string.home_state_auth_required_description
-            CurrentQuotaStatus.ErrorWithLastKnownGood -> R.string.home_state_error_lkg_description
-            CurrentQuotaStatus.NoData -> R.string.home_state_no_data_description
-        }
-
     private fun CurrentQuotaState.primaryAction(): HomeActionUi? =
         when (status) {
             CurrentQuotaStatus.Unauthenticated,
-            CurrentQuotaStatus.AuthRequired -> HomeActionUi(
+            CurrentQuotaStatus.AuthRequired,
+            -> HomeActionUi(
                 kind = HomeActionKind.LoginToCodex,
                 labelResId = R.string.home_login_to_codex,
             )
             else -> null
         }
-
-    private fun CurrentQuotaState.secondaryAction(): HomeActionUi? = null
 
     private fun CurrentQuotaState.allWindows(): List<QuotaWindow> =
         (listOfNotNull(primaryWindow) + secondaryWindows).distinctBy { it.windowId.value }
@@ -412,88 +649,10 @@ class HomeViewModel(
             else -> R.string.home_trend_metric_usage
         }
 
-    private fun QuotaWindow.toQuotaCard(): HomeQuotaCardUi {
-        val quotaStatus = toQuotaStatus()
-        return HomeQuotaCardUi(
-            windowId = windowId.value,
-            titleResId = quotaWindowLabelRes(windowId.value, limitWindowSeconds),
-            displayKind = displayKind,
-            usedPercent = usedPercent,
-            balanceAmount = balanceAmount,
-            balanceCurrency = balanceCurrency,
-            usedCount = usedCount,
-            limitCount = limitCount,
-            subLabel = subLabel,
-            isPrimary = isPrimaryCandidate,
-            resetAt = resetAt,
-            status = quotaStatus,
-            tone = quotaStatus.toTone(),
-            statusLabelResId = quotaStatus.labelResId(),
-            originalBalanceAmount = originalBalanceAmount,
-            originalBalanceCurrency = originalBalanceCurrency,
-            grantedBalance = grantedBalance,
-            toppedUpBalance = toppedUpBalance,
-        )
-    }
-
-    private fun QuotaWindow.toQuotaStatus(): HomeQuotaStatus {
-        if (!availability.isPresentable) return HomeQuotaStatus.Unavailable
-        if (displayKind == QuotaWindowDisplayKind.Balance) {
-            val amount = balanceAmount?.toDoubleOrNull()?.takeIf { it.isFinite() }
-                ?: return HomeQuotaStatus.Unavailable
-            return when {
-                availability == QuotaWindowAvailability.Depleted -> HomeQuotaStatus.Exhausted
-                amount <= 0.0 -> HomeQuotaStatus.Exhausted
-                amount <= notificationPreferences.balanceWarningThreshold -> HomeQuotaStatus.Warning
-                amount <= notificationPreferences.balanceCautionThreshold -> HomeQuotaStatus.Caution
-                else -> HomeQuotaStatus.Normal
-            }
-        }
-        val percent = displayPercent ?: return HomeQuotaStatus.Unavailable
-        return when {
-            availability == QuotaWindowAvailability.Depleted -> HomeQuotaStatus.Exhausted
-            percent <= notificationPreferences.limitThreshold -> HomeQuotaStatus.Exhausted
-            percent <= notificationPreferences.warningThreshold -> HomeQuotaStatus.Warning
-            percent <= notificationPreferences.cautionThreshold -> HomeQuotaStatus.Caution
-            else -> HomeQuotaStatus.Normal
-        }
-    }
-
     internal fun testQuotaStatusFor(window: QuotaWindow): HomeQuotaStatus =
-        window.withConvertedBalance(currencyPreferences.targetCurrency, exchangeRates).toQuotaStatus()
-
-    private fun Credits?.toHomeCredits(): HomeCreditsUi =
-        when {
-            this == null || !hasCredits -> HomeCreditsUi.Unavailable
-            unlimited -> HomeCreditsUi.Unlimited
-            balance != null -> HomeCreditsUi.Balance(balance)
-            else -> HomeCreditsUi.Unavailable
-        }
-
-    private fun HomeQuotaStatus.toTone(): HomeStatusTone =
-        when (this) {
-            HomeQuotaStatus.Normal -> HomeStatusTone.Success
-            HomeQuotaStatus.Caution -> HomeStatusTone.Warning
-            HomeQuotaStatus.Warning -> HomeStatusTone.Danger
-            HomeQuotaStatus.Exhausted -> HomeStatusTone.Danger
-            HomeQuotaStatus.Unavailable -> HomeStatusTone.Neutral
-        }
-
-    private fun HomeQuotaStatus.labelResId(): Int =
-        when (this) {
-            HomeQuotaStatus.Normal -> R.string.home_quota_status_normal
-            HomeQuotaStatus.Caution -> R.string.home_quota_status_caution
-            HomeQuotaStatus.Warning -> R.string.home_quota_status_warning
-            HomeQuotaStatus.Exhausted -> R.string.home_quota_status_exhausted
-            HomeQuotaStatus.Unavailable -> R.string.home_quota_status_unavailable
-        }
-
-    private fun String.toErrorMessageResId(): Int =
-        when (this) {
-            "error_auth_required" -> R.string.error_auth_required
-            "error_network" -> R.string.error_network
-            else -> R.string.error_unknown
-        }
+        window
+            .withConvertedBalance(currencyPreferences.targetCurrency, exchangeRates)
+            .toHomeQuotaStatus(notificationPreferences)
 
     companion object {
         fun factory(
@@ -505,6 +664,9 @@ class HomeViewModel(
             exchangeRateReader: ExchangeRateReader = DefaultHomeExchangeRateReader,
             accountListUseCase: AccountListUseCase = NoopAccountListUseCase,
             defaultAccountSelectUseCase: DefaultAccountSelectUseCase = NoopDefaultAccountSelectUseCase,
+            displayPreferenceStore: HomeDisplayPreferenceStore = NoopHomeDisplayPreferenceStore,
+            providerQuotaStatesLoader: HomeProviderQuotaStatesLoader = NoopHomeProviderQuotaStatesLoader,
+            providerRefreshUseCase: HomeProviderRefreshUseCase = NoopHomeProviderRefreshUseCase,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -518,8 +680,10 @@ class HomeViewModel(
                         exchangeRateReader = exchangeRateReader,
                         accountListUseCase = accountListUseCase,
                         defaultAccountSelectUseCase = defaultAccountSelectUseCase,
+                        displayPreferenceStore = displayPreferenceStore,
+                        providerQuotaStatesLoader = providerQuotaStatesLoader,
+                        providerRefreshUseCase = providerRefreshUseCase,
                     ) as T
             }
-
     }
 }

@@ -5,7 +5,11 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,8 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -39,12 +41,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
-import com.kmnexus.quotameter.ui.components.GlassPullToRefreshIndicator
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -52,18 +53,29 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kmnexus.quotameter.R
 import com.kmnexus.quotameter.data.currency.ExchangeRateReader
 import com.kmnexus.quotameter.domain.account.AccountListUseCase
-import com.kmnexus.quotameter.domain.account.NoopAccountListUseCase
 import com.kmnexus.quotameter.domain.account.DefaultAccountSelectUseCase
+import com.kmnexus.quotameter.domain.account.NoopAccountListUseCase
 import com.kmnexus.quotameter.domain.account.NoopDefaultAccountSelectUseCase
 import com.kmnexus.quotameter.domain.currency.CurrencyPreferenceReader
+import com.kmnexus.quotameter.domain.home.HomeDisplayMode
+import com.kmnexus.quotameter.domain.home.HomeDisplayPreferenceStore
+import com.kmnexus.quotameter.domain.home.NoopHomeDisplayPreferenceStore
 import com.kmnexus.quotameter.domain.model.LocalAccountId
 import com.kmnexus.quotameter.domain.model.ProviderId
 import com.kmnexus.quotameter.domain.settings.NotificationPreferenceReader
+import com.kmnexus.quotameter.ui.components.GlassPullToRefreshIndicator
 import com.kmnexus.quotameter.ui.motion.rememberQuotaMeterAnimatorsEnabled
 import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTypography
+
+private const val ACCOUNT_SELECTOR_MAX_WIDTH_DP = 160
+private const val ACCOUNT_SELECTOR_ICON_DP = 16
+private const val ACCOUNT_DROPDOWN_AVATAR_DP = 24
+private const val ACCOUNT_DROPDOWN_ICON_DP = 14
+private const val REFRESH_ROTATION_DURATION_MILLIS = 900
+private const val FULL_ROTATION_DEGREES = 360f
 
 @Composable
 fun HomeRoute(
@@ -76,6 +88,9 @@ fun HomeRoute(
     exchangeRateReader: ExchangeRateReader,
     accountListUseCase: AccountListUseCase = NoopAccountListUseCase,
     defaultAccountSelectUseCase: DefaultAccountSelectUseCase = NoopDefaultAccountSelectUseCase,
+    displayPreferenceStore: HomeDisplayPreferenceStore = NoopHomeDisplayPreferenceStore,
+    providerQuotaStatesLoader: HomeProviderQuotaStatesLoader = NoopHomeProviderQuotaStatesLoader,
+    providerRefreshUseCase: HomeProviderRefreshUseCase = NoopHomeProviderRefreshUseCase,
     viewModel: HomeViewModel = viewModel(
         factory = HomeViewModel.factory(
             currentQuotaStateLoader = currentQuotaStateLoader,
@@ -86,9 +101,13 @@ fun HomeRoute(
             exchangeRateReader = exchangeRateReader,
             accountListUseCase = accountListUseCase,
             defaultAccountSelectUseCase = defaultAccountSelectUseCase,
+            displayPreferenceStore = displayPreferenceStore,
+            providerQuotaStatesLoader = providerQuotaStatesLoader,
+            providerRefreshUseCase = providerRefreshUseCase,
         ),
     ),
     onLoginClick: () -> Unit = {},
+    onReloginAccount: (ProviderId, LocalAccountId, String?) -> Unit = { _, _, _ -> onLoginClick() },
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -115,6 +134,9 @@ fun HomeRoute(
         onRefreshClick = viewModel::refreshNow,
         onLoginClick = onLoginClick,
         onAccountSelected = viewModel::selectAccount,
+        onDisplayModeSelected = viewModel::selectDisplayMode,
+        onProviderSelected = viewModel::selectProvider,
+        onReloginAccount = onReloginAccount,
     )
 }
 
@@ -126,6 +148,9 @@ fun HomeScreen(
     onRefreshClick: () -> Unit = {},
     onLoginClick: () -> Unit = {},
     onAccountSelected: (ProviderId, LocalAccountId) -> Unit = { _, _ -> },
+    onDisplayModeSelected: (HomeDisplayMode) -> Unit = {},
+    onProviderSelected: (ProviderId) -> Unit = {},
+    onReloginAccount: (ProviderId, LocalAccountId, String?) -> Unit = { _, _, _ -> onLoginClick() },
 ) {
     val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
@@ -141,55 +166,138 @@ fun HomeScreen(
             )
         },
     ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xxl),
-        verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.lg),
-    ) {
-        HomeHeader(
-            uiState = uiState,
-            onRefreshClick = onRefreshClick,
-        )
-
-        if (uiState.contentStatus != HomeContentStatus.Unauthenticated && uiState.accountChoices.size > 1) {
-            HomeAccountSelector(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xxl),
+            verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.lg),
+        ) {
+            HomeHeader(
+                uiState = uiState,
+                onRefreshClick = onRefreshClick,
+            )
+            HomeControlBar(
                 uiState = uiState,
                 onAccountSelected = onAccountSelected,
+                onDisplayModeSelected = onDisplayModeSelected,
+                onProviderSelected = onProviderSelected,
+            )
+            HomeBodyContent(
+                uiState = uiState,
+                onLoginClick = onLoginClick,
+                onReloginAccount = onReloginAccount,
+            )
+            Spacer(modifier = Modifier.height(QuotaMeterSpacing.bottomNavigationClearance))
+        }
+    }
+}
+
+@Composable
+private fun HomeControlBar(
+    uiState: HomeUiState,
+    onAccountSelected: (ProviderId, LocalAccountId) -> Unit,
+    onDisplayModeSelected: (HomeDisplayMode) -> Unit,
+    onProviderSelected: (ProviderId) -> Unit,
+) {
+    if (uiState.contentStatus == HomeContentStatus.Unauthenticated) return
+    val showModeSwitcher = uiState.accountChoices.isNotEmpty() ||
+        uiState.providerChoices.isNotEmpty() ||
+        uiState.displayMode == HomeDisplayMode.ProviderAccounts
+    val showAccountSelector = uiState.displayMode == HomeDisplayMode.SingleAccount &&
+        uiState.accountChoices.size > 1
+    val showProviderSelector = uiState.displayMode == HomeDisplayMode.ProviderAccounts &&
+        uiState.providerChoices.isNotEmpty()
+    if (!showModeSwitcher && !showAccountSelector && !showProviderSelector) return
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            when {
+                showAccountSelector -> HomeAccountSelector(
+                    uiState = uiState,
+                    onAccountSelected = onAccountSelected,
+                )
+                showProviderSelector -> HomeProviderSelector(
+                    providerChoices = uiState.providerChoices,
+                    selectedProviderId = uiState.selectedProviderId,
+                    onProviderSelected = onProviderSelected,
+                )
+            }
+        }
+        if (showModeSwitcher) {
+            HomeDisplayModeSwitcher(
+                selectedMode = uiState.displayMode,
+                onModeSelected = onDisplayModeSelected,
             )
         }
+    }
+}
 
-        if (uiState.contentStatus == HomeContentStatus.Unauthenticated) {
+@Composable
+private fun HomeBodyContent(
+    uiState: HomeUiState,
+    onLoginClick: () -> Unit,
+    onReloginAccount: (ProviderId, LocalAccountId, String?) -> Unit,
+) {
+    when {
+        uiState.contentStatus == HomeContentStatus.Unauthenticated -> {
             HomeActionCard(
                 uiState = uiState,
                 onLoginClick = onLoginClick,
             )
-        } else {
-            HomeHeroGlassLayer(uiState = uiState)
-            if (uiState.quotaCards.isNotEmpty()) {
-                HomeQuotaCards(
-                    quotaCards = uiState.quotaCards,
+        }
+        uiState.displayMode == HomeDisplayMode.ProviderAccounts -> {
+            val overview = uiState.providerOverview
+            when {
+                overview != null -> HomeProviderOverviewContent(
+                    overview = overview,
+                    manualRefreshSuccessCount = uiState.manualRefreshSuccessCount,
+                    onReloginAccount = onReloginAccount,
                 )
-                HomeTrendCard(trend = uiState.trend)
-            } else {
-                uiState.loading?.let { loading ->
-                    HomeLoadingCard(loading = loading)
-                }
-            }
-            HomeRefreshCard(
-                uiState = uiState,
-            )
-            if (uiState.primaryAction != null || uiState.secondaryAction != null) {
-                HomeActionCard(
-                    uiState = uiState,
-                    onLoginClick = onLoginClick,
+                uiState.isRefreshing ||
+                    uiState.contentStatus == HomeContentStatus.Loading ||
+                    uiState.selectedProviderId != null -> HomeLoadingCard(
+                    loading = uiState.loading ?: HomeLoadingUi(
+                        titleResId = R.string.home_loading_card_title,
+                        descriptionResId = R.string.home_state_loading_description,
+                    ),
                 )
+                else -> HomeProviderEmptyCard()
             }
         }
-
-        Spacer(modifier = Modifier.height(QuotaMeterSpacing.bottomNavigationClearance))
+        else -> {
+            HomeSingleAccountContent(
+                uiState = uiState,
+                onLoginClick = onLoginClick,
+            )
+        }
     }
+}
+
+@Composable
+private fun HomeSingleAccountContent(
+    uiState: HomeUiState,
+    onLoginClick: () -> Unit,
+) {
+    HomeHeroGlassLayer(uiState = uiState)
+    if (uiState.quotaCards.isNotEmpty()) {
+        HomeQuotaCards(quotaCards = uiState.quotaCards)
+        HomeTrendCard(trend = uiState.trend)
+    } else {
+        uiState.loading?.let { loading ->
+            HomeLoadingCard(loading = loading)
+        }
+    }
+    HomeRefreshCard(uiState = uiState)
+    if (uiState.primaryAction != null || uiState.secondaryAction != null) {
+        HomeActionCard(
+            uiState = uiState,
+            onLoginClick = onLoginClick,
+        )
     }
 }
 
@@ -213,7 +321,7 @@ private fun HomeHeader(
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                    text = stringResource(uiState.statusDescriptionResId),
+                    text = stringResource(uiState.headerStatusDescriptionResId),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -235,11 +343,12 @@ private fun HomeAccountSelector(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedId = uiState.account?.localAccountId
-    androidx.compose.foundation.layout.Box {
+    Box {
         Row(
             modifier = Modifier
                 .clip(QuotaMeterShapes.pill)
                 .background(QuotaMeterTheme.colors.surface)
+                .border(1.dp, QuotaMeterTheme.colors.border, QuotaMeterShapes.pill)
                 .clickable { expanded = true }
                 .padding(
                     horizontal = QuotaMeterSpacing.md,
@@ -255,61 +364,78 @@ private fun HomeAccountSelector(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 160.dp),
+                modifier = Modifier.widthIn(max = ACCOUNT_SELECTOR_MAX_WIDTH_DP.dp),
             )
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_down),
                 contentDescription = stringResource(R.string.home_account_selector),
                 tint = QuotaMeterTheme.colors.accent,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(ACCOUNT_SELECTOR_ICON_DP.dp),
             )
         }
-        DropdownMenu(
+        HomeAccountDropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            uiState.accountChoices.forEach { choice ->
-                val selected = choice.localAccountId == selectedId
-                DropdownMenuItem(
-                    text = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            HomeAccountAvatarBadge(
-                                providerIconResId = choice.providerIconResId,
-                                avatarInitial = choice.avatarInitial,
-                                avatarColorKey = choice.avatarColorKey,
-                                size = 24.dp,
-                                iconSize = 14.dp,
-                                initialStyle = MaterialTheme.typography.labelSmall,
+            choices = uiState.accountChoices,
+            selectedId = selectedId,
+            onDismiss = { expanded = false },
+            onSelected = { providerId, localAccountId ->
+                expanded = false
+                onAccountSelected(providerId, localAccountId)
+            },
+        )
+    }
+}
+
+@Composable
+private fun HomeAccountDropdownMenu(
+    expanded: Boolean,
+    choices: List<HomeAccountChoiceUi>,
+    selectedId: LocalAccountId?,
+    onDismiss: () -> Unit,
+    onSelected: (ProviderId, LocalAccountId) -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+    ) {
+        choices.forEach { choice ->
+            val selected = choice.localAccountId == selectedId
+            DropdownMenuItem(
+                text = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HomeAccountAvatarBadge(
+                            providerIconResId = choice.providerIconResId,
+                            avatarInitial = choice.avatarInitial,
+                            avatarColorKey = choice.avatarColorKey,
+                            size = ACCOUNT_DROPDOWN_AVATAR_DP.dp,
+                            iconSize = ACCOUNT_DROPDOWN_ICON_DP.dp,
+                            initialStyle = MaterialTheme.typography.labelSmall,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = choice.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = choice.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (selected) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_action_done),
-                                    contentDescription = null,
-                                    tint = QuotaMeterTheme.colors.accent,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
                         }
-                    },
-                    onClick = {
-                        expanded = false
-                        if (!selected) {
-                            onAccountSelected(choice.providerId, choice.localAccountId)
+                        if (selected) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_action_done),
+                                contentDescription = null,
+                                tint = QuotaMeterTheme.colors.accent,
+                                modifier = Modifier.size(ACCOUNT_SELECTOR_ICON_DP.dp),
+                            )
                         }
-                    },
-                )
-            }
+                    }
+                },
+                onClick = {
+                    if (selected) onDismiss() else onSelected(choice.providerId, choice.localAccountId)
+                },
+            )
         }
     }
 }
@@ -324,9 +450,9 @@ private fun HomeRefreshIconButton(
         val transition = rememberInfiniteTransition(label = "home_refresh_icon")
         val animatedRotation by transition.animateFloat(
             initialValue = 0f,
-            targetValue = 360f,
+            targetValue = FULL_ROTATION_DEGREES,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 900, easing = LinearEasing),
+                animation = tween(durationMillis = REFRESH_ROTATION_DURATION_MILLIS, easing = LinearEasing),
             ),
             label = "home_refresh_icon_rotation",
         )

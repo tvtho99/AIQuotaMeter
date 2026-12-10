@@ -5,6 +5,7 @@ import com.kmnexus.quotameter.data.preferences.CurrentAccountReader
 import com.kmnexus.quotameter.data.repository.toDomain
 import com.kmnexus.quotameter.domain.model.AccountStatus
 import com.kmnexus.quotameter.domain.model.ProviderAccount
+import com.kmnexus.quotameter.domain.model.ProviderId
 
 internal class CurrentQuotaRefreshAccountStore(
     private val currentAccountReader: CurrentAccountReader,
@@ -25,6 +26,11 @@ internal class CurrentQuotaRefreshAccountStore(
 
     suspend fun manuallyRefreshableAccounts(): List<ProviderAccount> =
         providerAccountDao.listAll()
+            .map { it.toDomain() }
+            .filter { it.status.isManuallyRefreshable() }
+
+    suspend fun manuallyRefreshableAccountsForProvider(providerId: ProviderId): List<ProviderAccount> =
+        providerAccountDao.listByProvider(providerId.value)
             .map { it.toDomain() }
             .filter { it.status.isManuallyRefreshable() }
 }

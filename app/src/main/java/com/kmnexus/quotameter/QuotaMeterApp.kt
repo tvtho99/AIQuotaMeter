@@ -16,6 +16,7 @@ import com.kmnexus.quotameter.domain.currency.CurrencyPreferenceReader
 import com.kmnexus.quotameter.domain.currency.CurrencyPreferenceStore
 import com.kmnexus.quotameter.domain.auth.DeviceCodeLoginController
 import com.kmnexus.quotameter.domain.auth.DeviceCodeLoginNotifier
+import com.kmnexus.quotameter.domain.home.HomeDisplayPreferenceStore
 import com.kmnexus.quotameter.domain.model.ProviderAccount
 import com.kmnexus.quotameter.domain.model.ProviderId
 import com.kmnexus.quotameter.domain.settings.DEFAULT_REFRESH_INTERVAL_MINUTES
@@ -33,6 +34,8 @@ import com.kmnexus.quotameter.refresh.ExchangeRateRefresher
 import com.kmnexus.quotameter.refresh.QuotaRefreshDependenciesProvider
 import com.kmnexus.quotameter.refresh.RefreshCoordinator
 import com.kmnexus.quotameter.ui.home.HomeCurrentQuotaStateLoader
+import com.kmnexus.quotameter.ui.home.HomeProviderQuotaStatesLoader
+import com.kmnexus.quotameter.ui.home.HomeProviderRefreshUseCase
 import com.kmnexus.quotameter.ui.home.HomeRefreshUseCase
 import com.kmnexus.quotameter.ui.home.HomeTrendHistoryLoader
 import com.kmnexus.quotameter.refresh.RefreshWorkScheduler
@@ -91,6 +94,15 @@ class QuotaMeterApp :
 
     val homeRefreshUseCase: HomeRefreshUseCase
         get() = appContainer.homeRefreshUseCase
+
+    val homeDisplayPreferenceStore: HomeDisplayPreferenceStore
+        get() = appContainer.homeDisplayPreferenceStore
+
+    val homeProviderQuotaStatesLoader: HomeProviderQuotaStatesLoader
+        get() = appContainer.homeProviderQuotaStatesLoader
+
+    val homeProviderRefreshUseCase: HomeProviderRefreshUseCase
+        get() = appContainer.homeProviderRefreshUseCase
 
     val deviceCodeLoginController: DeviceCodeLoginController
         get() = appContainer.deviceCodeLoginController

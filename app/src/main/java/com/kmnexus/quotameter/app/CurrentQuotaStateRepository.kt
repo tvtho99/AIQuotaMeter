@@ -11,6 +11,7 @@ import com.kmnexus.quotameter.domain.currency.CurrencyPreferenceReader
 import com.kmnexus.quotameter.domain.currency.CurrencyPreferences
 import com.kmnexus.quotameter.domain.currency.ExchangeRates
 import com.kmnexus.quotameter.domain.currency.withConvertedBalance
+import com.kmnexus.quotameter.domain.model.AccountStatus
 import com.kmnexus.quotameter.domain.model.LocalAccountId
 import com.kmnexus.quotameter.domain.model.ProviderAccount
 import com.kmnexus.quotameter.domain.model.ProviderId
@@ -26,7 +27,9 @@ import com.kmnexus.quotameter.domain.settings.PrimaryQuotaWindowPreferenceReader
 import com.kmnexus.quotameter.notification.NotificationAccountTargetResolver
 import com.kmnexus.quotameter.notification.StatusNotificationStateLoader
 import com.kmnexus.quotameter.ui.home.HomeCurrentQuotaStateLoader
+import com.kmnexus.quotameter.ui.home.HomeProviderQuotaStatesLoader
 import java.time.Clock
+import java.time.Instant
 
 internal class CurrentQuotaStateRepository(
     private val currentAccountReader: CurrentAccountReader,
@@ -42,7 +45,7 @@ internal class CurrentQuotaStateRepository(
     private val currencyPreferenceReader: CurrencyPreferenceReader = DefaultCurrencyPreferenceReader,
     private val exchangeRateReader: ExchangeRateReader = DefaultExchangeRateReader,
     private val notificationTargetResolver: NotificationAccountTargetResolver? = null,
-) : HomeCurrentQuotaStateLoader, StatusNotificationStateLoader {
+) : HomeCurrentQuotaStateLoader, HomeProviderQuotaStatesLoader, StatusNotificationStateLoader {
     override suspend fun loadCurrentState(): CurrentQuotaState {
         val selection = currentAccountReader.currentAccountSelection()
             ?: return unauthenticatedState()
@@ -52,6 +55,21 @@ internal class CurrentQuotaStateRepository(
             account = account,
             primaryWindowId = primaryQuotaWindowPreferenceReader.primaryQuotaWindowId(),
         )
+    }
+
+    override suspend fun loadProviderStates(providerId: ProviderId): List<CurrentQuotaState> {
+        val primaryWindowId = primaryQuotaWindowPreferenceReader.primaryQuotaWindowId()
+        val now = clock.instant()
+        return providerAccountDao.listByProvider(providerId.value)
+            .map { it.toDomain() }
+            .filterNot { it.status == AccountStatus.Deleted }
+            .map { account ->
+                loadState(
+                    account = account,
+                    primaryWindowId = primaryWindowId,
+                    now = now,
+                )
+            }
     }
 
     override suspend fun loadStatusNotificationState(refreshedState: CurrentQuotaState): CurrentQuotaState {
@@ -110,6 +128,7 @@ internal class CurrentQuotaStateRepository(
     private suspend fun loadState(
         account: ProviderAccount,
         primaryWindowId: QuotaWindowId,
+        now: Instant = clock.instant(),
     ): CurrentQuotaState {
         val latestSnapshot = quotaSnapshotDao.getLatestForAccount(
             providerId = account.providerId.value,
@@ -124,7 +143,7 @@ internal class CurrentQuotaStateRepository(
             account = account,
             latestSnapshot = latestSnapshot,
             latestAttempt = latestAttempt,
-            now = clock.instant(),
+            now = now,
             primaryWindowId = primaryWindowId,
         )
     }

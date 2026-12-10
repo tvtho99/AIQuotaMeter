@@ -10,6 +10,7 @@ import com.kmnexus.quotameter.core.network.ProviderHttpClient
 import com.kmnexus.quotameter.data.local.db.QuotaMeterDatabase
 import com.kmnexus.quotameter.data.preferences.CurrentAccountPreferences
 import com.kmnexus.quotameter.data.preferences.CurrentAccountReader
+import com.kmnexus.quotameter.data.preferences.HomeDisplayPreferencesDataStore
 import com.kmnexus.quotameter.data.preferences.NotificationPreferencesDataStore
 import com.kmnexus.quotameter.data.preferences.PrimaryQuotaWindowPreferences
 import com.kmnexus.quotameter.data.preferences.RetentionPreferences
@@ -39,6 +40,7 @@ import com.kmnexus.quotameter.domain.auth.SessionLoginUseCase
 import com.kmnexus.quotameter.domain.auth.DeviceCodeLoginController
 import com.kmnexus.quotameter.domain.auth.DeviceCodeLoginDiagnosticsReader
 import com.kmnexus.quotameter.domain.auth.DeviceCodeLoginNotifier
+import com.kmnexus.quotameter.domain.home.HomeDisplayPreferenceStore
 import com.kmnexus.quotameter.domain.model.AccountStatus
 import com.kmnexus.quotameter.domain.model.LocalAccountId
 import com.kmnexus.quotameter.domain.model.ProviderAccount
@@ -144,6 +146,8 @@ import com.kmnexus.quotameter.ui.account.AccountRefreshAllUseCase
 import com.kmnexus.quotameter.refresh.RefreshProvider
 import com.kmnexus.quotameter.ui.account.AccountQuotaAlertEvaluationRequester
 import com.kmnexus.quotameter.ui.home.HomeCurrentQuotaStateLoader
+import com.kmnexus.quotameter.ui.home.HomeProviderQuotaStatesLoader
+import com.kmnexus.quotameter.ui.home.HomeProviderRefreshUseCase
 import com.kmnexus.quotameter.ui.home.HomeRefreshUseCase
 import com.kmnexus.quotameter.ui.settings.SettingsBackgroundRefreshStatusReader
 import com.kmnexus.quotameter.ui.settings.SettingsDiagnosticsReader
@@ -217,6 +221,20 @@ class AppContainer private constructor(
             trigger = RefreshTrigger.Manual,
         )
     }
+
+    val homeProviderQuotaStatesLoader: HomeProviderQuotaStatesLoader =
+        checkNotNull(homeCurrentQuotaStateLoader as? HomeProviderQuotaStatesLoader) {
+            "homeCurrentQuotaStateLoader must implement HomeProviderQuotaStatesLoader"
+        }
+
+    val homeProviderRefreshUseCase: HomeProviderRefreshUseCase = HomeProviderRefreshCoordinatorUseCase(
+        currentAccountStore = currentAccountStore,
+        refreshRunner = multiAccountRefreshRunner,
+        providerQuotaStatesLoader = homeProviderQuotaStatesLoader,
+    )
+
+    lateinit var homeDisplayPreferenceStore: HomeDisplayPreferenceStore
+        private set
 
     companion object {
         fun create(context: Context): AppContainer {
@@ -981,6 +999,7 @@ class AppContainer private constructor(
                     quotaSnapshotDao = database.quotaSnapshotDao(),
                 ),
             ).apply {
+                homeDisplayPreferenceStore = HomeDisplayPreferencesDataStore(currentAccountPreferences.dataStore)
                 if (BuildConfig.DEBUG) {
                     debugFixtureBridge = DebugFixtureBridge(
                         database = database,

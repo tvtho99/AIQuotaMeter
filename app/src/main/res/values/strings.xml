@@ -66,6 +66,14 @@
     <string name="home_viewing_account">Viewing</string>
     <string name="home_account_selector">Choose account</string>
     <string name="home_account_selector_placeholder">No account</string>
+    <string name="home_display_mode_single">Single account view</string>
+    <string name="home_display_mode_provider">All accounts by provider</string>
+    <string name="home_provider_selector">Choose provider</string>
+    <string name="home_provider_account_count_one">1 account</string>
+    <string name="home_provider_account_count_format">%1$d accounts</string>
+    <string name="home_provider_ready_summary_format">%1$d/%2$d ready</string>
+    <string name="home_provider_attention_summary_format">%1$d need attention</string>
+    <string name="home_provider_empty_accounts">No accounts found for this provider.</string>
     <string name="home_account_plan_label">Plan</string>
     <string name="home_account_plan_unavailable">Unavailable</string>
     <string name="home_account_credits_label">Credits</string>
@@ -91,7 +99,6 @@
     <string name="home_reset_countdown_unavailable">--:--:--</string>
     <string name="home_reset_toggle_countdown">Show countdown</string>
     <string name="home_reset_toggle_date">Show reset date</string>
-    <string name="home_quota_card_reveal_toggle">Show card size toggle</string>
     <string name="home_quota_card_collapse">Collapse quota card</string>
     <string name="home_quota_card_expand">Expand quota card</string>
     <string name="home_last_refresh_format">Last successful refresh %1$s</string>

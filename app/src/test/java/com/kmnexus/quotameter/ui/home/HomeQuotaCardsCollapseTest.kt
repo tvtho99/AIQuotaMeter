@@ -51,7 +51,7 @@ class HomeQuotaCardsCollapseTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `floating icon is hidden by default, appears on corner tap, and auto-hides after timeout`() {
+    fun `single corner tap collapses card, shows floating icon briefly, and auto-hides`() {
         val windowId = "antigravity_gemini_5h_window"
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
@@ -65,12 +65,14 @@ class HomeQuotaCardsCollapseTest {
         composeRule.mainClock.advanceTimeByFrame()
 
         composeRule.onNodeWithTag(quotaCardFloatingIconTag(windowId)).assertDoesNotExist()
+        composeRule.onNodeWithText("Reset unavailable").assertIsDisplayed()
 
         composeRule.onNodeWithTag(quotaCardCornerTriggerTag(windowId)).performClick()
         advanceUi(200L)
 
+        composeRule.onNodeWithText("Reset unavailable").assertDoesNotExist()
         composeRule.onNodeWithTag(quotaCardFloatingIconTag(windowId)).assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Collapse quota card").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Expand quota card").assertIsDisplayed()
 
         advanceUi(3_200L)
 
@@ -78,7 +80,7 @@ class HomeQuotaCardsCollapseTest {
     }
 
     @Test
-    fun `clicking minus collapses card to compact view and clicking plus expands it back`() {
+    fun `single corner tap toggles collapse and expand independently of sibling card`() {
         val firstId = "antigravity_gemini_5h_window"
         val secondId = "antigravity_gemini_weekly_window"
         composeRule.mainClock.autoAdvance = false
@@ -103,7 +105,11 @@ class HomeQuotaCardsCollapseTest {
         val siblingExpandedHeight = cardHeight(secondId)
         composeRule.onNodeWithText("Reset unavailable").assertIsDisplayed()
 
-        revealAndToggleCard(windowId = firstId, expectedDescription = "Collapse quota card")
+        tapCornerAndVerifyIcon(
+            windowId = firstId,
+            tag = quotaCardCornerTriggerTag(firstId),
+            expectedDescription = "Expand quota card",
+        )
 
         val collapsedHeight = cardHeight(firstId)
         assertTrue(
@@ -114,28 +120,31 @@ class HomeQuotaCardsCollapseTest {
             "Expected sibling card to stay expanded ($siblingExpandedHeight)",
             cardHeight(secondId) == siblingExpandedHeight,
         )
-        composeRule.onNodeWithTag(quotaCardFloatingIconTag(firstId)).assertDoesNotExist()
         composeRule.onNodeWithText("Gemini · 5-hour").assertIsDisplayed()
         composeRule.onNodeWithText("100%").assertIsDisplayed()
         composeRule.onNodeWithText("Reset unavailable").assertDoesNotExist()
 
-        revealAndToggleCard(windowId = firstId, expectedDescription = "Expand quota card")
+        tapCornerAndVerifyIcon(
+            windowId = firstId,
+            tag = quotaCardFloatingIconTag(firstId),
+            expectedDescription = "Collapse quota card",
+        )
 
         assertTrue(
             "Expected re-expanded height (${cardHeight(firstId)}) to match original ($expandedHeight)",
             cardHeight(firstId) == expandedHeight,
         )
-        composeRule.onNodeWithTag(quotaCardFloatingIconTag(firstId)).assertDoesNotExist()
         composeRule.onNodeWithText("Reset unavailable").assertIsDisplayed()
+
+        advanceUi(3_200L)
+        composeRule.onNodeWithTag(quotaCardFloatingIconTag(firstId)).assertDoesNotExist()
     }
 
-    private fun revealAndToggleCard(windowId: String, expectedDescription: String) {
-        composeRule.onNodeWithTag(quotaCardCornerTriggerTag(windowId)).performClick()
+    private fun tapCornerAndVerifyIcon(windowId: String, tag: String, expectedDescription: String) {
+        composeRule.onNodeWithTag(tag).performClick()
         advanceUi(200L)
         composeRule.onNodeWithTag(quotaCardFloatingIconTag(windowId)).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(expectedDescription).assertIsDisplayed()
-        composeRule.onNodeWithTag(quotaCardFloatingIconTag(windowId)).performClick()
-        advanceUi(200L)
     }
 
     private fun cardHeight(windowId: String) =

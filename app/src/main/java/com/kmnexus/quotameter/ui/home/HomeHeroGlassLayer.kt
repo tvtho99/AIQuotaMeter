@@ -4,17 +4,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +25,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,8 +36,6 @@ import com.kmnexus.quotameter.ui.motion.rememberQuotaMeterAnimatorsEnabled
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
-import com.kmnexus.quotameter.ui.theme.avatarColor
-import com.kmnexus.quotameter.ui.theme.avatarInitialColor
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -69,7 +61,11 @@ internal fun HomeHeroGlassLayer(uiState: HomeUiState) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.md),
                 ) {
-                    HeroAccountAvatar(account)
+                    HomeHeroAvatarBadge(
+                        providerIconResId = account.providerIconResId,
+                        avatarInitial = account.avatarInitial,
+                        avatarColorKey = account.avatarColorKey,
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.xs)) {
                         Text(
                             text = account.displayName,
@@ -141,48 +137,7 @@ internal fun HomeHeroGlassLayer(uiState: HomeUiState) {
 }
 
 @Composable
-private fun HeroAccountAvatar(account: HomeAccountUi) {
-    val iconRes = account.providerIconResId
-    if (iconRes != null) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(QuotaMeterTheme.colors.surface)
-                .border(
-                    width = 1.dp,
-                    color = QuotaMeterTheme.colors.secondary.copy(alpha = 0.16f),
-                    shape = CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = QuotaMeterTheme.colors.primary,
-                modifier = Modifier.size(26.dp),
-            )
-        }
-    } else {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(avatarColor(account.avatarColorKey)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = account.avatarInitial,
-                style = MaterialTheme.typography.labelLarge,
-                color = avatarInitialColor(),
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RefreshSuccessSweep(successCount: Int, modifier: Modifier = Modifier) {
+internal fun RefreshSuccessSweep(successCount: Int, modifier: Modifier = Modifier) {
     val animatorsEnabled = rememberQuotaMeterAnimatorsEnabled()
     var previousSuccessCount by remember { mutableStateOf(successCount) }
     val progress = remember { Animatable(QuotaMeterMotion.RefreshSweepEndProgress) }
@@ -233,7 +188,7 @@ private fun RefreshSuccessSweep(successCount: Int, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun HomeCreditsUi.displayText(locale: Locale): String =
+internal fun HomeCreditsUi.displayText(locale: Locale): String =
     when (this) {
         is HomeCreditsUi.Balance -> stringResource(
             R.string.home_account_credits_balance_format,

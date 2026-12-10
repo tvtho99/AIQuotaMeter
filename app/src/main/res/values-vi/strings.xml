@@ -66,6 +66,14 @@
     <string name="home_viewing_account">Đang xem</string>
     <string name="home_account_selector">Chọn tài khoản</string>
     <string name="home_account_selector_placeholder">Chưa có tài khoản</string>
+    <string name="home_display_mode_single">Chế độ 1 tài khoản</string>
+    <string name="home_display_mode_provider">Tất cả tài khoản theo nhà cung cấp</string>
+    <string name="home_provider_selector">Chọn nhà cung cấp</string>
+    <string name="home_provider_account_count_one">1 tài khoản</string>
+    <string name="home_provider_account_count_format">%1$d tài khoản</string>
+    <string name="home_provider_ready_summary_format">%1$d/%2$d sẵn sàng</string>
+    <string name="home_provider_attention_summary_format">%1$d cần chú ý</string>
+    <string name="home_provider_empty_accounts">Không có tài khoản nào cho nhà cung cấp này.</string>
     <string name="home_account_plan_label">Gói</string>
     <string name="home_account_plan_unavailable">Không khả dụng</string>
     <string name="home_account_credits_label">Credits</string>
@@ -91,7 +99,6 @@
     <string name="home_reset_countdown_unavailable">--:--:--</string>
     <string name="home_reset_toggle_countdown">Hiển thị đếm ngược</string>
     <string name="home_reset_toggle_date">Hiển thị thời gian đặt lại</string>
-    <string name="home_quota_card_reveal_toggle">Hiện nút thu gọn hoặc mở rộng thẻ</string>
     <string name="home_quota_card_collapse">Thu gọn thẻ hạn mức</string>
     <string name="home_quota_card_expand">Mở rộng thẻ hạn mức</string>
     <string name="home_last_refresh_format">Làm mới thành công lúc %1$s</string>

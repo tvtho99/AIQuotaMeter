@@ -193,7 +193,7 @@ private fun QuotaCardRow(
 }
 
 @Composable
-private fun rememberCountdownNow(
+internal fun rememberCountdownNow(
     enabled: Boolean,
     shouldTick: Boolean,
     nowProvider: () -> Instant,
@@ -261,13 +261,10 @@ private fun QuotaCard(
             windowId = card.windowId,
             isCollapsed = state.isCollapsed,
             isIconVisible = isFloatingIconVisible,
-            onReveal = {
+            onToggle = {
+                state.onToggleCollapsed()
                 isFloatingIconVisible = true
                 revealGeneration += 1
-            },
-            onToggle = {
-                isFloatingIconVisible = false
-                state.onToggleCollapsed()
             },
             modifier = Modifier.align(Alignment.TopEnd),
         )
@@ -477,7 +474,7 @@ private fun UsageCountQuotaCard(
 }
 
 @Composable
-private fun ResetTimeText(
+internal fun ResetTimeText(
     resetAt: Instant?,
     countdownNow: Instant?,
     onToggleResetDisplay: () -> Unit,

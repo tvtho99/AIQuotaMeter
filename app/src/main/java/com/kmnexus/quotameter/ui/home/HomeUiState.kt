@@ -3,6 +3,9 @@ package com.kmnexus.quotameter.ui.home
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.kmnexus.quotameter.R
+import com.kmnexus.quotameter.domain.home.HomeDisplayMode
+import com.kmnexus.quotameter.domain.model.LocalAccountId
+import com.kmnexus.quotameter.domain.model.ProviderId
 import com.kmnexus.quotameter.domain.quota.QuotaWindowDisplayKind
 import java.time.Instant
 
@@ -37,8 +40,8 @@ enum class HomeActionKind {
 }
 
 data class HomeAccountUi(
-    val localAccountId: com.kmnexus.quotameter.domain.model.LocalAccountId? = null,
-    val providerId: com.kmnexus.quotameter.domain.model.ProviderId? = null,
+    val localAccountId: LocalAccountId? = null,
+    val providerId: ProviderId? = null,
     val displayName: String,
     val avatarInitial: String,
     val avatarColorKey: String,
@@ -48,12 +51,53 @@ data class HomeAccountUi(
 )
 
 data class HomeAccountChoiceUi(
-    val localAccountId: com.kmnexus.quotameter.domain.model.LocalAccountId,
-    val providerId: com.kmnexus.quotameter.domain.model.ProviderId,
+    val localAccountId: LocalAccountId,
+    val providerId: ProviderId,
     val displayName: String,
     val avatarInitial: String,
     val avatarColorKey: String,
     @param:DrawableRes val providerIconResId: Int? = null,
+)
+
+data class HomeProviderChoiceUi(
+    val providerId: ProviderId,
+    val displayName: String,
+    val accountCount: Int,
+    @param:DrawableRes val providerIconResId: Int? = null,
+)
+
+data class HomeProviderAccountUi(
+    val localAccountId: LocalAccountId,
+    val providerId: ProviderId,
+    val providerAccountId: String?,
+    val displayName: String,
+    val avatarInitial: String,
+    val avatarColorKey: String,
+    val isDefault: Boolean,
+    val contentStatus: HomeContentStatus,
+    val tone: HomeStatusTone,
+    @get:StringRes val statusTitleResId: Int,
+    @get:StringRes val statusDescriptionResId: Int,
+    @get:StringRes val errorMessageResId: Int?,
+    val planType: String?,
+    val credits: HomeCreditsUi,
+    val quotaCards: List<HomeQuotaCardUi>,
+    val lastSuccessfulRefreshAt: Instant?,
+    val lastAttemptFinishedAt: Instant?,
+)
+
+data class HomeProviderOverviewUi(
+    val providerId: ProviderId,
+    val displayName: String,
+    @param:DrawableRes val providerIconResId: Int? = null,
+    val accountCount: Int,
+    val readyAccountCount: Int,
+    val attentionAccountCount: Int,
+    val contentStatus: HomeContentStatus,
+    val tone: HomeStatusTone,
+    @get:StringRes val statusTitleResId: Int,
+    @get:StringRes val statusDescriptionResId: Int,
+    val accounts: List<HomeProviderAccountUi>,
 )
 
 sealed class HomeCreditsUi {
@@ -132,10 +176,25 @@ data class HomeUiState(
     val secondaryAction: HomeActionUi?,
     val isRefreshing: Boolean,
     val manualRefreshSuccessCount: Int = 0,
+    val displayMode: HomeDisplayMode = HomeDisplayMode.SingleAccount,
+    val providerChoices: List<HomeProviderChoiceUi> = emptyList(),
+    val selectedProviderId: ProviderId? = null,
+    val providerOverview: HomeProviderOverviewUi? = null,
 ) {
     val fiveHourCard: HomeQuotaCardUi? get() = quotaCards.firstOrNull { it.windowId == "five_hour" }
 
     val weeklyCard: HomeQuotaCardUi? get() = quotaCards.firstOrNull { it.windowId == "weekly" }
+
+    val headerStatusDescriptionResId: Int
+        get() = if (displayMode == HomeDisplayMode.ProviderAccounts) {
+            when {
+                isRefreshing -> R.string.home_state_loading_description
+                providerOverview != null -> providerOverview.statusDescriptionResId
+                else -> statusDescriptionResId
+            }
+        } else {
+            statusDescriptionResId
+        }
 
     companion object {
         fun loading(): HomeUiState =

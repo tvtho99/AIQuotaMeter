@@ -108,12 +108,12 @@ internal fun QuotaCardCornerToggle(
     windowId: String,
     isCollapsed: Boolean,
     isIconVisible: Boolean,
-    onReveal: () -> Unit,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val animatorsEnabled = rememberQuotaMeterAnimatorsEnabled()
     val interactionSource = remember { MutableInteractionSource() }
+    val toggleLabelResId = if (isCollapsed) R.string.home_quota_card_expand else R.string.home_quota_card_collapse
     val toggleSpec = tween<Float>(durationMillis = TOGGLE_ANIMATION_MILLIS)
     val enterTransition = if (animatorsEnabled) {
         fadeIn(animationSpec = toggleSpec) + scaleIn(initialScale = TOGGLE_INITIAL_SCALE, animationSpec = toggleSpec)
@@ -125,14 +125,14 @@ internal fun QuotaCardCornerToggle(
     } else {
         ExitTransition.None
     }
-    val revealModifier = if (isIconVisible) {
+    val toggleModifier = if (isIconVisible) {
         Modifier
     } else {
         Modifier.clickable(
             interactionSource = interactionSource,
             indication = null,
-            onClickLabel = stringResource(R.string.home_quota_card_reveal_toggle),
-            onClick = onReveal,
+            onClickLabel = stringResource(toggleLabelResId),
+            onClick = onToggle,
         )
     }
     Box(
@@ -140,7 +140,7 @@ internal fun QuotaCardCornerToggle(
             .testTag(quotaCardCornerTriggerTag(windowId))
             .width(CORNER_TRIGGER_WIDTH_DP.dp)
             .height(CORNER_TRIGGER_HEIGHT_DP.dp)
-            .then(revealModifier),
+            .then(toggleModifier),
         contentAlignment = Alignment.TopEnd,
     ) {
         AnimatedVisibility(
