@@ -397,7 +397,7 @@
     <string name="settings_update_notify_description">Hiển thị thông báo hệ thống khi có phiên bản mới</string>
     <string name="settings_update_download_available">Tải %1$s</string>
     <string name="settings_update_download_description">Đang tải xuống QuotaMeter %1$s APK</string>
-    <string name="error_auth_required">Đăng nhập lại để làm mới hạn mức Codex.</string>
+    <string name="error_auth_required">Đăng nhập lại để làm mới hạn mức %1$s.</string>
     <string name="error_network">Không thể làm mới. Đang hiển thị dữ liệu gần nhất.</string>
     <string name="error_unknown">Hiện không thể làm mới.</string>
     <string name="error_login_not_wired">Đăng nhập bằng mã thiết bị chưa được kết nối.</string>

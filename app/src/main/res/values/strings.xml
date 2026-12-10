@@ -397,7 +397,7 @@
     <string name="settings_update_notify_description">Show a system notification when a new version is available</string>
     <string name="settings_update_download_available">Download %1$s</string>
     <string name="settings_update_download_description">Downloading QuotaMeter %1$s APK</string>
-    <string name="error_auth_required">Log in again to refresh Codex quota.</string>
+    <string name="error_auth_required">Log in again to refresh %1$s quota.</string>
     <string name="error_network">Could not refresh. Showing last known data.</string>
     <string name="error_unknown">Could not refresh right now.</string>
     <string name="error_login_not_wired">Device-code login is not wired yet.</string>

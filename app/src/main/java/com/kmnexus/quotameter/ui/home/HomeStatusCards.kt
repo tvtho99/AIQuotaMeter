@@ -35,11 +35,13 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kmnexus.quotameter.R
+import com.kmnexus.quotameter.providers.ProviderRegistry
 import com.kmnexus.quotameter.ui.components.LiquidGlassSurfaceRole
 import com.kmnexus.quotameter.ui.components.QmLiquidGlassSurface
 import com.kmnexus.quotameter.ui.motion.QuotaMeterMotion
 import com.kmnexus.quotameter.ui.motion.TrendUsagePoint
 import com.kmnexus.quotameter.ui.motion.rememberQuotaMeterAnimatorsEnabled
+import com.kmnexus.quotameter.ui.providerErrorMessage
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
@@ -256,9 +258,12 @@ internal fun HomeRefreshCard(uiState: HomeUiState) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            uiState.errorMessageResId?.let {
+            val errorProviderName = (uiState.account?.providerId ?: uiState.selectedProviderId)
+                ?.let(ProviderRegistry::displayNameFor)
+                ?: ProviderRegistry.defaultProvider().displayName
+            uiState.errorMessageResId?.let { errorResId ->
                 Text(
-                    text = stringResource(it),
+                    text = providerErrorMessage(errorResId, errorProviderName),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )

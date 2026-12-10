@@ -29,8 +29,10 @@ import androidx.compose.ui.unit.dp
 import com.kmnexus.quotameter.R
 import com.kmnexus.quotameter.domain.model.LocalAccountId
 import com.kmnexus.quotameter.domain.model.ProviderId
+import com.kmnexus.quotameter.providers.ProviderRegistry
 import com.kmnexus.quotameter.ui.components.LiquidGlassSurfaceRole
 import com.kmnexus.quotameter.ui.components.QmLiquidGlassSurface
+import com.kmnexus.quotameter.ui.providerErrorMessage
 import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
@@ -223,7 +225,7 @@ private fun HomeProviderAccountCard(
             }
             account.errorMessageResId?.let { errorResId ->
                 Text(
-                    text = stringResource(errorResId),
+                    text = providerErrorMessage(errorResId, ProviderRegistry.displayNameFor(account.providerId)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )

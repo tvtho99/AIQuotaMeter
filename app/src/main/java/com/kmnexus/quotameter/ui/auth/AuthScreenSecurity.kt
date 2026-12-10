@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
 import com.kmnexus.quotameter.R
+import com.kmnexus.quotameter.ui.resolveProviderErrorMessage
 
 @Composable
 internal fun SecureScreenEffect() {
@@ -35,7 +36,6 @@ internal fun Context.findHostActivity(): Activity? {
 }
 
 private val SAFE_AUTH_ERROR_RESOURCES = mapOf(
-    "error_auth_required" to R.string.error_auth_required,
     "error_network" to R.string.error_network,
     "error_login_blocked" to R.string.error_login_blocked,
     "error_session_persistence" to R.string.error_session_persistence,
@@ -56,6 +56,7 @@ private val SAFE_AUTH_ERROR_RESOURCES = mapOf(
     "antigravity_sign_in_network" to R.string.auth_antigravity_sign_in_failed,
 )
 
+private const val ERROR_AUTH_REQUIRED_KEY = "error_auth_required"
 private const val ANTIGRAVITY_NETWORK_PREFIX = "antigravity_sign_in_network:"
 private val SAFE_DIGEST_PATTERN = Regex("^[a-z0-9_]{1,64}$")
 
@@ -63,14 +64,21 @@ internal fun mapSafeAuthErrorMessage(
     context: Context,
     safeKey: String?,
     @StringRes fallbackResId: Int,
+    providerDisplayName: String,
 ): String {
     val diagnosticCode = safeKey
         ?.takeIf { it.startsWith(ANTIGRAVITY_NETWORK_PREFIX) }
         ?.removePrefix(ANTIGRAVITY_NETWORK_PREFIX)
         ?.takeIf { SAFE_DIGEST_PATTERN.matches(it) }
-    return if (diagnosticCode != null) {
-        context.getString(R.string.auth_antigravity_sign_in_failed_code, diagnosticCode)
-    } else {
-        context.getString(SAFE_AUTH_ERROR_RESOURCES[safeKey] ?: fallbackResId)
+    return when {
+        diagnosticCode != null ->
+            context.getString(R.string.auth_antigravity_sign_in_failed_code, diagnosticCode)
+        safeKey == ERROR_AUTH_REQUIRED_KEY ->
+            context.getString(R.string.error_auth_required, providerDisplayName)
+        else ->
+            context.resolveProviderErrorMessage(
+                resId = SAFE_AUTH_ERROR_RESOURCES[safeKey] ?: fallbackResId,
+                providerDisplayName = providerDisplayName,
+            )
     }
 }

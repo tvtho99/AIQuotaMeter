@@ -41,7 +41,6 @@
     <ID>ConstructorParameterNaming:MiniMaxUsageResponseDto.kt$MiniMaxUsageResponseDto.ModelRemain$val weekly_end_time: Long? = null</ID>
     <ID>ConstructorParameterNaming:MiniMaxUsageResponseDto.kt$MiniMaxUsageResponseDto.ModelRemain$val weekly_remains_time: Long? = null</ID>
     <ID>ConstructorParameterNaming:MiniMaxUsageResponseDto.kt$MiniMaxUsageResponseDto.ModelRemain$val weekly_start_time: Long? = null</ID>
-    <ID>CyclomaticComplexMethod:AddAccountScreen.kt$@Composable private fun AddAccountStatusText(uiState: DeviceCodeLoginUiState)</ID>
     <ID>CyclomaticComplexMethod:AntigravityQuotaClient.kt$AntigravityQuotaClient$private suspend fun fetchPerModelQuota( project: String?, tier: String?, headers: Map&lt;String, String&gt;, ): Result</ID>
     <ID>CyclomaticComplexMethod:AntigravityQuotaClient.kt$AntigravityQuotaClient$private suspend fun resolveProject( codeAssist: CodeAssistResponse?, headers: Map&lt;String, String&gt;, ): ProjectResolution</ID>
     <ID>CyclomaticComplexMethod:AntigravityQuotaClient.kt$AntigravityQuotaClient$suspend fun fetchQuota(accessToken: String): Result</ID>
