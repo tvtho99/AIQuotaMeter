@@ -43,6 +43,7 @@ import com.kmnexus.quotameter.domain.auth.DeviceCodeLoginController
 import com.kmnexus.quotameter.domain.auth.DeviceCodeLoginNotifier
 import com.kmnexus.quotameter.domain.auth.NoopDeviceCodeLoginController
 import com.kmnexus.quotameter.domain.auth.NoopDeviceCodeLoginNotifier
+import com.kmnexus.quotameter.ui.providerErrorMessage
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
@@ -171,7 +172,7 @@ private fun AddAccountDeviceCodeCard(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            AddAccountStatusText(uiState = uiState)
+            AddAccountStatusText(uiState = uiState, providerDisplayName = providerDisplayName)
             uiState.userCode?.let { code ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -211,26 +212,16 @@ private fun AddAccountDeviceCodeCard(
 }
 
 @Composable
-private fun AddAccountStatusText(uiState: DeviceCodeLoginUiState) {
+private fun AddAccountStatusText(
+    uiState: DeviceCodeLoginUiState,
+    providerDisplayName: String,
+) {
     val errorMessageResId = uiState.errorMessageResId
     val connectedAccount = uiState.connectedAccount
     val text = when {
-        errorMessageResId != null -> stringResource(errorMessageResId)
+        errorMessageResId != null -> providerErrorMessage(errorMessageResId, providerDisplayName)
         connectedAccount != null -> stringResource(R.string.add_account_device_code_connected, connectedAccount.displayName)
-        else -> when (uiState.status) {
-            DeviceCodeLoginUiStatus.Idle -> stringResource(R.string.add_account_device_code_idle)
-            DeviceCodeLoginUiStatus.RequestingDeviceCode -> stringResource(R.string.add_account_device_code_requesting)
-            DeviceCodeLoginUiStatus.AwaitingUserAuthorization -> stringResource(R.string.add_account_device_code_waiting)
-            DeviceCodeLoginUiStatus.PollingAuthorization -> stringResource(R.string.add_account_device_code_polling)
-            DeviceCodeLoginUiStatus.ExchangingToken -> stringResource(R.string.add_account_device_code_exchanging)
-            DeviceCodeLoginUiStatus.ValidatingUsage -> stringResource(R.string.add_account_device_code_validating)
-            DeviceCodeLoginUiStatus.ValidationFailed -> stringResource(R.string.add_account_device_code_validation_failed)
-            DeviceCodeLoginUiStatus.Saved -> stringResource(R.string.add_account_device_code_saved)
-            DeviceCodeLoginUiStatus.AccountMismatchDecision -> stringResource(R.string.add_account_device_code_account_mismatch)
-            DeviceCodeLoginUiStatus.Expired -> stringResource(R.string.add_account_device_code_expired)
-            DeviceCodeLoginUiStatus.Cancelled -> stringResource(R.string.add_account_device_code_cancelled)
-            DeviceCodeLoginUiStatus.Failed -> stringResource(R.string.add_account_device_code_failed)
-        }
+        else -> stringResource(deviceCodeStatusResId(uiState.status))
     }
     Text(
         text = text,
@@ -244,6 +235,22 @@ private fun AddAccountStatusText(uiState: DeviceCodeLoginUiState) {
         },
     )
 }
+
+private fun deviceCodeStatusResId(status: DeviceCodeLoginUiStatus): Int =
+    when (status) {
+        DeviceCodeLoginUiStatus.Idle -> R.string.add_account_device_code_idle
+        DeviceCodeLoginUiStatus.RequestingDeviceCode -> R.string.add_account_device_code_requesting
+        DeviceCodeLoginUiStatus.AwaitingUserAuthorization -> R.string.add_account_device_code_waiting
+        DeviceCodeLoginUiStatus.PollingAuthorization -> R.string.add_account_device_code_polling
+        DeviceCodeLoginUiStatus.ExchangingToken -> R.string.add_account_device_code_exchanging
+        DeviceCodeLoginUiStatus.ValidatingUsage -> R.string.add_account_device_code_validating
+        DeviceCodeLoginUiStatus.ValidationFailed -> R.string.add_account_device_code_validation_failed
+        DeviceCodeLoginUiStatus.Saved -> R.string.add_account_device_code_saved
+        DeviceCodeLoginUiStatus.AccountMismatchDecision -> R.string.add_account_device_code_account_mismatch
+        DeviceCodeLoginUiStatus.Expired -> R.string.add_account_device_code_expired
+        DeviceCodeLoginUiStatus.Cancelled -> R.string.add_account_device_code_cancelled
+        DeviceCodeLoginUiStatus.Failed -> R.string.add_account_device_code_failed
+    }
 
 @Composable
 private fun AddAccountActionRow(

@@ -96,6 +96,7 @@ private class ApiKeyAuthCallbacks(
 
 private suspend fun executeApiKeyImport(
     context: Context,
+    providerDisplayName: String,
     request: suspend () -> Result<Unit>,
 ): String? =
     suspendRunCatching { request() }.fold(
@@ -107,6 +108,7 @@ private suspend fun executeApiKeyImport(
                     context = context,
                     safeKey = result.exceptionOrNull()?.message,
                     fallbackResId = R.string.auth_verification_failed,
+                    providerDisplayName = providerDisplayName,
                 )
             }
         },
@@ -115,6 +117,7 @@ private suspend fun executeApiKeyImport(
                 context = context,
                 safeKey = throwable.message,
                 fallbackResId = R.string.auth_error_unexpected,
+                providerDisplayName = providerDisplayName,
             )
         },
     )
@@ -146,7 +149,7 @@ private fun ApiKeyAuthContent(
             val effectiveLabel = if (isRelogin) null else label.ifBlank { null }
             scope.launch {
                 try {
-                    val failure = executeApiKeyImport(context) {
+                    val failure = executeApiKeyImport(context, config.displayName) {
                         onImportApiKey(trimmedKey, effectiveLabel, selectedRegion?.apiBaseUrl)
                     }
                     if (failure == null) { apiKey = ""; callbacks.onSaved() } else { errorMessage = failure }

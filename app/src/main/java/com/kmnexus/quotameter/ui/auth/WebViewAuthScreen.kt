@@ -154,8 +154,7 @@ fun WebViewAuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val screenTitle = remember(config.providerId) {
-        ProviderRegistry.all.firstOrNull { it.providerId == config.providerId }?.displayName
-            ?: config.providerId.value
+        ProviderRegistry.displayNameFor(config.providerId)
     }
     val screenRelease = remember { WebViewReleaseFlag() }
     val session = remember(config) { WebViewAuthSessionState(screenRelease) }
@@ -269,6 +268,7 @@ private fun handleSubmitResult(
             context = context,
             safeKey = result.exceptionOrNull()?.message,
             fallbackResId = R.string.auth_verification_failed,
+            providerDisplayName = ProviderRegistry.displayNameFor(config.providerId),
         )
     }
 }
@@ -724,11 +724,7 @@ private fun OAuthLoopbackBody(
         }
     }
 
-    val resolvedError = if (uiState.errorMessageKey != null || uiState.phase == OAuthLoopbackPhase.Failed) {
-        mapSafeAuthErrorMessage(context, uiState.errorMessageKey, R.string.auth_verification_failed)
-    } else {
-        null
-    }
+    val resolvedError = resolveLoopbackAuthErrorMessage(context, config.providerId, uiState)
 
     OAuthLoopbackContent(
         state = OAuthLoopbackViewState(
@@ -748,6 +744,22 @@ private fun OAuthLoopbackBody(
         modifier = modifier,
     )
 }
+
+private fun resolveLoopbackAuthErrorMessage(
+    context: Context,
+    providerId: ProviderId,
+    uiState: OAuthLoopbackUiState,
+): String? =
+    if (uiState.errorMessageKey != null || uiState.phase == OAuthLoopbackPhase.Failed) {
+        mapSafeAuthErrorMessage(
+            context = context,
+            safeKey = uiState.errorMessageKey,
+            fallbackResId = R.string.auth_verification_failed,
+            providerDisplayName = ProviderRegistry.displayNameFor(providerId),
+        )
+    } else {
+        null
+    }
 
 private fun copyTextToClipboard(context: Context, text: String?): Boolean {
     val clipboard = if (text.isNullOrEmpty()) null else context.getSystemService(ClipboardManager::class.java)

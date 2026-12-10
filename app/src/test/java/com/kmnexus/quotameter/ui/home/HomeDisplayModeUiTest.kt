@@ -89,6 +89,9 @@ class HomeDisplayModeUiTest {
         composeRule.onNodeWithText("Work AG").assertIsDisplayed()
         composeRule.onNodeWithTag(homeProviderAccountCardTag("ag-2")).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Personal AG").assertIsDisplayed()
+        composeRule.onNodeWithText("Log in again to refresh Antigravity quota.")
+            .performScrollTo()
+            .assertIsDisplayed()
 
         composeRule.onNodeWithText("Re-login").performScrollTo().performClick()
         assertEquals(LocalAccountId("ag-2"), reloginAccountId)

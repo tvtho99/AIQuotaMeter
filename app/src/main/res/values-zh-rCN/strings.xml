@@ -397,7 +397,7 @@
     <string name="settings_update_notify_description">有新版本时通过系统通知提醒</string>
     <string name="settings_update_download_available">下载 %1$s</string>
     <string name="settings_update_download_description">正在下载 QuotaMeter %1$s APK</string>
-    <string name="error_auth_required">请重新登录后刷新 Codex 额度。</string>
+    <string name="error_auth_required">请重新登录后刷新 %1$s 额度。</string>
     <string name="error_network">暂时无法刷新，正在显示最近数据。</string>
     <string name="error_unknown">暂时无法刷新。</string>
     <string name="error_login_not_wired">Device-code 登录尚未接入。</string>
