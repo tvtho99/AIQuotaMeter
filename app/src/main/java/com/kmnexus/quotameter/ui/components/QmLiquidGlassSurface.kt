@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
 import android.view.View
@@ -32,7 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
-import com.qmdeve.liquidglass.widget.LiquidGlassView
+import com.qmdeve.liquidglass.Config
+import com.qmdeve.liquidglass.LiquidGlass
 
 enum class LiquidGlassSurfaceRole {
     Hero,
@@ -239,34 +242,37 @@ private fun LiquidGlassFallback(
     }
 }
 
-private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
+internal class QmLiquidGlassHostView(
+    context: Context,
+    private val hardwareAcceleratedChecker: (View) -> Boolean = View::isHardwareAccelerated,
+) : FrameLayout(context) {
     private val sourceContainer = FrameLayout(context)
     private val sourceView = LiquidGlassSourceView(context)
-    private val glassView = LiquidGlassView(context)
+    private val glassConfig = Config().apply {
+        CORNER_RADIUS_PX = DEFAULT_UNBOUND_CORNER_RADIUS_DP * context.resources.displayMetrics.density
+    }
+    private val glassView = LiquidGlass(context, glassConfig)
+    private val glassContainer = QmLiquidGlassLayerContainer(
+        context = context,
+        initialCornerRadiusPx = glassConfig.CORNER_RADIUS_PX,
+        glassView = glassView,
+    )
     private var bound = false
     private var bindFailed = false
     private var lastRole: LiquidGlassSurfaceRole? = null
     private var lastCornerRadiusPx: Float = Float.NaN
     private var lastIsDark: Boolean? = null
+    private var lastConfiguredWidth: Int = 0
+    private var lastConfiguredHeight: Int = 0
 
     init {
         clipChildren = false
         clipToPadding = false
-        isClickable = false
-        isFocusable = false
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        sourceContainer.isClickable = false
-        sourceContainer.isFocusable = false
-        sourceContainer.isEnabled = false
-        sourceContainer.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        sourceView.isClickable = false
-        sourceView.isFocusable = false
-        sourceView.isEnabled = false
-        sourceView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        glassView.isClickable = false
-        glassView.isFocusable = false
-        glassView.isEnabled = false
-        glassView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        disableInteractionAndAccessibility(this, disableEnabled = false)
+        disableInteractionAndAccessibility(sourceContainer, disableEnabled = true)
+        disableInteractionAndAccessibility(sourceView, disableEnabled = true)
+        disableInteractionAndAccessibility(glassContainer, disableEnabled = true)
+        disableInteractionAndAccessibility(glassView, disableEnabled = true)
         sourceContainer.addView(
             sourceView,
             LayoutParams(
@@ -282,7 +288,7 @@ private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
             ),
         )
         addView(
-            glassView,
+            glassContainer,
             LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -295,74 +301,43 @@ private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
         cornerRadiusPx: Float,
         isDark: Boolean,
     ) {
-        val unchanged = lastRole == role && lastCornerRadiusPx == cornerRadiusPx && lastIsDark == isDark
+        val currentWidth = width
+        val currentHeight = height
+        val unchanged = lastRole == role &&
+            lastCornerRadiusPx == cornerRadiusPx &&
+            lastIsDark == isDark &&
+            lastConfiguredWidth == currentWidth &&
+            lastConfiguredHeight == currentHeight
         if (unchanged && bound) {
             return
         }
         lastRole = role
         lastCornerRadiusPx = cornerRadiusPx
         lastIsDark = isDark
-        val density = resources.displayMetrics.density.coerceAtLeast(1f)
-        alpha = when (role) {
-            LiquidGlassSurfaceRole.Hero -> 0.54f
-            LiquidGlassSurfaceRole.Card -> 0.46f
-            LiquidGlassSurfaceRole.Navigation -> 0.52f
-        }
+        lastConfiguredWidth = currentWidth
+        lastConfiguredHeight = currentHeight
+        alpha = roleAlpha(role)
         sourceView.isDark = isDark
         sourceView.role = role
-        bindWhenLaidOut()
+        val wasBound = bound
+        bindWhenLaidOut(role = role, cornerRadiusPx = cornerRadiusPx, isDark = isDark)
         if (!bound) {
             return
         }
-        glassView.apply {
-            setCornerRadius(cornerRadiusPx)
-            setRefractionHeight(
-                when (role) {
-                    LiquidGlassSurfaceRole.Hero -> 28f * density
-                    LiquidGlassSurfaceRole.Card -> 18f * density
-                    LiquidGlassSurfaceRole.Navigation -> 20f * density
-                },
+        if (wasBound) {
+            configureLiquidGlass(
+                config = glassConfig,
+                spec = LiquidGlassRenderSpec(
+                    role = role,
+                    cornerRadiusPx = cornerRadiusPx,
+                    isDark = isDark,
+                    density = resources.displayMetrics.density.coerceAtLeast(1f),
+                    targetWidth = currentWidth,
+                    targetHeight = currentHeight,
+                ),
             )
-            setRefractionOffset(
-                when (role) {
-                    LiquidGlassSurfaceRole.Hero -> 70f * density
-                    LiquidGlassSurfaceRole.Card -> 42f * density
-                    LiquidGlassSurfaceRole.Navigation -> 50f * density
-                },
-            )
-            setDispersion(
-                when (role) {
-                    LiquidGlassSurfaceRole.Hero -> 0.22f
-                    LiquidGlassSurfaceRole.Card -> 0.14f
-                    LiquidGlassSurfaceRole.Navigation -> 0.30f
-                },
-            )
-            setBlurRadius(
-                when (role) {
-                    LiquidGlassSurfaceRole.Hero -> 7.2f * density
-                    LiquidGlassSurfaceRole.Card -> 6.4f * density
-                    LiquidGlassSurfaceRole.Navigation -> 5.8f * density
-                },
-            )
-            if (isDark) {
-                setTintColorRed(0.10f)
-                setTintColorGreen(0.13f)
-                setTintColorBlue(0.19f)
-            } else {
-                setTintColorRed(0.94f)
-                setTintColorGreen(0.98f)
-                setTintColorBlue(1f)
-            }
-            setTintAlpha(
-                when (role) {
-                    LiquidGlassSurfaceRole.Hero -> if (isDark) 0.34f else 0.15f
-                    LiquidGlassSurfaceRole.Card -> if (isDark) 0.30f else 0.13f
-                    LiquidGlassSurfaceRole.Navigation -> if (isDark) 0.38f else 0.18f
-                },
-            )
-            setDraggableEnabled(false)
-            setElasticEnabled(false)
-            setTouchEffectEnabled(false)
+            glassContainer.updateCornerRadius(glassConfig.CORNER_RADIUS_PX)
+            updateGlassParametersSafely()
         }
     }
 
@@ -379,25 +354,55 @@ private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun bindWhenLaidOut() {
+    private fun bindWhenLaidOut(
+        role: LiquidGlassSurfaceRole,
+        cornerRadiusPx: Float,
+        isDark: Boolean,
+    ) {
         val hasBounds = width > 0 && height > 0
-        val canBind = !bound && !bindFailed && isHardwareAccelerated
+        val canBind = !bound && !bindFailed && hardwareAcceleratedChecker(this)
         if (!hasBounds || !canBind) {
             return
         }
         try {
-            glassView.bind(sourceContainer)
+            configureLiquidGlass(
+                config = glassConfig,
+                spec = LiquidGlassRenderSpec(
+                    role = role,
+                    cornerRadiusPx = cornerRadiusPx,
+                    isDark = isDark,
+                    density = resources.displayMetrics.density.coerceAtLeast(1f),
+                    targetWidth = width,
+                    targetHeight = height,
+                ),
+            )
+            glassContainer.updateCornerRadius(glassConfig.CORNER_RADIUS_PX)
+            // Drive LiquidGlass directly instead of LiquidGlassView, whose rebuild/post
+            // queue races onSizeChanged and detach with a null glass reference.
+            glassView.init(sourceContainer)
             bound = true
         } catch (_: RuntimeException) {
-            bindFailed = true
-            visibility = GONE
+            markBindFailed()
         }
+    }
+
+    private fun updateGlassParametersSafely() {
+        try {
+            glassView.updateParameters()
+        } catch (_: RuntimeException) {
+            markBindFailed()
+        }
+    }
+
+    private fun markBindFailed() {
+        bound = false
+        bindFailed = true
+        visibility = GONE
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         if (width != oldWidth || height != oldHeight) {
-            bound = false
             syncGlassConfiguration()
         }
     }
@@ -408,9 +413,218 @@ private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
         lastRole = null
         lastCornerRadiusPx = Float.NaN
         lastIsDark = null
+        lastConfiguredWidth = 0
+        lastConfiguredHeight = 0
+        removeView(glassContainer)
         removeAllViews()
     }
 }
+
+private class QmLiquidGlassLayerContainer(
+    context: Context,
+    initialCornerRadiusPx: Float,
+    glassView: LiquidGlass,
+) : FrameLayout(context) {
+    private var cornerRadiusPx: Float = initialCornerRadiusPx
+    private val clipPath = Path()
+    private val clipRect = RectF()
+
+    init {
+        clipChildren = false
+        clipToPadding = false
+        setLayerType(LAYER_TYPE_HARDWARE, null)
+        addView(
+            glassView,
+            LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+    }
+
+    fun updateCornerRadius(radiusPx: Float) {
+        if (cornerRadiusPx != radiusPx) {
+            cornerRadiusPx = radiusPx
+            invalidate()
+        }
+    }
+
+    override fun dispatchDraw(canvas: AndroidCanvas) {
+        clipRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        clipPath.reset()
+        clipPath.addRoundRect(clipRect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
+        val saveCount = canvas.save()
+        canvas.clipPath(clipPath)
+        super.dispatchDraw(canvas)
+        canvas.restoreToCount(saveCount)
+    }
+}
+
+private fun disableInteractionAndAccessibility(
+    view: View,
+    disableEnabled: Boolean,
+) {
+    view.isClickable = false
+    view.isFocusable = false
+    if (disableEnabled) {
+        view.isEnabled = false
+    }
+    view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+}
+
+private data class LiquidGlassRenderSpec(
+    val role: LiquidGlassSurfaceRole,
+    val cornerRadiusPx: Float,
+    val isDark: Boolean,
+    val density: Float,
+    val targetWidth: Int,
+    val targetHeight: Int,
+)
+
+private fun configureLiquidGlass(
+    config: Config,
+    spec: LiquidGlassRenderSpec,
+) {
+    val style = roleGlassStyle(role = spec.role, isDark = spec.isDark, density = spec.density)
+    val maxCornerRadius = if (spec.targetWidth > 0 && spec.targetHeight > 0) {
+        minOf(spec.targetWidth, spec.targetHeight) / 2f
+    } else if (spec.targetHeight > 0) {
+        spec.targetHeight / 2f
+    } else {
+        MAX_CORNER_RADIUS_DP * spec.density
+    }
+    val clampedCornerRadius = spec.cornerRadiusPx.coerceIn(0f, maxCornerRadius)
+    val clampedRefractionHeight = style.refractionHeight.coerceIn(
+        MIN_REFRACTION_HEIGHT_DP * spec.density,
+        MAX_REFRACTION_HEIGHT_DP * spec.density,
+    )
+    val clampedRefractionOffset = -style.refractionOffset.coerceIn(
+        MIN_REFRACTION_OFFSET_DP * spec.density,
+        MAX_REFRACTION_OFFSET_DP * spec.density,
+    )
+    val clampedBlurRadius = style.blurRadius.coerceIn(MIN_BLUR_RADIUS, MAX_BLUR_RADIUS)
+    val clampedDispersion = style.dispersion.coerceIn(0f, 1f)
+    config.configure(
+        Config.Overrides()
+            .noFilter()
+            .contrast(0f)
+            .whitePoint(0f)
+            .chromaMultiplier(1f)
+            .blurRadius(clampedBlurRadius)
+            .cornerRadius(clampedCornerRadius)
+            .refractionHeight(clampedRefractionHeight)
+            .refractionOffset(clampedRefractionOffset)
+            .tintAlpha(style.tintAlpha)
+            .tintColorRed(style.tintRed)
+            .tintColorGreen(style.tintGreen)
+            .tintColorBlue(style.tintBlue)
+            .dispersion(clampedDispersion)
+            .size(spec.targetWidth.coerceAtLeast(1), spec.targetHeight.coerceAtLeast(1)),
+    )
+}
+
+private fun roleAlpha(role: LiquidGlassSurfaceRole): Float =
+    when (role) {
+        LiquidGlassSurfaceRole.Hero -> ALPHA_HERO
+        LiquidGlassSurfaceRole.Card -> ALPHA_CARD
+        LiquidGlassSurfaceRole.Navigation -> ALPHA_NAVIGATION
+    }
+
+private fun roleGlassStyle(
+    role: LiquidGlassSurfaceRole,
+    isDark: Boolean,
+    density: Float,
+): RoleGlassStyle {
+    val tintRed = if (isDark) DARK_TINT_RED else LIGHT_TINT_RED
+    val tintGreen = if (isDark) DARK_TINT_GREEN else LIGHT_TINT_GREEN
+    val tintBlue = if (isDark) DARK_TINT_BLUE else LIGHT_TINT_BLUE
+    return when (role) {
+        LiquidGlassSurfaceRole.Hero -> RoleGlassStyle(
+            refractionHeight = HERO_REFRACTION_HEIGHT_DP * density,
+            refractionOffset = HERO_REFRACTION_OFFSET_DP * density,
+            dispersion = HERO_DISPERSION,
+            blurRadius = HERO_BLUR_RADIUS_DP * density,
+            tintRed = tintRed,
+            tintGreen = tintGreen,
+            tintBlue = tintBlue,
+            tintAlpha = if (isDark) HERO_DARK_TINT_ALPHA else HERO_LIGHT_TINT_ALPHA,
+        )
+        LiquidGlassSurfaceRole.Card -> RoleGlassStyle(
+            refractionHeight = CARD_REFRACTION_HEIGHT_DP * density,
+            refractionOffset = CARD_REFRACTION_OFFSET_DP * density,
+            dispersion = CARD_DISPERSION,
+            blurRadius = CARD_BLUR_RADIUS_DP * density,
+            tintRed = tintRed,
+            tintGreen = tintGreen,
+            tintBlue = tintBlue,
+            tintAlpha = if (isDark) CARD_DARK_TINT_ALPHA else CARD_LIGHT_TINT_ALPHA,
+        )
+        LiquidGlassSurfaceRole.Navigation -> RoleGlassStyle(
+            refractionHeight = NAV_REFRACTION_HEIGHT_DP * density,
+            refractionOffset = NAV_REFRACTION_OFFSET_DP * density,
+            dispersion = NAV_DISPERSION,
+            blurRadius = NAV_BLUR_RADIUS_DP * density,
+            tintRed = tintRed,
+            tintGreen = tintGreen,
+            tintBlue = tintBlue,
+            tintAlpha = if (isDark) NAV_DARK_TINT_ALPHA else NAV_LIGHT_TINT_ALPHA,
+        )
+    }
+}
+
+private data class RoleGlassStyle(
+    val refractionHeight: Float,
+    val refractionOffset: Float,
+    val dispersion: Float,
+    val blurRadius: Float,
+    val tintRed: Float,
+    val tintGreen: Float,
+    val tintBlue: Float,
+    val tintAlpha: Float,
+)
+
+private const val DEFAULT_UNBOUND_CORNER_RADIUS_DP = 40f
+private const val MAX_CORNER_RADIUS_DP = 99f
+private const val MIN_REFRACTION_HEIGHT_DP = 12f
+private const val MAX_REFRACTION_HEIGHT_DP = 50f
+private const val MIN_REFRACTION_OFFSET_DP = 20f
+private const val MAX_REFRACTION_OFFSET_DP = 120f
+private const val MIN_BLUR_RADIUS = 0.01f
+private const val MAX_BLUR_RADIUS = 50f
+
+private const val ALPHA_HERO = 0.54f
+private const val ALPHA_CARD = 0.46f
+private const val ALPHA_NAVIGATION = 0.52f
+
+private const val HERO_REFRACTION_HEIGHT_DP = 28f
+private const val CARD_REFRACTION_HEIGHT_DP = 18f
+private const val NAV_REFRACTION_HEIGHT_DP = 20f
+
+private const val HERO_REFRACTION_OFFSET_DP = 70f
+private const val CARD_REFRACTION_OFFSET_DP = 42f
+private const val NAV_REFRACTION_OFFSET_DP = 50f
+
+private const val HERO_DISPERSION = 0.22f
+private const val CARD_DISPERSION = 0.14f
+private const val NAV_DISPERSION = 0.30f
+
+private const val HERO_BLUR_RADIUS_DP = 7.2f
+private const val CARD_BLUR_RADIUS_DP = 6.4f
+private const val NAV_BLUR_RADIUS_DP = 5.8f
+
+private const val DARK_TINT_RED = 0.10f
+private const val DARK_TINT_GREEN = 0.13f
+private const val DARK_TINT_BLUE = 0.19f
+private const val LIGHT_TINT_RED = 0.94f
+private const val LIGHT_TINT_GREEN = 0.98f
+private const val LIGHT_TINT_BLUE = 1f
+
+private const val HERO_DARK_TINT_ALPHA = 0.34f
+private const val HERO_LIGHT_TINT_ALPHA = 0.15f
+private const val CARD_DARK_TINT_ALPHA = 0.30f
+private const val CARD_LIGHT_TINT_ALPHA = 0.13f
+private const val NAV_DARK_TINT_ALPHA = 0.38f
+private const val NAV_LIGHT_TINT_ALPHA = 0.18f
 
 private class LiquidGlassSourceView(context: Context) : View(context) {
     var role: LiquidGlassSurfaceRole = LiquidGlassSurfaceRole.Hero
