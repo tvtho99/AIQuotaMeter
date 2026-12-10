@@ -283,7 +283,10 @@ class UiGoldenScreenshotTest {
     fun home_providerAccountsMode() {
         forEachLocale { locale ->
             golden("home_provider_accounts", locale, heightDp = 1280) {
-                HomeScreen(uiState = providerAccountsHomeState())
+                HomeScreen(
+                    uiState = providerAccountsHomeState(),
+                    nowProvider = { fixedNow },
+                )
             }
         }
     }
