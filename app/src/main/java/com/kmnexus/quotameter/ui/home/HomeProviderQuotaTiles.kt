@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,6 +44,29 @@ private const val COMPACT_PERCENT_FONT_SP = 22
 private const val COMPACT_PERCENT_LINE_HEIGHT_SP = 25
 private const val COMPACT_BALANCE_FONT_SP = 19
 private const val COMPACT_BALANCE_LINE_HEIGHT_SP = 22
+
+@StringRes
+internal fun compactProviderQuotaTitleRes(@StringRes titleResId: Int): Int =
+    when (titleResId) {
+        R.string.window_label_family_gemini_5h ->
+            R.string.home_provider_window_label_family_gemini_5h
+        R.string.window_label_family_gemini_weekly ->
+            R.string.home_provider_window_label_family_gemini_7d
+        R.string.window_label_family_claude_gpt_5h ->
+            R.string.home_provider_window_label_family_claude_gpt_5h
+        R.string.window_label_family_claude_gpt_weekly ->
+            R.string.home_provider_window_label_family_claude_gpt_7d
+        R.string.account_quota_five_hour_label,
+        R.string.home_quota_window_five_hour,
+        -> R.string.home_provider_window_label_5h
+        R.string.account_quota_weekly_label,
+        R.string.home_quota_window_weekly,
+        R.string.window_label_7d,
+        -> R.string.home_provider_window_label_7d
+        R.string.window_label_7d_opus -> R.string.home_provider_window_label_7d_opus
+        R.string.window_label_7d_sonnet -> R.string.home_provider_window_label_7d_sonnet
+        else -> titleResId
+    }
 
 @Composable
 internal fun ProviderAccountQuotaGrid(
@@ -104,8 +129,9 @@ private fun ProviderAccountQuotaTile(
             horizontalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val statusDescription = stringResource(card.statusLabelResId)
             Text(
-                text = stringResource(card.titleResId),
+                text = stringResource(compactProviderQuotaTitleRes(card.titleResId)),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -116,7 +142,8 @@ private fun ProviderAccountQuotaTile(
                 modifier = Modifier
                     .size(COMPACT_STATUS_DOT_DP.dp)
                     .clip(CircleShape)
-                    .background(toneColor(card.tone)),
+                    .background(toneColor(card.tone))
+                    .semantics { contentDescription = statusDescription },
             )
         }
         when (card.displayKind) {
@@ -138,14 +165,12 @@ private fun CompactPercentTileBody(
     val percentText = card.percent?.let {
         stringResource(R.string.home_quota_percent_format, it)
     } ?: stringResource(R.string.home_quota_percent_unavailable)
-    CompactMetricStatusRow(
+    CompactMetricValue(
         valueText = percentText,
         valueStyle = QuotaMeterTypography.current.number.copy(
             fontSize = COMPACT_PERCENT_FONT_SP.sp,
             lineHeight = COMPACT_PERCENT_LINE_HEIGHT_SP.sp,
         ),
-        statusLabelResId = card.statusLabelResId,
-        tone = card.tone,
     )
     MotionQuotaRail(
         percent = card.percent,
@@ -166,14 +191,12 @@ private fun CompactUsageTileBody(
     countdownNow: Instant?,
     onToggleResetDisplay: () -> Unit,
 ) {
-    CompactMetricStatusRow(
+    CompactMetricValue(
         valueText = "${card.usedCount ?: "–"} / ${card.limitCount ?: "–"}",
         valueStyle = QuotaMeterTypography.current.number.copy(
             fontSize = COMPACT_BALANCE_FONT_SP.sp,
             lineHeight = COMPACT_BALANCE_LINE_HEIGHT_SP.sp,
         ),
-        statusLabelResId = card.statusLabelResId,
-        tone = card.tone,
     )
     MotionQuotaRail(
         percent = card.percent,
@@ -194,14 +217,12 @@ private fun CompactBalanceTileBody(card: HomeQuotaCardUi) {
         ?.trim()
         ?.takeIf { it.isNotEmpty() }
         ?: stringResource(R.string.home_quota_percent_unavailable)
-    CompactMetricStatusRow(
+    CompactMetricValue(
         valueText = balanceText,
         valueStyle = QuotaMeterTypography.current.number.copy(
             fontSize = COMPACT_BALANCE_FONT_SP.sp,
             lineHeight = COMPACT_BALANCE_LINE_HEIGHT_SP.sp,
         ),
-        statusLabelResId = card.statusLabelResId,
-        tone = card.tone,
     )
     val originalBalance = formatProviderBalance(card.originalBalanceAmount, card.originalBalanceCurrency)
     if (originalBalance != null) {
@@ -235,30 +256,16 @@ private fun CompactBalanceTileBody(card: HomeQuotaCardUi) {
 }
 
 @Composable
-private fun CompactMetricStatusRow(
+private fun CompactMetricValue(
     valueText: String,
     valueStyle: TextStyle,
-    @StringRes statusLabelResId: Int,
-    tone: HomeStatusTone,
 ) {
-    Row(
+    Text(
+        text = valueText,
+        style = valueStyle,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.xs),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        Text(
-            text = valueText,
-            style = valueStyle,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = stringResource(statusLabelResId),
-            style = MaterialTheme.typography.labelSmall,
-            color = toneColor(tone),
-            maxLines = 1,
-        )
-    }
+    )
 }

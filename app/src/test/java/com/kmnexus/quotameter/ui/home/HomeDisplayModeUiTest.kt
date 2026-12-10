@@ -9,7 +9,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kmnexus.quotameter.R
@@ -31,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w412dp-h1280dp")
 class HomeDisplayModeUiTest {
     @get:Rule(order = 0)
     val registerComponentActivityRule = object : ExternalResource() {
@@ -73,32 +72,38 @@ class HomeDisplayModeUiTest {
     fun `provider accounts mode renders all accounts of selected provider and allows switching provider`() {
         var selectedProvider: ProviderId? = null
         var reloginAccountId: LocalAccountId? = null
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             QuotaMeterTheme {
                 HomeScreen(
                     uiState = providerModeState(),
                     onProviderSelected = { selectedProvider = it },
                     onReloginAccount = { _, accountId, _ -> reloginAccountId = accountId },
+                    nowProvider = { fixedNow },
                 )
             }
         }
+        composeRule.mainClock.advanceTimeByFrame()
 
         composeRule.onNodeWithTag(HOME_PROVIDER_SELECTOR_TAG).assertIsDisplayed()
         composeRule.onNodeWithText("1/2 ready").assertIsDisplayed()
         composeRule.onNodeWithTag(homeProviderAccountCardTag("ag-1")).assertIsDisplayed()
         composeRule.onNodeWithText("Work AG").assertIsDisplayed()
-        composeRule.onNodeWithTag(homeProviderAccountCardTag("ag-2")).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(homeProviderAccountCardTag("ag-2")).assertIsDisplayed()
         composeRule.onNodeWithText("Personal AG").assertIsDisplayed()
         composeRule.onNodeWithText("Log in again to refresh Antigravity quota.")
-            .performScrollTo()
             .assertIsDisplayed()
 
-        composeRule.onNodeWithText("Re-login").performScrollTo().performClick()
+        composeRule.onNodeWithText("Re-login").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
         assertEquals(LocalAccountId("ag-2"), reloginAccountId)
-        composeRule.onNodeWithText("Last attempt", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Last attempt", substring = true).assertIsDisplayed()
 
-        composeRule.onNodeWithTag(HOME_PROVIDER_SELECTOR_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(HOME_PROVIDER_SELECTOR_TAG).performClick()
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithText("Codex").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
         assertEquals(ProviderId("codex"), selectedProvider)
     }
 

@@ -74,6 +74,16 @@
     <string name="home_provider_ready_summary_format">%1$d/%2$d ready</string>
     <string name="home_provider_attention_summary_format">%1$d need attention</string>
     <string name="home_provider_empty_accounts">No accounts found for this provider.</string>
+    <string name="home_provider_window_label_5h">5H</string>
+    <string name="home_provider_window_label_7d">7D</string>
+    <string name="home_provider_window_label_7d_opus">7D · Opus</string>
+    <string name="home_provider_window_label_7d_sonnet">7D · Sonnet</string>
+    <string name="home_provider_window_label_family_gemini_5h">Gemini · 5H</string>
+    <string name="home_provider_window_label_family_gemini_7d">Gemini · 7D</string>
+    <string name="home_provider_window_label_family_claude_gpt_5h">Claude · 5H</string>
+    <string name="home_provider_window_label_family_claude_gpt_7d">Claude · 7D</string>
+    <string name="home_provider_account_collapse">Collapse account panel</string>
+    <string name="home_provider_account_expand">Expand account panel</string>
     <string name="home_account_plan_label">Plan</string>
     <string name="home_account_plan_unavailable">Unavailable</string>
     <string name="home_account_credits_label">Credits</string>

@@ -3,7 +3,7 @@
 ## Sub-features
 
 - Home 顶部账号选择器（Home account selector）：切换默认查看账号，并通过 `AccountMutationRepository.persistDefaultAccountSelection` 持久化写入 DataStore，同步更新全局默认账号。
-- Home 显示模式切换（`HomeDisplayMode`）：支持在「单账号视图（`SingleAccount`）」与「按供应商查看全部账号（`ProviderAccounts`）」之间切换，模式与所选供应商持久化至 DataStore（`HomeDisplayPreferencesDataStore`）；按供应商模式下，顶部展示供应商选择器与供应商概览卡，下方列出该供应商下所有非删除账号及其全量额度窗口，刷新动作仅刷新该供应商下可刷新账号，不修改全局默认账号。
+- Home 显示模式切换（`HomeDisplayMode`）：支持在「单账号视图（`SingleAccount`）」与「按供应商查看全部账号（`ProviderAccounts`）」之间切换，模式与所选供应商持久化至 DataStore（`HomeDisplayPreferencesDataStore`）；按供应商模式下，顶部展示供应商选择器与供应商概览卡，下方列出该供应商下所有非删除账号的可折叠卡片（折叠态仅显示账号名/邮箱），卡片内紧凑额度窗口统一使用 `5H`/`7D` 标签、不渲染可见状态文字并默认显示重置倒计时；刷新动作仅刷新该供应商下可刷新账号，不修改全局默认账号。
 - 配额卡片区：每个可展示窗口一张卡，按 `Percent / Balance / UsageCount / MultiModelFraction` 分渲染。
 - 趋势图：跟随当前用户看到的主窗口加载历史点。
 - 状态文案：Fresh / PossiblyStale / Expired / ErrorWithLastKnownGood / AuthRequired / NoData。

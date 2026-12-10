@@ -74,6 +74,16 @@
     <string name="home_provider_ready_summary_format">%1$d/%2$d sẵn sàng</string>
     <string name="home_provider_attention_summary_format">%1$d cần chú ý</string>
     <string name="home_provider_empty_accounts">Không có tài khoản nào cho nhà cung cấp này.</string>
+    <string name="home_provider_window_label_5h">5H</string>
+    <string name="home_provider_window_label_7d">7D</string>
+    <string name="home_provider_window_label_7d_opus">7D · Opus</string>
+    <string name="home_provider_window_label_7d_sonnet">7D · Sonnet</string>
+    <string name="home_provider_window_label_family_gemini_5h">Gemini · 5H</string>
+    <string name="home_provider_window_label_family_gemini_7d">Gemini · 7D</string>
+    <string name="home_provider_window_label_family_claude_gpt_5h">Claude · 5H</string>
+    <string name="home_provider_window_label_family_claude_gpt_7d">Claude · 7D</string>
+    <string name="home_provider_account_collapse">Thu gọn bảng tài khoản</string>
+    <string name="home_provider_account_expand">Mở rộng bảng tài khoản</string>
     <string name="home_account_plan_label">Gói</string>
     <string name="home_account_plan_unavailable">Không khả dụng</string>
     <string name="home_account_credits_label">Credits</string>

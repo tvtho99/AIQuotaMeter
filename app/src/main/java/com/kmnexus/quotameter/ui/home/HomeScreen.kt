@@ -69,6 +69,7 @@ import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTypography
+import java.time.Instant
 
 private const val ACCOUNT_SELECTOR_MAX_WIDTH_DP = 160
 private const val ACCOUNT_SELECTOR_ICON_DP = 16
@@ -151,6 +152,7 @@ fun HomeScreen(
     onDisplayModeSelected: (HomeDisplayMode) -> Unit = {},
     onProviderSelected: (ProviderId) -> Unit = {},
     onReloginAccount: (ProviderId, LocalAccountId, String?) -> Unit = { _, _, _ -> onLoginClick() },
+    nowProvider: () -> Instant = Instant::now,
 ) {
     val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
@@ -187,6 +189,7 @@ fun HomeScreen(
                 uiState = uiState,
                 onLoginClick = onLoginClick,
                 onReloginAccount = onReloginAccount,
+                nowProvider = nowProvider,
             )
             Spacer(modifier = Modifier.height(QuotaMeterSpacing.bottomNavigationClearance))
         }
@@ -242,6 +245,7 @@ private fun HomeBodyContent(
     uiState: HomeUiState,
     onLoginClick: () -> Unit,
     onReloginAccount: (ProviderId, LocalAccountId, String?) -> Unit,
+    nowProvider: () -> Instant,
 ) {
     when {
         uiState.contentStatus == HomeContentStatus.Unauthenticated -> {
@@ -257,6 +261,7 @@ private fun HomeBodyContent(
                     overview = overview,
                     manualRefreshSuccessCount = uiState.manualRefreshSuccessCount,
                     onReloginAccount = onReloginAccount,
+                    nowProvider = nowProvider,
                 )
                 uiState.isRefreshing ||
                     uiState.contentStatus == HomeContentStatus.Loading ||
