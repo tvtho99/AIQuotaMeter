@@ -1,0 +1,43 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Active 76% quota arc -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M34.77,74.03 A27.2,27.2 0 1,1 79.87,46.39"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.2" />
+
+    <!-- Remaining quota track calibration dots -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M78.74,58.59 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M76.45,66.3 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M72.01,73 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
+
+    <!-- Central AI 4-point sparkle -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M54,42 C54,51.24 57.96,55.2 67.2,55.2 C57.96,55.2 54,59.16 54,68.4 C54,59.16 50.04,55.2 40.8,55.2 C50.04,55.2 54,51.24 54,42Z" />
+
+    <!-- Companion micro AI sparkle -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M64.3,41.4 C64.3,44.13 65.47,45.3 68.2,45.3 C65.47,45.3 64.3,46.47 64.3,49.2 C64.3,46.47 63.13,45.3 60.4,45.3 C63.13,45.3 64.3,44.13 64.3,41.4Z" />
+
+    <!-- Bottom readout bar -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M47.2,75.8 L60.8,75.8"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.6" />
+</vector>

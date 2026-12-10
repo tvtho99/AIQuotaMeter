@@ -1,3 +1,265 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="480" viewBox="0 0 1600 480" role="img" aria-label="QuotaMeter logo">
-  <image href="quotameter-logo.png" width="1600" height="480" preserveAspectRatio="xMidYMid meet" />
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="480" viewBox="0 0 1600 480" role="img" aria-labelledby="logoTitle logoDesc">
+  <title id="logoTitle">QuotaMeter — AI Quota Meter</title>
+  <desc id="logoDesc">QuotaMeter horizontal brand lockup featuring the chromatic liquid glass AI Quota Meter icon, wordmark, and live AI quota indicator.</desc>
+  
+  <defs>
+    <!-- Card liquid-glass surface -->
+    <linearGradient id="cardBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="52%" stop-color="#F4F9FF"/>
+      <stop offset="100%" stop-color="#EAF3FF"/>
+    </linearGradient>
+
+    <radialGradient id="cardCausticL" cx="16%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#5DB8FF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#5DB8FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cardCausticR" cx="88%" cy="18%" r="42%">
+      <stop offset="0%" stop-color="#7EF4E8" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#7EF4E8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cardCausticB" cx="62%" cy="96%" r="45%">
+      <stop offset="0%" stop-color="#9D8CFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#9D8CFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="cardTopGlaze" x1="50%" y1="0%" x2="50%" y2="48%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="cardRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="50%" stop-color="#C6DFFF" stop-opacity="0.90"/>
+      <stop offset="100%" stop-color="#A9CEFF" stop-opacity="0.75"/>
+    </linearGradient>
+
+    <!-- Icon tile inside card -->
+    <linearGradient id="miniTileBg" x1="10%" y1="5%" x2="90%" y2="95%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#F2F8FF"/>
+      <stop offset="100%" stop-color="#E2EFFF"/>
+    </linearGradient>
+    <radialGradient id="miniTileCyan" cx="84%" cy="18%" r="55%">
+      <stop offset="0%" stop-color="#7EF4E8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#7EF4E8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="miniTileBlue" cx="18%" cy="18%" r="55%">
+      <stop offset="0%" stop-color="#5DB8FF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#5DB8FF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Wordmark blue gradient for "Meter" -->
+    <linearGradient id="meterTextGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#005AD6"/>
+      <stop offset="60%" stop-color="#0071E3"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+
+    <!-- AI Pill badge gradient -->
+    <linearGradient id="aiBadgeBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E8F3FF"/>
+      <stop offset="100%" stop-color="#DFF7F8"/>
+    </linearGradient>
+
+    <clipPath id="cardClip">
+      <rect x="64" y="44" width="1472" height="392" rx="76"/>
+    </clipPath>
+    <clipPath id="miniTileClip">
+      <rect x="232" y="104" width="272" height="272" rx="66"/>
+    </clipPath>
+
+    <filter id="cardShadow" x="-6%" y="-12%" width="112%" height="136%">
+      <feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#4A6FA5" flood-opacity="0.16"/>
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#151821" flood-opacity="0.06"/>
+    </filter>
+    <filter id="miniTileShadow" x="-15%" y="-12%" width="130%" height="134%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0052CC" flood-opacity="0.14"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#151821" flood-opacity="0.06"/>
+    </filter>
+
+    
+    <!-- Active quota arc chromatic gradient (deep cobalt -> brand accent -> azure -> cyan) -->
+    <linearGradient id="lg-arcGrad" x1="307.9" y1="304.1" x2="448.84" y2="217.73" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0044B8"/>
+      <stop offset="32%" stop-color="#0071E3"/>
+      <stop offset="72%" stop-color="#29AEFF"/>
+      <stop offset="100%" stop-color="#2CEAD6"/>
+    </linearGradient>
+
+    <!-- Specular liquid-glass sheen along active arc -->
+    <linearGradient id="lg-arcSheen" x1="283" y1="159" x2="453" y2="261" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#E6FAFF" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+    </linearGradient>
+
+    <!-- Recessed frosted track gradient -->
+    <linearGradient id="lg-trackGrad" x1="368" y1="159" x2="368" y2="329" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D7E5F7" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#E6EFFB" stop-opacity="0.72"/>
+    </linearGradient>
+
+    <!-- AI Sparkle main gradient -->
+    <linearGradient id="lg-aiGrad" x1="268" y1="344" x2="468" y2="144" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A3996"/>
+      <stop offset="42%" stop-color="#0071E3"/>
+      <stop offset="78%" stop-color="#5B7BFF"/>
+      <stop offset="100%" stop-color="#3FE8DB"/>
+    </linearGradient>
+
+    <!-- AI Sparkle glass top facet -->
+    <linearGradient id="lg-aiFacet" x1="288" y1="134" x2="408" y2="284" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.65"/>
+      <stop offset="60%" stop-color="#CBE9FF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Micro companion AI sparkle -->
+    <linearGradient id="lg-miniSpark" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#229BFF"/>
+      <stop offset="100%" stop-color="#5BF4E6"/>
+    </linearGradient>
+
+    <!-- Bottom readout pill dark liquid-glass surface -->
+    <linearGradient id="lg-pillBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E2636"/>
+      <stop offset="100%" stop-color="#121722"/>
+    </linearGradient>
+
+    <!-- Live tip glow -->
+    <radialGradient id="lg-tipGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3CF2DF" stop-opacity="0.65"/>
+      <stop offset="60%" stop-color="#29AEFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#29AEFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Center soft ambient glow behind AI sparkle -->
+    <radialGradient id="lg-centerGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5DB8FF" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#7EF4E8" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#9D8CFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Arc soft drop shadow -->
+    <filter id="lg-arcShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="3.6" stdDeviation="4.7" flood-color="#0052CC" flood-opacity="0.24"/>
+    </filter>
+
+    <!-- AI Star soft shadow -->
+    <filter id="lg-starShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="2.6" stdDeviation="3.6" flood-color="#0044B8" flood-opacity="0.26"/>
+    </filter>
+
+    <!-- Pill soft shadow -->
+    <filter id="lg-pillShadow" x="-30%" y="-40%" width="160%" height="190%">
+      <feDropShadow dx="0" dy="2.1" stdDeviation="2.6" flood-color="#0F172A" flood-opacity="0.18"/>
+    </filter>
+  
+  </defs>
+
+  <!-- Outer Liquid Glass Card -->
+  <g filter="url(#cardShadow)">
+    <rect x="64" y="44" width="1472" height="392" rx="76" fill="url(#cardBg)"/>
+  </g>
+  <g clip-path="url(#cardClip)">
+    <rect x="64" y="44" width="1472" height="392" fill="url(#cardCausticL)"/>
+    <rect x="64" y="44" width="1472" height="392" fill="url(#cardCausticR)"/>
+    <rect x="64" y="44" width="1472" height="392" fill="url(#cardCausticB)"/>
+    <rect x="64" y="44" width="1472" height="392" fill="url(#cardTopGlaze)"/>
+  </g>
+  <rect x="65.5" y="45.5" width="1469" height="389" rx="74.5" fill="none" stroke="url(#cardRim)" stroke-width="3"/>
+
+  <!-- Left: Icon Tile -->
+  <g filter="url(#miniTileShadow)">
+    <rect x="232" y="104" width="272" height="272" rx="66" fill="url(#miniTileBg)"/>
+  </g>
+  <g clip-path="url(#miniTileClip)">
+    <rect x="232" y="104" width="272" height="272" fill="url(#miniTileBlue)"/>
+    <rect x="232" y="104" width="272" height="272" fill="url(#miniTileCyan)"/>
+  </g>
+  <rect x="233.2" y="105.2" width="269.6" height="269.6" rx="64.8" fill="none" stroke="url(#cardRim)" stroke-width="2.4"/>
+  <g>
+    
+    <!-- Soft inner caustic halo behind AI core -->
+    <circle cx="368" cy="245.28" r="57.8" fill="url(#lg-centerGlow)"/>
+
+    <!-- Precision inner dial ticks -->
+    <g><line x1="321.13" y1="290.87" x2="325.18" y2="286.82" stroke="#0071E3" stroke-opacity="0.42" stroke-width="1.77" stroke-linecap="round"/>
+      <line x1="306.77" y1="269.36" x2="310.13" y2="267.97" stroke="#0071E3" stroke-opacity="0.24" stroke-width="1.14" stroke-linecap="round"/>
+      <line x1="301.72" y1="244" x2="305.36" y2="244" stroke="#0071E3" stroke-opacity="0.24" stroke-width="1.14" stroke-linecap="round"/>
+      <line x1="306.77" y1="218.64" x2="312.05" y2="220.82" stroke="#0071E3" stroke-opacity="0.42" stroke-width="1.77" stroke-linecap="round"/>
+      <line x1="321.13" y1="197.13" x2="323.71" y2="199.71" stroke="#0071E3" stroke-opacity="0.24" stroke-width="1.14" stroke-linecap="round"/>
+      <line x1="342.64" y1="182.77" x2="344.03" y2="186.13" stroke="#0071E3" stroke-opacity="0.24" stroke-width="1.14" stroke-linecap="round"/>
+      <line x1="368" y1="177.72" x2="368" y2="183.44" stroke="#0071E3" stroke-opacity="0.42" stroke-width="1.77" stroke-linecap="round"/>
+      <line x1="393.36" y1="182.77" x2="391.97" y2="186.13" stroke="#0071E3" stroke-opacity="0.24" stroke-width="1.14" stroke-linecap="round"/>
+      <line x1="414.87" y1="197.13" x2="412.29" y2="199.71" stroke="#0071E3" stroke-opacity="0.24" stroke-width="1.14" stroke-linecap="round"/>
+      <line x1="429.23" y1="218.64" x2="423.95" y2="220.82" stroke="#0071E3" stroke-opacity="0.42" stroke-width="1.77" stroke-linecap="round"/>
+      <line x1="434.28" y1="244" x2="430.64" y2="244" stroke="#8A94A6" stroke-opacity="0.2" stroke-width="1.14" stroke-linecap="round"/>
+      <line x1="429.23" y1="269.36" x2="425.87" y2="267.97" stroke="#8A94A6" stroke-opacity="0.2" stroke-width="1.14" stroke-linecap="round"/>
+      <line x1="414.87" y1="290.87" x2="410.82" y2="286.82" stroke="#8A94A6" stroke-opacity="0.34" stroke-width="1.77" stroke-linecap="round"/></g>
+
+    <!-- Recessed frosted-glass meter track (270 deg) -->
+    <path d="M 307.9 304.1 A 85 85 0 1 1 428.1 304.1" fill="none" stroke="url(#lg-trackGrad)" stroke-width="26" stroke-linecap="round"/>
+    <!-- Subtle inner groove shadow on track -->
+    <path d="M 307.9 304.1 A 85 85 0 1 1 428.1 304.1" fill="none" stroke="#151821" stroke-opacity="0.065" stroke-width="22.88" stroke-linecap="round"/>
+    <!-- Calibration dots in remaining quota zone -->
+    <g><circle cx="452.17" cy="255.83" r="2.29" fill="#7F98BA" fill-opacity="0.58"/>
+      <circle cx="445.04" cy="279.92" r="2.29" fill="#7F98BA" fill-opacity="0.58"/>
+      <circle cx="431.17" cy="300.88" r="2.29" fill="#7F98BA" fill-opacity="0.58"/></g>
+
+    <!-- Active luminous quota arc (~76% remaining) -->
+    <g filter="url(#lg-arcShadow)">
+      <path d="M 307.9 304.1 A 85 85 0 1 1 448.84 217.73" fill="none" stroke="url(#lg-arcGrad)" stroke-width="26" stroke-linecap="round"/>
+    </g>
+    <!-- Liquid-glass specular highlight along upper arc ridge -->
+    <path d="M 289.28 285.86 A 89.16 89.16 0 1 1 449.45 207.74" fill="none" stroke="url(#lg-arcSheen)" stroke-width="6.24" stroke-linecap="round"/>
+
+    <!-- Live quota reading indicator node at arc tip -->
+    <circle cx="448.84" cy="217.73" r="17.16" fill="url(#lg-tipGlow)"/>
+    <circle cx="448.84" cy="217.73" r="8.84" fill="#FFFFFF" fill-opacity="0.96"/>
+    <circle cx="448.84" cy="217.73" r="4.29" fill="#0071E3"/>
+
+    <!-- Center AI 4-point sparkle core -->
+    <g filter="url(#lg-starShadow)">
+      <path d="M 368 204.05 C 368 232.91 380.37 245.28 409.23 245.28 C 380.37 245.28 368 257.65 368 286.51 C 368 257.65 355.63 245.28 326.77 245.28 C 355.63 245.28 368 232.91 368 204.05 Z" fill="url(#lg-aiGrad)"/>
+      <path d="M 368 204.05 C 368 232.91 355.63 245.28 326.77 245.28 L 368 245.28 Z" fill="url(#lg-aiFacet)"/>
+    </g>
+    <!-- Companion micro AI sparkle -->
+    <path d="M 400.3 201.93 C 400.3 210.55 404 214.25 412.62 214.25 C 404 214.25 400.3 217.95 400.3 226.57 C 400.3 217.95 396.6 214.25 387.98 214.25 C 396.6 214.25 400.3 210.55 400.3 201.93 Z" fill="url(#lg-miniSpark)"/>
+
+    <!-- Bottom live digital quota readout capsule -->
+    <g filter="url(#lg-pillShadow)">
+      <rect x="340.8" y="302.6" width="54.4" height="14.56" rx="7.28" fill="url(#lg-pillBg)"/>
+      <rect x="342.3" y="304.1" width="51.4" height="11.56" rx="5.78" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="2"/>
+      <!-- Emerald live status dot -->
+      <circle cx="348.66" cy="309.88" r="4.69" fill="#22C55E" fill-opacity="0.28"/>
+      <circle cx="348.66" cy="309.88" r="2.84" fill="#22C55E"/>
+      <!-- Mini quota progress bar inside readout -->
+      <rect x="354.78" y="307.99" width="35.18" height="3.79" rx="1.9" fill="#FFFFFF" fill-opacity="0.18"/>
+      <rect x="354.78" y="307.99" width="26.03" height="3.79" rx="1.9" fill="#38E8D8"/>
+    </g>
+  
+  </g>
+
+  <!-- Right: Wordmark + AI Quota Meter Tagline -->
+  <g transform="translate(566, 0)">
+    <!-- Main Wordmark -->
+    <text x="0" y="256" font-family="'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="138" font-weight="800" letter-spacing="-4.5">
+      <tspan fill="#151821">Quota</tspan><tspan fill="url(#meterTextGrad)">Meter</tspan>
+    </text>
+
+    <!-- Bottom Tagline Row: Tight AI QUOTA pill + mono subtitle -->
+    <g transform="translate(4, 294)">
+      <!-- AI Quota Pill -->
+      <rect x="0" y="0" width="158" height="44" rx="22" fill="url(#aiBadgeBg)" stroke="#B7D9FF" stroke-width="1.5"/>
+      <circle cx="24" cy="22" r="7.5" fill="#18A058" fill-opacity="0.24"/>
+      <circle cx="24" cy="22" r="4.5" fill="#18A058"/>
+      <text x="41" y="28.5" font-family="'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace" font-size="18.5" font-weight="700" fill="#0066D6" letter-spacing="0.8">AI QUOTA</text>
+
+      <!-- Clean mono subtitle -->
+      <text x="180" y="29" font-family="'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace" font-size="25" font-weight="500" fill="#5D6778" letter-spacing="0.2">usage &amp; limits at a glance</text>
+    </g>
+  </g>
 </svg>

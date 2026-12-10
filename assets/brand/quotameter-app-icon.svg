@@ -1,5 +1,217 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
   <title id="title">QuotaMeter App Icon</title>
-  <desc id="desc">Bitmap-backed final QuotaMeter app icon selected from the approved design.</desc>
-  <image href="quotameter-app-icon.png" x="0" y="0" width="1024" height="1024" preserveAspectRatio="xMidYMid meet"/>
+  <desc id="desc">Chromatic liquid glass AI Quota Meter app icon featuring a luminous circular quota gauge, central 4-point AI sparkle, and live status readout.</desc>
+  <defs>
+    <!-- Outer canvas backdrop -->
+    <linearGradient id="canvasBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F7FAFF"/>
+      <stop offset="100%" stop-color="#EDF3FC"/>
+    </linearGradient>
+
+    <!-- Squircle tile liquid glass base -->
+    <linearGradient id="tileBase" x1="12%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#F3F8FF"/>
+      <stop offset="100%" stop-color="#E4F0FF"/>
+    </linearGradient>
+
+    <!-- Chromatic liquid glass caustics (DESIGN.md palette) -->
+    <radialGradient id="causticBlue" cx="18%" cy="16%" r="58%">
+      <stop offset="0%" stop-color="#5DB8FF" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="#5DB8FF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#5DB8FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="causticCyan" cx="84%" cy="20%" r="52%">
+      <stop offset="0%" stop-color="#7EF4E8" stop-opacity="0.38"/>
+      <stop offset="65%" stop-color="#7EF4E8" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#7EF4E8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="causticViolet" cx="24%" cy="86%" r="54%">
+      <stop offset="0%" stop-color="#9D8CFF" stop-opacity="0.22"/>
+      <stop offset="70%" stop-color="#9D8CFF" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#9D8CFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Top specular glass glaze (smooth linear fade, no harsh seam) -->
+    <linearGradient id="topGlaze" x1="50%" y1="0%" x2="50%" y2="42%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.72"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Glass rim stroke -->
+    <linearGradient id="tileRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="50%" stop-color="#C8E1FF" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#A6CCFF" stop-opacity="0.72"/>
+    </linearGradient>
+
+    <clipPath id="squircleClip">
+      <rect x="84" y="84" width="856" height="856" rx="206"/>
+    </clipPath>
+
+    <filter id="tileShadow" x="-15%" y="-12%" width="130%" height="132%">
+      <feDropShadow dx="0" dy="22" stdDeviation="28" flood-color="#5278B0" flood-opacity="0.18"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#151821" flood-opacity="0.06"/>
+    </filter>
+
+    
+    <!-- Active quota arc chromatic gradient (deep cobalt -> brand accent -> azure -> cyan) -->
+    <linearGradient id="app-arcGrad" x1="329.57" y1="700.43" x2="757.37" y2="438.27" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0044B8"/>
+      <stop offset="32%" stop-color="#0071E3"/>
+      <stop offset="72%" stop-color="#29AEFF"/>
+      <stop offset="100%" stop-color="#2CEAD6"/>
+    </linearGradient>
+
+    <!-- Specular liquid-glass sheen along active arc -->
+    <linearGradient id="app-arcSheen" x1="254" y1="260" x2="770" y2="569.6" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#E6FAFF" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+    </linearGradient>
+
+    <!-- Recessed frosted track gradient -->
+    <linearGradient id="app-trackGrad" x1="512" y1="260" x2="512" y2="776" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D7E5F7" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#E6EFFB" stop-opacity="0.72"/>
+    </linearGradient>
+
+    <!-- AI Sparkle main gradient -->
+    <linearGradient id="app-aiGrad" x1="412" y1="618" x2="612" y2="418" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A3996"/>
+      <stop offset="42%" stop-color="#0071E3"/>
+      <stop offset="78%" stop-color="#5B7BFF"/>
+      <stop offset="100%" stop-color="#3FE8DB"/>
+    </linearGradient>
+
+    <!-- AI Sparkle glass top facet -->
+    <linearGradient id="app-aiFacet" x1="432" y1="408" x2="552" y2="558" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.65"/>
+      <stop offset="60%" stop-color="#CBE9FF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Micro companion AI sparkle -->
+    <linearGradient id="app-miniSpark" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#229BFF"/>
+      <stop offset="100%" stop-color="#5BF4E6"/>
+    </linearGradient>
+
+    <!-- Bottom readout pill dark liquid-glass surface -->
+    <linearGradient id="app-pillBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E2636"/>
+      <stop offset="100%" stop-color="#121722"/>
+    </linearGradient>
+
+    <!-- Live tip glow -->
+    <radialGradient id="app-tipGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3CF2DF" stop-opacity="0.65"/>
+      <stop offset="60%" stop-color="#29AEFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#29AEFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Center soft ambient glow behind AI sparkle -->
+    <radialGradient id="app-centerGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5DB8FF" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#7EF4E8" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#9D8CFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Arc soft drop shadow -->
+    <filter id="app-arcShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="11.2" stdDeviation="14.4" flood-color="#0052CC" flood-opacity="0.24"/>
+    </filter>
+
+    <!-- AI Star soft shadow -->
+    <filter id="app-starShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="8" stdDeviation="11.2" flood-color="#0044B8" flood-opacity="0.26"/>
+    </filter>
+
+    <!-- Pill soft shadow -->
+    <filter id="app-pillShadow" x="-30%" y="-40%" width="160%" height="190%">
+      <feDropShadow dx="0" dy="6.4" stdDeviation="8" flood-color="#0F172A" flood-opacity="0.18"/>
+    </filter>
+  
+  </defs>
+
+  <!-- Subtle light canvas matching DESIGN.md neutral -->
+  <rect width="1024" height="1024" fill="url(#canvasBg)"/>
+
+  <!-- Liquid glass squircle tile -->
+  <g filter="url(#tileShadow)">
+    <rect x="84" y="84" width="856" height="856" rx="206" fill="url(#tileBase)"/>
+  </g>
+  <g clip-path="url(#squircleClip)">
+    <rect x="84" y="84" width="856" height="856" fill="url(#causticBlue)"/>
+    <rect x="84" y="84" width="856" height="856" fill="url(#causticCyan)"/>
+    <rect x="84" y="84" width="856" height="856" fill="url(#causticViolet)"/>
+    <rect x="84" y="84" width="856" height="856" fill="url(#topGlaze)"/>
+  </g>
+  <!-- Crisp glass bevel rim -->
+  <rect x="86" y="86" width="852" height="852" rx="204" fill="none" stroke="url(#tileRim)" stroke-width="4"/>
+
+  <!-- AI Quota Meter Emblem -->
+  <g>
+    
+    <!-- Soft inner caustic halo behind AI core -->
+    <circle cx="512" cy="521.87" r="175.44" fill="url(#app-centerGlow)"/>
+
+    <!-- Precision inner dial ticks -->
+    <g><line x1="370.3" y1="659.7" x2="382.74" y2="647.26" stroke="#0071E3" stroke-opacity="0.42" stroke-width="5.44" stroke-linecap="round"/>
+      <line x1="326.85" y1="594.69" x2="337.2" y2="590.4" stroke="#0071E3" stroke-opacity="0.24" stroke-width="3.52" stroke-linecap="round"/>
+      <line x1="311.6" y1="518" x2="322.8" y2="518" stroke="#0071E3" stroke-opacity="0.24" stroke-width="3.52" stroke-linecap="round"/>
+      <line x1="326.85" y1="441.31" x2="343.11" y2="448.05" stroke="#0071E3" stroke-opacity="0.42" stroke-width="5.44" stroke-linecap="round"/>
+      <line x1="370.3" y1="376.3" x2="378.22" y2="384.22" stroke="#0071E3" stroke-opacity="0.24" stroke-width="3.52" stroke-linecap="round"/>
+      <line x1="435.31" y1="332.85" x2="439.6" y2="343.2" stroke="#0071E3" stroke-opacity="0.24" stroke-width="3.52" stroke-linecap="round"/>
+      <line x1="512" y1="317.6" x2="512" y2="335.2" stroke="#0071E3" stroke-opacity="0.42" stroke-width="5.44" stroke-linecap="round"/>
+      <line x1="588.69" y1="332.85" x2="584.4" y2="343.2" stroke="#0071E3" stroke-opacity="0.24" stroke-width="3.52" stroke-linecap="round"/>
+      <line x1="653.7" y1="376.3" x2="645.78" y2="384.22" stroke="#0071E3" stroke-opacity="0.24" stroke-width="3.52" stroke-linecap="round"/>
+      <line x1="697.15" y1="441.31" x2="680.89" y2="448.05" stroke="#0071E3" stroke-opacity="0.42" stroke-width="5.44" stroke-linecap="round"/>
+      <line x1="712.4" y1="518" x2="701.2" y2="518" stroke="#8A94A6" stroke-opacity="0.2" stroke-width="3.52" stroke-linecap="round"/>
+      <line x1="697.15" y1="594.69" x2="686.8" y2="590.4" stroke="#8A94A6" stroke-opacity="0.2" stroke-width="3.52" stroke-linecap="round"/>
+      <line x1="653.7" y1="659.7" x2="641.26" y2="647.26" stroke="#8A94A6" stroke-opacity="0.34" stroke-width="5.44" stroke-linecap="round"/></g>
+
+    <!-- Recessed frosted-glass meter track (270 deg) -->
+    <path d="M 329.57 700.43 A 258 258 0 1 1 694.43 700.43" fill="none" stroke="url(#app-trackGrad)" stroke-width="80" stroke-linecap="round"/>
+    <!-- Subtle inner groove shadow on track -->
+    <path d="M 329.57 700.43 A 258 258 0 1 1 694.43 700.43" fill="none" stroke="#151821" stroke-opacity="0.065" stroke-width="70.4" stroke-linecap="round"/>
+    <!-- Calibration dots in remaining quota zone -->
+    <g><circle cx="767.49" cy="553.91" r="7.04" fill="#7F98BA" fill-opacity="0.58"/>
+      <circle cx="745.83" cy="627.04" r="7.04" fill="#7F98BA" fill-opacity="0.58"/>
+      <circle cx="703.73" cy="690.64" r="7.04" fill="#7F98BA" fill-opacity="0.58"/></g>
+
+    <!-- Active luminous quota arc (~76% remaining) -->
+    <g filter="url(#app-arcShadow)">
+      <path d="M 329.57 700.43 A 258 258 0 1 1 757.37 438.27" fill="none" stroke="url(#app-arcGrad)" stroke-width="80" stroke-linecap="round"/>
+    </g>
+    <!-- Liquid-glass specular highlight along upper arc ridge -->
+    <path d="M 272.9 645.13 A 270.8 270.8 0 1 1 759.39 407.86" fill="none" stroke="url(#app-arcSheen)" stroke-width="19.2" stroke-linecap="round"/>
+
+    <!-- Live quota reading indicator node at arc tip -->
+    <circle cx="757.37" cy="438.27" r="52.8" fill="url(#app-tipGlow)"/>
+    <circle cx="757.37" cy="438.27" r="27.2" fill="#FFFFFF" fill-opacity="0.96"/>
+    <circle cx="757.37" cy="438.27" r="13.2" fill="#0071E3"/>
+
+    <!-- Center AI 4-point sparkle core -->
+    <g filter="url(#app-starShadow)">
+      <path d="M 512 396.74 C 512 484.33 549.54 521.87 637.13 521.87 C 549.54 521.87 512 559.41 512 647 C 512 559.41 474.46 521.87 386.87 521.87 C 474.46 521.87 512 484.33 512 396.74 Z" fill="url(#app-aiGrad)"/>
+      <path d="M 512 396.74 C 512 484.33 474.46 521.87 386.87 521.87 L 512 521.87 Z" fill="url(#app-aiFacet)"/>
+    </g>
+    <!-- Companion micro AI sparkle -->
+    <path d="M 610.04 390.29 C 610.04 416.48 621.26 427.7 647.45 427.7 C 621.26 427.7 610.04 438.92 610.04 465.11 C 610.04 438.92 598.82 427.7 572.63 427.7 C 598.82 427.7 610.04 416.48 610.04 390.29 Z" fill="url(#app-miniSpark)"/>
+
+    <!-- Bottom live digital quota readout capsule -->
+    <g filter="url(#app-pillShadow)">
+      <rect x="429.44" y="695.55" width="165.12" height="44.8" rx="22.4" fill="url(#app-pillBg)"/>
+      <rect x="430.94" y="697.05" width="162.12" height="41.8" rx="20.9" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="2"/>
+      <!-- Emerald live status dot -->
+      <circle cx="453.63" cy="717.95" r="14.42" fill="#22C55E" fill-opacity="0.28"/>
+      <circle cx="453.63" cy="717.95" r="8.74" fill="#22C55E"/>
+      <!-- Mini quota progress bar inside readout -->
+      <rect x="472.45" y="712.13" width="105.98" height="11.65" rx="5.83" fill="#FFFFFF" fill-opacity="0.18"/>
+      <rect x="472.45" y="712.13" width="78.43" height="11.65" rx="5.83" fill="#38E8D8"/>
+    </g>
+  
+  </g>
 </svg>

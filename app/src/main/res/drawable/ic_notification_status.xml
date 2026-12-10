@@ -3,7 +3,33 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+
+    <!-- Active quota gauge arc -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M5.92,18.28 A8.6,8.6 0 1,1 20.18,9.54"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.5" />
+
+    <!-- Remaining quota track dots -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM13,17h-2v-2h2v2zM13,13h-2V7h2v6z" />
+        android:pathData="M19.19,14.28 a1.15,1.15 0 1,0 2.3,0 a1.15,1.15 0 1,0 -2.3,0 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M17.53,17.61 a1.15,1.15 0 1,0 2.3,0 a1.15,1.15 0 1,0 -2.3,0 Z" />
+
+    <!-- Central AI 4-point sparkle -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,7.8 C12,11.09 13.41,12.5 16.7,12.5 C13.41,12.5 12,13.91 12,17.2 C12,13.91 10.59,12.5 7.3,12.5 C10.59,12.5 12,11.09 12,7.8Z" />
+
+    <!-- Bottom readout dash -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M9.6,19.7 L14.4,19.7"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
 </vector>
