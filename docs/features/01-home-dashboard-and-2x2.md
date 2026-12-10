@@ -12,7 +12,7 @@
 ## User POV
 
 - 用户看到的是「按窗口卡片网格」：一屏通常两张一排，窗口多时成 2×2；奇数尾卡独占一行。
-- Antigravity 账号常见四张卡：Gemini 5h、Gemini weekly、Claude/GPT 5h、Claude/GPT weekly；这是 **数据产生 4 个窗口后的排版结果**，不是写死的 2×2 组件。
+- Antigravity 账号常见四张卡：Gemini 5h、Gemini weekly、Claude 5h、Claude weekly；这是 **数据产生 4 个窗口后的排版结果**，不是写死的 2×2 组件。
 - 卡片只显示窗口剩余百分比/余额/次数，不直接显示模型明细；模型 bucket 明细在账号页。
 - 账号选择器切到其他账号时，持久化写入 DataStore 并立即切换卡片与趋势；被杀进程重开后保持上次选中的账号。
 

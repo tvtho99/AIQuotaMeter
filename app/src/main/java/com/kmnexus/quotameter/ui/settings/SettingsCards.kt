@@ -84,15 +84,33 @@ internal fun AppearanceCard(
     }
 }
 
+private data class ThemeModeOption(
+    val mode: ThemeMode,
+    val iconResId: Int,
+    val labelResId: Int,
+)
+
 @Composable
 private fun ThemeModeSegmentedControl(
     selected: ThemeMode,
     onSelected: (ThemeMode) -> Unit,
 ) {
     val options = listOf(
-        ThemeMode.LIGHT to R.string.settings_appearance_light,
-        ThemeMode.DARK to R.string.settings_appearance_dark,
-        ThemeMode.SYSTEM to R.string.settings_appearance_system,
+        ThemeModeOption(
+            mode = ThemeMode.LIGHT,
+            iconResId = R.drawable.ic_theme_light,
+            labelResId = R.string.settings_appearance_light,
+        ),
+        ThemeModeOption(
+            mode = ThemeMode.DARK,
+            iconResId = R.drawable.ic_theme_dark,
+            labelResId = R.string.settings_appearance_dark,
+        ),
+        ThemeModeOption(
+            mode = ThemeMode.SYSTEM,
+            iconResId = R.drawable.ic_theme_system,
+            labelResId = R.string.settings_appearance_system,
+        ),
     )
     val pillShape = RoundedCornerShape(999.dp)
     val trackColor = QuotaMeterTheme.colors.neutralAlt
@@ -100,7 +118,7 @@ private fun ThemeModeSegmentedControl(
     val onSelectedColor = if (QuotaMeterTheme.colors.isDark) Color(0xFF08121F) else Color.White
     val onUnselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val animatorsEnabled = rememberQuotaMeterAnimatorsEnabled()
-    val selectedIndex = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val selectedIndex = options.indexOfFirst { it.mode == selected }.coerceAtLeast(0)
 
     Box(
         modifier = Modifier
@@ -128,28 +146,32 @@ private fun ThemeModeSegmentedControl(
                     .background(selectedColor, pillShape),
             )
             Row(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-                options.forEach { (mode, labelResId) ->
-                    val isSelected = selected == mode
-                    val textColor by animateColorAsState(
+                options.forEach { option ->
+                    val isSelected = selected == option.mode
+                    val iconColor by animateColorAsState(
                         targetValue = if (isSelected) onSelectedColor else onUnselectedColor,
                         animationSpec = if (animatorsEnabled) tween(durationMillis = 260) else snap(),
-                        label = "appearance_text_color",
+                        label = "appearance_icon_color",
                     )
+                    val contentDescriptionText = stringResource(option.labelResId)
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
+                            .clip(pillShape)
                             .selectable(
                                 selected = isSelected,
                                 role = Role.RadioButton,
-                                onClick = { onSelected(mode) },
-                            ),
+                                onClick = { onSelected(option.mode) },
+                            )
+                            .semantics { contentDescription = contentDescriptionText },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = stringResource(labelResId),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = textColor,
+                        Icon(
+                            painter = painterResource(option.iconResId),
+                            contentDescription = null,
+                            tint = iconColor,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }

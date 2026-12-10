@@ -88,6 +88,12 @@
     <string name="home_quota_percent_unavailable">--</string>
     <string name="home_reset_at_format">%1$s 重置</string>
     <string name="home_reset_unavailable">重置时间暂不可用</string>
+    <string name="home_reset_countdown_unavailable">--:--:--</string>
+    <string name="home_reset_toggle_countdown">切换为倒计时</string>
+    <string name="home_reset_toggle_date">切换为重置时间</string>
+    <string name="home_quota_card_reveal_toggle">显示卡片缩放按钮</string>
+    <string name="home_quota_card_collapse">折叠额度卡片</string>
+    <string name="home_quota_card_expand">展开额度卡片</string>
     <string name="home_last_refresh_format">最近成功刷新 %1$s</string>
     <string name="home_last_attempt_format">最近尝试 %1$s</string>
     <string name="home_loading_card_title">正在加载额度</string>
@@ -175,13 +181,13 @@
     <string name="window_label_mcp">MCP 额度</string>
     <string name="window_label_overview">模型</string>
     <string name="window_label_family_gemini">Gemini</string>
-    <string name="window_label_family_claude_gpt">Claude/GPT（含其他）</string>
+    <string name="window_label_family_claude_gpt">Claude（含其他）</string>
     <string name="window_label_family_gemini_5h">Gemini · 5小时</string>
     <string name="window_label_family_gemini_weekly">Gemini · 每周</string>
-    <string name="window_label_family_claude_gpt_5h">Claude/GPT · 5小时</string>
-    <string name="window_label_family_claude_gpt_weekly">Claude/GPT · 每周</string>
+    <string name="window_label_family_claude_gpt_5h">Claude · 5小时</string>
+    <string name="window_label_family_claude_gpt_weekly">Claude · 每周</string>
     <string name="window_label_family_gemini_cycle">Gemini · 周期</string>
-    <string name="window_label_family_claude_gpt_cycle">Claude/GPT · 周期</string>
+    <string name="window_label_family_claude_gpt_cycle">Claude · 周期</string>
     <string name="account_quota_alerts_label">额度告警</string>
     <string name="account_model_details_title">模型配额详情</string>
     <string name="account_quota_alert_five_hour">5小时额度告警</string>
@@ -407,4 +413,9 @@
     <string name="auth_oauth_add_another">继续添加账号</string>
     <string name="auth_oauth_done">完成</string>
     <string name="auth_oauth_session_accounts_label">本次已连接</string>
+    <string name="auth_oauth_failed_title">登录未完成</string>
+    <string name="auth_oauth_retry">重试</string>
+    <string name="auth_antigravity_oauth_not_configured">当前构建缺少 Antigravity OAuth 客户端密钥。请配置 ANTIGRAVITY_OAUTH_CLIENT_SECRET 或 local.properties 后重新构建。</string>
+    <string name="auth_antigravity_sign_in_failed">无法完成 Antigravity 登录，请检查网络或代理后重试。</string>
+    <string name="auth_antigravity_sign_in_failed_code">无法完成 Antigravity 登录（%1$s）。请检查网络或代理后重试。</string>
 </resources>

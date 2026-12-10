@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +50,7 @@ fun QmLiquidGlassSurface(
 ) {
     val shape = when (role) {
         LiquidGlassSurfaceRole.Hero -> QuotaMeterShapes.xl
-        LiquidGlassSurfaceRole.Card -> QuotaMeterShapes.xl
+        LiquidGlassSurfaceRole.Card -> RoundedCornerShape(cornerRadius)
         LiquidGlassSurfaceRole.Navigation -> QuotaMeterShapes.pill
     }
     val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
@@ -294,7 +295,8 @@ private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
         cornerRadiusPx: Float,
         isDark: Boolean,
     ) {
-        if (lastRole == role && lastCornerRadiusPx == cornerRadiusPx && lastIsDark == isDark) {
+        val unchanged = lastRole == role && lastCornerRadiusPx == cornerRadiusPx && lastIsDark == isDark
+        if (unchanged && bound) {
             return
         }
         lastRole = role
@@ -308,6 +310,10 @@ private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
         }
         sourceView.isDark = isDark
         sourceView.role = role
+        bindWhenLaidOut()
+        if (!bound) {
+            return
+        }
         glassView.apply {
             setCornerRadius(cornerRadiusPx)
             setRefractionHeight(
@@ -358,12 +364,19 @@ private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
             setElasticEnabled(false)
             setTouchEffectEnabled(false)
         }
-        bindWhenLaidOut()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        bindWhenLaidOut()
+        syncGlassConfiguration()
+    }
+
+    private fun syncGlassConfiguration() {
+        val role = lastRole
+        val dark = lastIsDark
+        if (role != null && dark != null && !lastCornerRadiusPx.isNaN()) {
+            configure(role = role, cornerRadiusPx = lastCornerRadiusPx, isDark = dark)
+        }
     }
 
     private fun bindWhenLaidOut() {
@@ -385,7 +398,7 @@ private class QmLiquidGlassHostView(context: Context) : FrameLayout(context) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         if (width != oldWidth || height != oldHeight) {
             bound = false
-            bindWhenLaidOut()
+            syncGlassConfiguration()
         }
     }
 

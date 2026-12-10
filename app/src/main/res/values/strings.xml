@@ -88,6 +88,12 @@
     <string name="home_quota_percent_unavailable">--</string>
     <string name="home_reset_at_format">Reset %1$s</string>
     <string name="home_reset_unavailable">Reset unavailable</string>
+    <string name="home_reset_countdown_unavailable">--:--:--</string>
+    <string name="home_reset_toggle_countdown">Show countdown</string>
+    <string name="home_reset_toggle_date">Show reset date</string>
+    <string name="home_quota_card_reveal_toggle">Show card size toggle</string>
+    <string name="home_quota_card_collapse">Collapse quota card</string>
+    <string name="home_quota_card_expand">Expand quota card</string>
     <string name="home_last_refresh_format">Last successful refresh %1$s</string>
     <string name="home_last_attempt_format">Last attempt %1$s</string>
     <string name="home_loading_card_title">Loading quota</string>
@@ -175,13 +181,13 @@
     <string name="window_label_mcp">MCP quota</string>
     <string name="window_label_overview">Models</string>
     <string name="window_label_family_gemini">Gemini</string>
-    <string name="window_label_family_claude_gpt">Claude/GPT &amp; others</string>
+    <string name="window_label_family_claude_gpt">Claude &amp; others</string>
     <string name="window_label_family_gemini_5h">Gemini · 5-hour</string>
     <string name="window_label_family_gemini_weekly">Gemini · Weekly</string>
-    <string name="window_label_family_claude_gpt_5h">Claude/GPT · 5-hour</string>
-    <string name="window_label_family_claude_gpt_weekly">Claude/GPT · Weekly</string>
+    <string name="window_label_family_claude_gpt_5h">Claude · 5-hour</string>
+    <string name="window_label_family_claude_gpt_weekly">Claude · Weekly</string>
     <string name="window_label_family_gemini_cycle">Gemini · Cycle</string>
-    <string name="window_label_family_claude_gpt_cycle">Claude/GPT · Cycle</string>
+    <string name="window_label_family_claude_gpt_cycle">Claude · Cycle</string>
     <string name="account_quota_alerts_label">Quota alerts</string>
     <string name="account_model_details_title">Model details</string>
     <string name="account_quota_alert_five_hour">5h quota alert</string>
@@ -407,4 +413,9 @@
     <string name="auth_oauth_add_another">Add another account</string>
     <string name="auth_oauth_done">Done</string>
     <string name="auth_oauth_session_accounts_label">Connected in this session</string>
+    <string name="auth_oauth_failed_title">Sign-in did not complete</string>
+    <string name="auth_oauth_retry">Try again</string>
+    <string name="auth_antigravity_oauth_not_configured">Antigravity OAuth client secret is missing in this build. Configure ANTIGRAVITY_OAUTH_CLIENT_SECRET or local.properties and rebuild.</string>
+    <string name="auth_antigravity_sign_in_failed">Unable to complete Antigravity sign-in. Check your network or proxy and try again.</string>
+    <string name="auth_antigravity_sign_in_failed_code">Unable to complete Antigravity sign-in (%1$s). Check your network or proxy and try again.</string>
 </resources>

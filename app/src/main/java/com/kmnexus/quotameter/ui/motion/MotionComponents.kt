@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kmnexus.quotameter.R
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
@@ -78,10 +79,11 @@ internal fun AnimatedQuotaPercent(
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
+    animateInitial: Boolean = true,
 ) {
     val animatorsEnabled = rememberQuotaMeterAnimatorsEnabled()
     var targetPercent by remember {
-        mutableStateOf(QuotaMeterMotion.initialPercentTarget(percent, animatorsEnabled))
+        mutableStateOf(QuotaMeterMotion.initialPercentTarget(percent, animatorsEnabled && animateInitial))
     }
     LaunchedEffect(percent, animatorsEnabled) {
         targetPercent = percent ?: 0
@@ -117,14 +119,17 @@ internal fun MotionQuotaRail(
     color: Color,
     modifier: Modifier = Modifier,
     trackColor: Color = QuotaMeterTheme.colors.neutralAlt,
+    height: Dp = 6.dp,
+    animateInitial: Boolean = true,
 ) {
     val animatorsEnabled = rememberQuotaMeterAnimatorsEnabled()
     var previousPercent by remember { mutableStateOf<Int?>(null) }
     var targetFraction by remember {
-        mutableStateOf(QuotaMeterMotion.initialProgressTarget(percent, animatorsEnabled))
+        mutableStateOf(QuotaMeterMotion.initialProgressTarget(percent, animatorsEnabled && animateInitial))
     }
-    LaunchedEffect(percent, animatorsEnabled) {
-        if (animatorsEnabled && previousPercent == null && percent != null) {
+    LaunchedEffect(percent, animatorsEnabled, animateInitial) {
+        val shouldAnimateEntrance = animatorsEnabled && animateInitial
+        if (shouldAnimateEntrance && previousPercent == null && percent != null) {
             targetFraction = 0f
             withFrameNanos { }
         }
@@ -148,7 +153,7 @@ internal fun MotionQuotaRail(
         progress = { animatedFraction },
         modifier = modifier
             .fillMaxWidth()
-            .height(6.dp)
+            .height(height)
             .clip(QuotaMeterShapes.pill),
         color = color,
         trackColor = trackColor,

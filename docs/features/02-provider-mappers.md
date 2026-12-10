@@ -11,7 +11,7 @@
 ## User POV
 
 - 用户不关心上游字段差异，只看到统一卡片：5h、weekly、balance、次数、家庭窗口。
-- Antigravity 用户看到 Gemini / Claude-GPT 分 family 的卡；无 Gemini 时主卡回退 Claude-GPT。
+- Antigravity 用户看到 Gemini / Claude 分 family 的卡；无 Gemini 时主卡回退 Claude（内部窗口 ID 仍保留 `antigravity_claude_gpt_*` 以兼容历史快照）。
 - 耗尽不是「没数据」：剩余 0% 仍显示为耗尽卡，而不是消失。
 - Provider 返回字段缺失时，尽量保留窗口但去掉 reset/percent，而不是整卡消失。
 

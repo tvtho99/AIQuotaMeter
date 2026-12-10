@@ -21,5 +21,5 @@ Antigravity（Gemini Code Assist）使用 Google 内部 Cloud Code PA 接口，�
    - 对同一模型出现多条记录时，保留 `remainingFraction` 最低（最受限）的一条；相同窗口多个分桶保留最饱满值或按契约合并。
 4. **家族分组、过滤与车道回退规则**:
    - 丢弃内部与补全模型（`chat_*`, `tab_*`, `*-agent`, `*-image`）。
-   - 仅 `gemini` 归入 Gemini 家族，其余（`claude`, `gpt-oss` 等）归入 Claude/GPT 家族。展示排序固定为 Gemini 在前，Claude/GPT 在后，不按使用率重排。
+   - 仅 `gemini` 归入 Gemini 家族，其余（`claude`, `gpt-oss` 等）归入内部 `claude_gpt` 家族（界面展示为 Claude）。展示排序固定为 Gemini 在前，Claude 在后，不按使用率重排。
    - 摘要车道优先看显式 `window` / id / title；无法匹配文本时依据 `resetTime` 距抓取时刻的距离归类（6 小时内归 5h，7.5 天内归 weekly，含边界以容忍时钟与请求耗时误差），其余保留为 cycle 车道。

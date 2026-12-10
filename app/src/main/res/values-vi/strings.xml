@@ -88,6 +88,12 @@
     <string name="home_quota_percent_unavailable">--</string>
     <string name="home_reset_at_format">Đặt lại %1$s</string>
     <string name="home_reset_unavailable">Chưa có giờ đặt lại</string>
+    <string name="home_reset_countdown_unavailable">--:--:--</string>
+    <string name="home_reset_toggle_countdown">Hiển thị đếm ngược</string>
+    <string name="home_reset_toggle_date">Hiển thị thời gian đặt lại</string>
+    <string name="home_quota_card_reveal_toggle">Hiện nút thu gọn hoặc mở rộng thẻ</string>
+    <string name="home_quota_card_collapse">Thu gọn thẻ hạn mức</string>
+    <string name="home_quota_card_expand">Mở rộng thẻ hạn mức</string>
     <string name="home_last_refresh_format">Làm mới thành công lúc %1$s</string>
     <string name="home_last_attempt_format">Lần thử gần nhất %1$s</string>
     <string name="home_loading_card_title">Đang tải hạn mức</string>
@@ -175,13 +181,13 @@
     <string name="window_label_mcp">Hạn mức MCP</string>
     <string name="window_label_overview">Mô hình</string>
     <string name="window_label_family_gemini">Gemini</string>
-    <string name="window_label_family_claude_gpt">Claude/GPT &amp; khác</string>
+    <string name="window_label_family_claude_gpt">Claude &amp; khác</string>
     <string name="window_label_family_gemini_5h">Gemini · 5 giờ</string>
     <string name="window_label_family_gemini_weekly">Gemini · Hàng tuần</string>
-    <string name="window_label_family_claude_gpt_5h">Claude/GPT · 5 giờ</string>
-    <string name="window_label_family_claude_gpt_weekly">Claude/GPT · Hàng tuần</string>
+    <string name="window_label_family_claude_gpt_5h">Claude · 5 giờ</string>
+    <string name="window_label_family_claude_gpt_weekly">Claude · Hàng tuần</string>
     <string name="window_label_family_gemini_cycle">Gemini · Chu kỳ</string>
-    <string name="window_label_family_claude_gpt_cycle">Claude/GPT · Chu kỳ</string>
+    <string name="window_label_family_claude_gpt_cycle">Claude · Chu kỳ</string>
     <string name="account_quota_alerts_label">Cảnh báo hạn mức</string>
     <string name="account_model_details_title">Chi tiết mô hình</string>
     <string name="account_quota_alert_five_hour">Cảnh báo hạn mức 5 giờ</string>
@@ -407,4 +413,9 @@
     <string name="auth_oauth_add_another">Thêm tài khoản khác</string>
     <string name="auth_oauth_done">Hoàn tất</string>
     <string name="auth_oauth_session_accounts_label">Đã kết nối trong phiên này</string>
+    <string name="auth_oauth_failed_title">Đăng nhập chưa hoàn tất</string>
+    <string name="auth_oauth_retry">Thử lại</string>
+    <string name="auth_antigravity_oauth_not_configured">Bản dựng này thiếu khóa cấu hình OAuth của Antigravity. Hãy cấu hình ANTIGRAVITY_OAUTH_CLIENT_SECRET hoặc local.properties rồi build lại.</string>
+    <string name="auth_antigravity_sign_in_failed">Không thể hoàn tất đăng nhập Antigravity. Kiểm tra mạng hoặc proxy rồi thử lại.</string>
+    <string name="auth_antigravity_sign_in_failed_code">Không thể hoàn tất đăng nhập Antigravity (%1$s). Kiểm tra mạng hoặc proxy rồi thử lại.</string>
 </resources>
