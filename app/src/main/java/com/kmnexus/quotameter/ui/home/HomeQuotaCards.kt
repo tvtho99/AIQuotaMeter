@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -23,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -60,6 +60,7 @@ private const val STATUS_DOT_CONTAINER_DP = 15
 private const val STATUS_DOT_HALO_DP = 12
 private const val STATUS_DOT_CORE_DP = 8
 private const val STATUS_DOT_MIN_ALPHA = 0.08f
+private const val EXPANDED_STATUS_END_RESERVATION_DP = 24
 
 private val StringSetSaver = listSaver<Set<String>, String>(
     save = { it.toList() },
@@ -70,7 +71,6 @@ private data class QuotaCardGridState(
     val collapsedWindowIds: Set<String>,
     val toggledWindowIds: Set<String>,
     val countdownNow: Instant?,
-    val toggleAutoHideMillis: Long,
     val onToggleResetDisplay: () -> Unit,
     val onToggleCollapsed: (String) -> Unit,
 )
@@ -80,7 +80,6 @@ private data class QuotaCardRenderState(
     val isCollapsed: Boolean,
     val animateInitial: Boolean,
     val fillRowHeight: Boolean,
-    val toggleAutoHideMillis: Long,
     val onToggleResetDisplay: () -> Unit,
     val onToggleCollapsed: () -> Unit,
 )
@@ -89,7 +88,6 @@ private data class QuotaCardRenderState(
 internal fun HomeQuotaCards(
     quotaCards: List<HomeQuotaCardUi>,
     nowProvider: () -> Instant = Instant::now,
-    toggleAutoHideMillis: Long = QUOTA_CARD_TOGGLE_AUTO_HIDE_MILLIS,
 ) {
     if (quotaCards.isEmpty()) return
     var showResetCountdown by rememberSaveable { mutableStateOf(false) }
@@ -108,7 +106,6 @@ internal fun HomeQuotaCards(
         collapsedWindowIds = collapsedWindowIds,
         toggledWindowIds = toggledWindowIds,
         countdownNow = countdownNow,
-        toggleAutoHideMillis = toggleAutoHideMillis,
         onToggleResetDisplay = { showResetCountdown = !showResetCountdown },
         onToggleCollapsed = { windowId ->
             toggledWindowIds = toggledWindowIds + windowId
@@ -154,7 +151,6 @@ private fun QuotaCardRow(
                     isCollapsed = firstCollapsed,
                     animateInitial = firstCard.windowId !in gridState.toggledWindowIds,
                     fillRowHeight = matchRowHeight,
-                    toggleAutoHideMillis = gridState.toggleAutoHideMillis,
                     onToggleResetDisplay = gridState.onToggleResetDisplay,
                     onToggleCollapsed = { gridState.onToggleCollapsed(firstCard.windowId) },
                 ),
@@ -167,7 +163,6 @@ private fun QuotaCardRow(
                     isCollapsed = secondCollapsed,
                     animateInitial = secondCard.windowId !in gridState.toggledWindowIds,
                     fillRowHeight = matchRowHeight,
-                    toggleAutoHideMillis = gridState.toggleAutoHideMillis,
                     onToggleResetDisplay = gridState.onToggleResetDisplay,
                     onToggleCollapsed = { gridState.onToggleCollapsed(secondCard.windowId) },
                 ),
@@ -183,7 +178,6 @@ private fun QuotaCardRow(
                 isCollapsed = card.windowId in gridState.collapsedWindowIds,
                 animateInitial = card.windowId !in gridState.toggledWindowIds,
                 fillRowHeight = false,
-                toggleAutoHideMillis = gridState.toggleAutoHideMillis,
                 onToggleResetDisplay = gridState.onToggleResetDisplay,
                 onToggleCollapsed = { gridState.onToggleCollapsed(card.windowId) },
             ),
@@ -222,14 +216,6 @@ private fun QuotaCard(
     state: QuotaCardRenderState,
     modifier: Modifier = Modifier,
 ) {
-    var isFloatingIconVisible by remember(card.windowId) { mutableStateOf(false) }
-    var revealGeneration by remember(card.windowId) { mutableIntStateOf(0) }
-    LaunchedEffect(card.windowId, isFloatingIconVisible, revealGeneration, state.toggleAutoHideMillis) {
-        if (isFloatingIconVisible) {
-            delay(state.toggleAutoHideMillis)
-            isFloatingIconVisible = false
-        }
-    }
     val heightModifier = if (state.fillRowHeight) Modifier.fillMaxHeight() else Modifier
     val surfaceMetrics = quotaCardSurfaceMetrics(state.isCollapsed)
 
@@ -260,13 +246,10 @@ private fun QuotaCard(
         QuotaCardCornerToggle(
             windowId = card.windowId,
             isCollapsed = state.isCollapsed,
-            isIconVisible = isFloatingIconVisible,
-            onToggle = {
-                state.onToggleCollapsed()
-                isFloatingIconVisible = true
-                revealGeneration += 1
-            },
-            modifier = Modifier.align(Alignment.TopEnd),
+            onToggle = state.onToggleCollapsed,
+            modifier = Modifier.align(
+                if (state.isCollapsed) Alignment.TopEnd else Alignment.BottomEnd,
+            ),
         )
     }
 }
@@ -339,6 +322,10 @@ private fun PercentQuotaCard(
             style = MaterialTheme.typography.labelMedium,
             color = toneColor(tone),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = EXPANDED_STATUS_END_RESERVATION_DP.dp),
         )
     }
 }
@@ -412,6 +399,10 @@ private fun BalanceQuotaCard(card: HomeQuotaCardUi) {
             style = MaterialTheme.typography.labelMedium,
             color = toneColor(tone),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = EXPANDED_STATUS_END_RESERVATION_DP.dp),
         )
     }
 }
@@ -469,6 +460,10 @@ private fun UsageCountQuotaCard(
             style = MaterialTheme.typography.labelMedium,
             color = toneColor(tone),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = EXPANDED_STATUS_END_RESERVATION_DP.dp),
         )
     }
 }
