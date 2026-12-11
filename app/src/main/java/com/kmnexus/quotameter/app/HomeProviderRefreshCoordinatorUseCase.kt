@@ -13,7 +13,7 @@ internal class HomeProviderRefreshCoordinatorUseCase(
     private val providerQuotaStatesLoader: HomeProviderQuotaStatesLoader,
 ) : HomeProviderRefreshUseCase {
     override suspend fun refreshProviderStates(providerId: ProviderId): List<CurrentQuotaState> {
-        val accounts = currentAccountStore.manuallyRefreshableAccountsForProvider(providerId)
+        val accounts = currentAccountStore.manuallyRefreshableAccounts()
         if (accounts.isNotEmpty()) {
             refreshRunner.refresh(accounts = accounts, trigger = RefreshTrigger.Manual)
         }

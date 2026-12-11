@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -124,6 +125,40 @@ class HomeDisplayModeUiTest {
         }
 
         composeRule.onNodeWithText("No accounts found for this provider.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping refresh icon invokes refresh callback in single account mode`() {
+        var singleRefreshClicks = 0
+        composeRule.setContent {
+            QuotaMeterTheme {
+                HomeScreen(
+                    uiState = singleAccountState(),
+                    onRefreshClick = { singleRefreshClicks += 1 },
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Refresh").assertIsDisplayed().performClick()
+        assertEquals(1, singleRefreshClicks)
+    }
+
+    @Test
+    fun `tapping refresh icon invokes refresh callback in provider accounts mode`() {
+        var providerRefreshClicks = 0
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            QuotaMeterTheme {
+                HomeScreen(
+                    uiState = providerModeState(),
+                    onRefreshClick = { providerRefreshClicks += 1 },
+                    nowProvider = { fixedNow },
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        composeRule.onNodeWithContentDescription("Refresh").assertIsDisplayed().performClick()
+        assertEquals(1, providerRefreshClicks)
     }
 
     private fun singleAccountState(): HomeUiState =

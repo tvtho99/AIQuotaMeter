@@ -1,7 +1,11 @@
 package com.kmnexus.quotameter.ui.home
 
+import com.kmnexus.quotameter.data.currency.ExchangeRateReader
 import com.kmnexus.quotameter.domain.account.AccountListResult
 import com.kmnexus.quotameter.domain.account.AccountListUseCase
+import com.kmnexus.quotameter.domain.currency.CurrencyPreferenceReader
+import com.kmnexus.quotameter.domain.currency.CurrencyPreferences
+import com.kmnexus.quotameter.domain.currency.ExchangeRates
 import com.kmnexus.quotameter.domain.home.HomeDisplayMode
 import com.kmnexus.quotameter.domain.home.HomeDisplayPreferenceStore
 import com.kmnexus.quotameter.domain.home.HomeDisplayPreferences
@@ -19,6 +23,7 @@ import com.kmnexus.quotameter.domain.quota.QuotaSnapshot
 import com.kmnexus.quotameter.domain.quota.QuotaSnapshotSource
 import com.kmnexus.quotameter.domain.quota.QuotaWindow
 import com.kmnexus.quotameter.domain.quota.QuotaWindowAvailability
+import com.kmnexus.quotameter.domain.quota.QuotaWindowDisplayKind
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -241,6 +246,58 @@ class HomeDisplayModeViewModelTest {
         assertEquals(HomeDisplayMode.SingleAccount, viewModel.uiState.value.displayMode)
         assertNull(viewModel.uiState.value.providerOverview)
         assertEquals(HomeDisplayMode.SingleAccount, preferenceStore.current.displayMode)
+    }
+
+    @Test
+    fun `manual refresh reloads exchange rates fetched during refresh before mapping balance cards`() = runTest {
+        val deepseek = providerAccount("ds-1", "deepseek", "DeepSeek")
+        var currentRates: ExchangeRates? = null
+        val viewModel = HomeViewModel(
+            currentQuotaStateLoader = HomeCurrentQuotaStateLoader { balanceQuotaState(deepseek) },
+            refreshUseCase = HomeRefreshUseCase {
+                currentRates = ExchangeRates("USD", mapOf("USD" to 1.0, "CNY" to 7.2), now)
+                balanceQuotaState(deepseek)
+            },
+            currencyPreferenceReader = object : CurrencyPreferenceReader {
+                override suspend fun currencyPreferences() = CurrencyPreferences(targetCurrency = "USD")
+            },
+            exchangeRateReader = object : ExchangeRateReader {
+                override suspend fun currentRates() = currentRates
+            },
+            accountListUseCase = AccountListUseCase {
+                AccountListResult(listOf(deepseek), deepseek.localAccountId)
+            },
+        )
+
+        viewModel.loadCurrentState()
+        advanceUntilIdle()
+        assertEquals("CNY", viewModel.uiState.value.quotaCards.single().balanceCurrency)
+
+        viewModel.refreshNow()
+        advanceUntilIdle()
+        val card = viewModel.uiState.value.quotaCards.single()
+        assertEquals("USD", card.balanceCurrency)
+        assertEquals("1.00", card.balanceAmount)
+        assertEquals("CNY", card.originalBalanceCurrency)
+    }
+
+    private fun balanceQuotaState(account: ProviderAccount): CurrentQuotaState {
+        val window = QuotaWindow(
+            windowId = QuotaWindowId("balance"),
+            titleKey = "balance",
+            usedPercent = null,
+            resetAt = null,
+            limitWindowSeconds = null,
+            isPrimaryCandidate = true,
+            availability = QuotaWindowAvailability.Available,
+            displayKind = QuotaWindowDisplayKind.Balance,
+            balanceAmount = "7.20",
+            balanceCurrency = "CNY",
+        )
+        return quotaState(account, usedPercent = 0).copy(
+            snapshot = quotaState(account, usedPercent = 0).snapshot?.copy(windows = listOf(window)),
+            primaryWindow = window,
+        )
     }
 
     private fun providerAccount(

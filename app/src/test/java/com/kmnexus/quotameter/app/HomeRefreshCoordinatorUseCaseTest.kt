@@ -15,20 +15,26 @@ import com.kmnexus.quotameter.domain.model.ProviderId
 import com.kmnexus.quotameter.domain.model.QuotaWindowId
 import com.kmnexus.quotameter.domain.model.RefreshAttemptId
 import com.kmnexus.quotameter.domain.model.SnapshotId
+import com.kmnexus.quotameter.domain.quota.CurrentQuotaStatus
 import com.kmnexus.quotameter.domain.quota.QuotaSnapshot
 import com.kmnexus.quotameter.domain.quota.QuotaSnapshotSource
 import com.kmnexus.quotameter.domain.quota.QuotaWindow
 import com.kmnexus.quotameter.domain.quota.QuotaWindowAvailability
 import com.kmnexus.quotameter.domain.refresh.RefreshTrigger
 import com.kmnexus.quotameter.refresh.AttemptIdProvider
+import com.kmnexus.quotameter.refresh.ExchangeRateRefresher
+import com.kmnexus.quotameter.refresh.MultiAccountRefreshRunner
 import com.kmnexus.quotameter.refresh.ProviderRefreshResult
 import com.kmnexus.quotameter.refresh.RefreshCoordinator
 import com.kmnexus.quotameter.refresh.RefreshProvider
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,23 +47,59 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class HomeRefreshCoordinatorUseCaseTest {
     @Test
-    fun `manual refresh routes through coordinator with manual trigger`() = runTest {
-        withUseCase { db, currentAccountReader, provider, useCase ->
-            db.providerAccountDao().upsert(account())
+    fun `manual refresh refreshes all manually refreshable accounts across all providers with manual trigger`() =
+        runTest {
+            withUseCase { db, currentAccountReader, provider, exchangeRateRefresher, useCase ->
+                db.providerAccountDao().upsert(account("local-1", "codex", "active"))
+                db.providerAccountDao().upsert(account("ag-1", "antigravity", "active"))
+                db.providerAccountDao().upsert(account("claude-1", "claude", "needs_reauth"))
+                db.providerAccountDao().upsert(account("deepseek-1", "deepseek", "disabled"))
+                db.providerAccountDao().upsert(account("grok-1", "grok", "deleted"))
+                currentAccountReader.selection = CurrentAccountSelection(ProviderId("codex"), LocalAccountId("local-1"))
+
+                val state = useCase.refreshCurrentState()
+
+                assertEquals(setOf("local-1", "ag-1", "claude-1"), provider.refreshedAccountIds.toSet())
+                assertEquals(List(3) { RefreshTrigger.Manual }, provider.triggers)
+                assertEquals(1, exchangeRateRefresher.calls)
+                assertEquals(CurrentQuotaStatus.Fresh, state.status)
+                assertEquals("local-1", state.account?.localAccountId?.value)
+                assertNotNull(db.quotaSnapshotDao().getLatestForAccount("antigravity", "ag-1"))
+                assertNotNull(db.quotaSnapshotDao().getLatestForAccount("claude", "claude-1"))
+                assertNull(db.quotaSnapshotDao().getLatestForAccount("deepseek", "deepseek-1"))
+                assertNull(db.quotaSnapshotDao().getLatestForAccount("grok", "grok-1"))
+            }
+        }
+
+    @Test
+    fun `manual refresh isolates per-account provider exceptions so remaining accounts still refresh`() = runTest {
+        withUseCase { db, currentAccountReader, provider, _, useCase ->
+            db.providerAccountDao().upsert(account("local-1", "codex", "active"))
+            db.providerAccountDao().upsert(account("ag-1", "antigravity", "active"))
+            RoomQuotaSnapshotStore(db.quotaSnapshotDao()).save(
+                snapshot(
+                    localAccountId = "local-1",
+                    providerId = "codex",
+                    snapshotId = "prev-snap",
+                    fetchedAt = Instant.parse("2026-05-23T11:30:00Z"),
+                ),
+            )
             currentAccountReader.selection = CurrentAccountSelection(ProviderId("codex"), LocalAccountId("local-1"))
+            provider.exceptionsByAccount["local-1"] = IllegalStateException("store failed")
 
-            useCase.refreshCurrentState()
+            val state = useCase.refreshCurrentState()
 
-            assertEquals(listOf(RefreshTrigger.Manual), provider.triggers)
+            assertNotNull(db.quotaSnapshotDao().getLatestForAccount("antigravity", "ag-1"))
+            assertEquals("prev-snap", db.quotaSnapshotDao().getLatestForAccount("codex", "local-1")?.snapshotId)
+            assertEquals("prev-snap", state.snapshot?.snapshotId?.value)
         }
     }
 
     @Test
-    fun `manual refresh propagates coordinator infrastructure exceptions`() = runTest {
-        withUseCase { db, currentAccountReader, provider, useCase ->
-            db.providerAccountDao().upsert(account())
-            currentAccountReader.selection = CurrentAccountSelection(ProviderId("codex"), LocalAccountId("local-1"))
-            provider.exceptionToThrow = IllegalStateException("store failed")
+    fun `manual refresh propagates state loader infrastructure exceptions`() = runTest {
+        withUseCase { db, currentAccountReader, _, _, useCase ->
+            db.providerAccountDao().upsert(account("local-1", "codex", "active"))
+            currentAccountReader.exceptionToThrow = IllegalStateException("store failed")
 
             try {
                 useCase.refreshCurrentState()
@@ -73,6 +115,7 @@ class HomeRefreshCoordinatorUseCaseTest {
             QuotaMeterDatabase,
             InMemoryCurrentAccountReader,
             RecordingRefreshProvider,
+            RecordingExchangeRateRefresher,
             HomeRefreshCoordinatorUseCase,
         ) -> Unit,
     ) {
@@ -82,12 +125,14 @@ class HomeRefreshCoordinatorUseCaseTest {
         ).build()
         val currentAccountReader = InMemoryCurrentAccountReader()
         val provider = RecordingRefreshProvider()
+        val exchangeRateRefresher = RecordingExchangeRateRefresher()
         val clock = Clock.fixed(Instant.parse("2026-05-23T12:00:00Z"), ZoneOffset.UTC)
+        val attemptCounter = AtomicInteger(0)
         val refreshCoordinator = RefreshCoordinator(
             provider = provider,
             snapshotStore = RoomQuotaSnapshotStore(db.quotaSnapshotDao()),
             attemptStore = RoomRefreshAttemptStore(db.refreshAttemptDao()),
-            attemptIdProvider = AttemptIdProvider { RefreshAttemptId("attempt-1") },
+            attemptIdProvider = AttemptIdProvider { RefreshAttemptId("attempt-${attemptCounter.incrementAndGet()}") },
             clock = clock,
             stateGuard = VersionedStateGuard(),
         )
@@ -103,12 +148,15 @@ class HomeRefreshCoordinatorUseCaseTest {
                 currentAccountReader = currentAccountReader,
                 providerAccountDao = db.providerAccountDao(),
             ),
-            refreshCoordinator = refreshCoordinator,
+            refreshRunner = MultiAccountRefreshRunner(
+                refreshCoordinator = refreshCoordinator,
+                exchangeRateRefresher = exchangeRateRefresher,
+            ),
             currentQuotaStateLoader = currentQuotaStateRepository,
         )
 
         try {
-            block(db, currentAccountReader, provider, useCase)
+            block(db, currentAccountReader, provider, exchangeRateRefresher, useCase)
         } finally {
             db.close()
         }
@@ -116,41 +164,71 @@ class HomeRefreshCoordinatorUseCaseTest {
 
     private class InMemoryCurrentAccountReader : CurrentAccountReader {
         var selection: CurrentAccountSelection? = null
-
-        override suspend fun currentAccountSelection(): CurrentAccountSelection? = selection
-    }
-
-    private inner class RecordingRefreshProvider : RefreshProvider {
-        val triggers = mutableListOf<RefreshTrigger>()
         var exceptionToThrow: RuntimeException? = null
 
-        override suspend fun refresh(account: ProviderAccount, trigger: RefreshTrigger): ProviderRefreshResult {
-            triggers += trigger
+        override suspend fun currentAccountSelection(): CurrentAccountSelection? {
             exceptionToThrow?.let { throw it }
-            return ProviderRefreshResult.Success(snapshot())
+            return selection
         }
     }
 
-    private fun account() = ProviderAccountEntity(
-        localAccountId = "local-1",
-        providerId = "codex",
-        providerAccountId = "acct-1",
-        displayName = "Work",
-        avatarInitial = "W",
-        avatarColorKey = "local-1",
-        status = "active",
+    private class RecordingExchangeRateRefresher : ExchangeRateRefresher {
+        var calls = 0
+
+        override suspend fun refreshExchangeRates() {
+            calls += 1
+        }
+    }
+
+    private inner class RecordingRefreshProvider : RefreshProvider {
+        val refreshedAccountIds = mutableListOf<String>()
+        val triggers = mutableListOf<RefreshTrigger>()
+        val exceptionsByAccount = mutableMapOf<String, RuntimeException>()
+
+        override suspend fun refresh(account: ProviderAccount, trigger: RefreshTrigger): ProviderRefreshResult {
+            synchronized(this) {
+                refreshedAccountIds += account.localAccountId.value
+                triggers += trigger
+            }
+            exceptionsByAccount[account.localAccountId.value]?.let { throw it }
+            return ProviderRefreshResult.Success(
+                snapshot(
+                    localAccountId = account.localAccountId.value,
+                    providerId = account.providerId.value,
+                ),
+            )
+        }
+    }
+
+    private fun account(
+        localId: String = "local-1",
+        providerId: String = "codex",
+        status: String = "active",
+    ) = ProviderAccountEntity(
+        localAccountId = localId,
+        providerId = providerId,
+        providerAccountId = "acct-$localId",
+        displayName = "Account $localId",
+        avatarInitial = localId.first().uppercase(),
+        avatarColorKey = localId,
+        status = status,
         createdAt = Instant.parse("2026-05-23T11:00:00Z").toEpochMilli(),
         updatedAt = Instant.parse("2026-05-23T11:30:00Z").toEpochMilli(),
         lastSuccessfulRefreshAt = null,
     )
 
-    private fun snapshot() = QuotaSnapshot(
-        snapshotId = SnapshotId("snapshot-1"),
-        providerId = ProviderId("codex"),
-        localAccountId = LocalAccountId("local-1"),
-        providerAccountId = ProviderAccountId("acct-1"),
-        fetchedAt = Instant.parse("2026-05-23T12:00:00Z"),
-        source = QuotaSnapshotSource.AppOpenRefresh,
+    private fun snapshot(
+        localAccountId: String = "local-1",
+        providerId: String = "codex",
+        snapshotId: String = "snapshot-$localAccountId",
+        fetchedAt: Instant = Instant.parse("2026-05-23T12:00:00Z"),
+    ) = QuotaSnapshot(
+        snapshotId = SnapshotId(snapshotId),
+        providerId = ProviderId(providerId),
+        localAccountId = LocalAccountId(localAccountId),
+        providerAccountId = ProviderAccountId("acct-$localAccountId"),
+        fetchedAt = fetchedAt,
+        source = QuotaSnapshotSource.ManualRefresh,
         planType = "plus",
         windows = listOf(
             QuotaWindow(

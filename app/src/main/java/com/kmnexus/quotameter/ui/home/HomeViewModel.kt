@@ -341,10 +341,12 @@ class HomeViewModel(
         refreshJob = viewModelScope.launch {
             var applied = false
             try {
-                loadNotificationPreferences()
                 val refreshedState = suspendRunCatching {
                     refreshUseCase.refreshCurrentState()
                 }.getOrNull()
+                if (refreshedState != null) {
+                    loadNotificationPreferences()
+                }
                 val isCurrentSelection = accountSelectionGeneration == generation &&
                     displayPreferencesGeneration == prefGeneration &&
                     displayPreferences.displayMode == HomeDisplayMode.SingleAccount &&
@@ -378,10 +380,12 @@ class HomeViewModel(
         refreshJob = viewModelScope.launch {
             var applied = false
             try {
-                loadNotificationPreferences()
                 val refreshedStates = suspendRunCatching {
                     providerRefreshUseCase.refreshProviderStates(targetProviderId)
                 }.getOrNull()
+                if (refreshedStates != null) {
+                    loadNotificationPreferences()
+                }
                 val isStillActive = displayPreferencesGeneration == prefGeneration &&
                     displayPreferences.displayMode == HomeDisplayMode.ProviderAccounts &&
                     resolveActiveProviderId(_uiState.value.account?.providerId) == targetProviderId
