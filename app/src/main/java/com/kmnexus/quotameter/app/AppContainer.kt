@@ -885,7 +885,10 @@ class AppContainer private constructor(
             )
             val homeRefreshUseCase = HomeRefreshCoordinatorUseCase(
                 currentAccountStore = currentQuotaRefreshAccountStore,
-                refreshCoordinator = refreshCoordinator,
+                refreshRunner = MultiAccountRefreshRunner(
+                    refreshCoordinator = refreshCoordinator,
+                    exchangeRateRefresher = exchangeRateRefresher,
+                ),
                 currentQuotaStateLoader = currentQuotaStateRepository,
             )
             val homeTrendHistoryRepository = HomeTrendHistoryRepository(

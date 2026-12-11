@@ -32,6 +32,8 @@ import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -44,22 +46,37 @@ class HomeProviderRefreshCoordinatorUseCaseTest {
     private val fixedNow = Instant.parse("2026-05-23T12:00:00Z")
 
     @Test
-    fun `refreshes only manually refreshable accounts for target provider and excludes deleted rows`() = runTest {
-        withFixture { db, provider, useCase ->
-            db.providerAccountDao().upsert(accountEntity("ag-1", "antigravity", "Alpha", "active"))
-            db.providerAccountDao().upsert(accountEntity("ag-2", "antigravity", "Beta", "needs_reauth"))
-            db.providerAccountDao().upsert(accountEntity("ag-disabled", "antigravity", "Disabled", "disabled"))
-            db.providerAccountDao().upsert(accountEntity("ag-deleted", "antigravity", "Deleted", "deleted"))
-            db.providerAccountDao().upsert(accountEntity("codex-1", "codex", "Codex Main", "active"))
+    fun `refreshes all manually refreshable accounts across all providers while returning target provider states`() =
+        runTest {
+            withFixture { db, provider, useCase ->
+                db.providerAccountDao().upsert(accountEntity("ag-1", "antigravity", "Alpha", "active"))
+                db.providerAccountDao().upsert(accountEntity("ag-2", "antigravity", "Beta", "needs_reauth"))
+                db.providerAccountDao().upsert(accountEntity("ag-disabled", "antigravity", "Disabled", "disabled"))
+                db.providerAccountDao().upsert(accountEntity("ag-deleted", "antigravity", "Deleted", "deleted"))
+                db.providerAccountDao().upsert(accountEntity("codex-1", "codex", "Codex Main", "active"))
+                db.providerAccountDao().upsert(accountEntity("claude-1", "claude", "Claude Backup", "needs_reauth"))
+                db.providerAccountDao().upsert(accountEntity("deepseek-disabled", "deepseek", "DS Off", "disabled"))
 
-            val states = useCase.refreshProviderStates(ProviderId("antigravity"))
+                val states = useCase.refreshProviderStates(ProviderId("antigravity"))
 
-            assertEquals(setOf("ag-1", "ag-2"), provider.refreshedAccountIds.toSet())
-            assertEquals(listOf(RefreshTrigger.Manual, RefreshTrigger.Manual), provider.triggers)
-            assertEquals(listOf("ag-1", "ag-2", "ag-disabled"), states.map { it.account?.localAccountId?.value })
-            assertEquals(CurrentQuotaStatus.Fresh, states.first { it.account?.localAccountId?.value == "ag-1" }.status)
+                assertEquals(
+                    setOf("ag-1", "ag-2", "codex-1", "claude-1"),
+                    provider.refreshedAccountIds.toSet(),
+                )
+                assertEquals(List(4) { RefreshTrigger.Manual }, provider.triggers)
+                assertEquals(
+                    listOf("ag-1", "ag-2", "ag-disabled"),
+                    states.map { it.account?.localAccountId?.value },
+                )
+                assertEquals(
+                    CurrentQuotaStatus.Fresh,
+                    states.first { it.account?.localAccountId?.value == "ag-1" }.status,
+                )
+                assertNotNull(db.quotaSnapshotDao().getLatestForAccount("codex", "codex-1"))
+                assertNotNull(db.quotaSnapshotDao().getLatestForAccount("claude", "claude-1"))
+                assertNull(db.quotaSnapshotDao().getLatestForAccount("deepseek", "deepseek-disabled"))
+            }
         }
-    }
 
     private suspend fun withFixture(
         block: suspend (
