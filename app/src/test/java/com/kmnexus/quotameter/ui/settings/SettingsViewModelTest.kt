@@ -21,6 +21,7 @@ import com.kmnexus.quotameter.domain.settings.QuotaHistoryClearResult
 import com.kmnexus.quotameter.domain.settings.QuotaHistoryClearUseCase
 import com.kmnexus.quotameter.domain.update.AppUpdateCheckResult
 import com.kmnexus.quotameter.domain.update.AppUpdateCheckUseCase
+import com.kmnexus.quotameter.domain.update.ApkStatus
 import com.kmnexus.quotameter.domain.update.AppUpdateDownloadResult
 import com.kmnexus.quotameter.domain.update.AppUpdateDownloadUseCase
 import com.kmnexus.quotameter.domain.update.AppUpdateInfo
@@ -562,7 +563,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `download pending app update delegates to system downloader and clears dialog`() = runTest {
+    fun `download pending app update keeps dialog open until installation`() = runTest {
         val updateInfo = appUpdateInfo()
         val downloader = RecordingAppUpdateDownloadUseCase()
         val viewModel = SettingsViewModel(
@@ -578,7 +579,7 @@ class SettingsViewModelTest {
 
         val update = viewModel.uiState.value.update
         assertEquals(listOf(updateInfo), downloader.requests)
-        assertNull(update.pendingUpdate)
+        assertEquals(updateInfo, update.pendingUpdate)
         assertEquals(R.string.settings_update_status_downloading, update.statusLabelResId)
     }
 
@@ -946,7 +947,81 @@ class SettingsViewModelTest {
         override suspend fun checkForUpdate(currentVersionName: String): AppUpdateCheckResult = result
     }
 
+    @Test
+    fun `existing download offers install without enqueuing or installing on launch`() = runTest {
+        val info = appUpdateInfo()
+        val ready = ApkStatus.Ready("content://downloads/42")
+        val downloader = RecordingAppUpdateDownloadUseCase().apply { status = ready }
+        val model = SettingsViewModel(
+            appUpdateChecker = ImmediateAppUpdateCheckUseCase(AppUpdateCheckResult.UpdateAvailable(info)),
+            appUpdateDownloader = downloader,
+            currentVersionName = "0.1.0",
+        )
+        model.checkAtLaunch()
+        runCurrent()
+        model.inspectPendingUpdate()
+        runCurrent()
+        assertEquals(ready, model.uiState.value.update.apk)
+        assertFalse(model.uiState.value.update.installRequested)
+        model.downloadPendingUpdate()
+        runCurrent()
+        assertTrue(model.uiState.value.update.installRequested)
+        assertTrue(downloader.requests.isEmpty())
+        model.consumeInstallRequest()
+        assertFalse(model.uiState.value.update.installRequested)
+        model.dismissPendingUpdate()
+        model.checkAtLaunch()
+        runCurrent()
+        assertNull(model.uiState.value.update.pendingUpdate)
+    }
+
+    @Test
+    fun `download completion requests installation once and dismissal stops tracking`() = runTest {
+        val downloader = RecordingAppUpdateDownloadUseCase()
+        val model = SettingsViewModel(
+            appUpdateChecker = ImmediateAppUpdateCheckUseCase(AppUpdateCheckResult.UpdateAvailable(appUpdateInfo())),
+            appUpdateDownloader = downloader,
+            currentVersionName = "0.1.0",
+        )
+        model.checkForUpdates()
+        runCurrent()
+        model.downloadPendingUpdate()
+        runCurrent()
+        assertEquals(ApkStatus.Downloading, model.uiState.value.update.apk)
+        downloader.status = ApkStatus.Ready("content://downloads/42")
+        testScheduler.advanceTimeBy(1000)
+        runCurrent()
+        assertTrue(model.uiState.value.update.installRequested)
+        assertEquals(1, downloader.requests.size)
+        model.dismissPendingUpdate()
+        assertFalse(model.uiState.value.update.installRequested)
+    }
+
+    @Test
+    fun `install does not silently download again if file disappears`() = runTest {
+        val downloader = RecordingAppUpdateDownloadUseCase().apply {
+            status = ApkStatus.Ready("content://downloads/42")
+        }
+        val model = SettingsViewModel(
+            appUpdateChecker = ImmediateAppUpdateCheckUseCase(AppUpdateCheckResult.UpdateAvailable(appUpdateInfo())),
+            appUpdateDownloader = downloader,
+            currentVersionName = "0.1.0",
+        )
+        model.checkForUpdates()
+        runCurrent()
+        model.inspectPendingUpdate()
+        runCurrent()
+        downloader.status = ApkStatus.Missing
+        model.downloadPendingUpdate()
+        runCurrent()
+        assertTrue(downloader.requests.isEmpty())
+        assertEquals(ApkStatus.Missing, model.uiState.value.update.apk)
+        assertFalse(model.uiState.value.update.installRequested)
+    }
+
     private class RecordingAppUpdateDownloadUseCase : AppUpdateDownloadUseCase {
+        var status: ApkStatus = ApkStatus.Missing
+        override suspend fun status(update: AppUpdateInfo) = status
         val requests = mutableListOf<AppUpdateInfo>()
 
         override suspend fun download(update: AppUpdateInfo): AppUpdateDownloadResult {

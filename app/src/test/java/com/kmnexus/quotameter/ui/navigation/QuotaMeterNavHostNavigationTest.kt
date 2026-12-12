@@ -8,12 +8,20 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kmnexus.quotameter.R
+import com.kmnexus.quotameter.domain.update.ApkStatus
+import com.kmnexus.quotameter.domain.update.AppUpdateCheckResult
+import com.kmnexus.quotameter.domain.update.AppUpdateDownloadUseCase
+import com.kmnexus.quotameter.domain.update.AppUpdateInfo
 import com.kmnexus.quotameter.domain.account.NoopAccountDeleteUseCase
 import com.kmnexus.quotameter.domain.account.NoopAccountListUseCase
 import com.kmnexus.quotameter.domain.model.ProviderId
@@ -53,6 +61,33 @@ class QuotaMeterNavHostNavigationTest {
 
     @get:Rule(order = 1)
     val composeRule = createComposeRule()
+
+    @Test
+    @Config(sdk = [35], qualifiers = "vi-rVN-w360dp-h800dp")
+    fun `startup shows install for a saved release and respects later`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val release = AppUpdateInfo("99.0.0", "page", "url", "release.apk")
+        val downloader = object : AppUpdateDownloadUseCase {
+            override suspend fun status(update: AppUpdateInfo) = ApkStatus.Ready("content://downloads/42")
+            override suspend fun download(update: AppUpdateInfo) = error("Already downloaded")
+        }
+        composeRule.setContent {
+            QuotaMeterTheme {
+                QuotaMeterNavHost(
+                    accountListUseCase = NoopAccountListUseCase,
+                    accountDeleteUseCase = NoopAccountDeleteUseCase,
+                    homeCurrentQuotaStateLoader = HomeCurrentQuotaStateLoader { emptyQuotaState },
+                    homeRefreshUseCase = HomeRefreshUseCase { emptyQuotaState },
+                    appUpdateChecker = { AppUpdateCheckResult.UpdateAvailable(release) },
+                    appUpdateDownloader = downloader,
+                )
+            }
+        }
+        val install = context.getString(R.string.settings_update_install)
+        composeRule.onNode(hasText(install) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.settings_update_dialog_cancel)).performClick()
+        composeRule.onNode(hasText(install) and hasAnyAncestor(isDialog())).assertDoesNotExist()
+    }
 
     private val emptyQuotaState = CurrentQuotaStateFactory().create(
         account = null,

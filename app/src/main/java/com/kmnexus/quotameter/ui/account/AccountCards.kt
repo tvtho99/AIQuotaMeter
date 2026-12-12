@@ -44,7 +44,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -392,8 +392,7 @@ internal fun AccountSurfaceCard(content: @Composable () -> Unit) {
 
 @Composable
 private fun PlanCreditsRow(account: AccountItemUi) {
-    val locales = LocalConfiguration.current.locales
-    val locale = (if (!locales.isEmpty) locales[0] else null) ?: Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val planType = account.planType
     val hasCredits = account.credits !is AccountCreditsUi.Unavailable
     if (planType == null && !hasCredits) return

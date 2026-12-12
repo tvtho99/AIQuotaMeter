@@ -29,7 +29,15 @@ sealed interface AppUpdateDownloadResult {
     data class Failure(val safeReason: String? = null) : AppUpdateDownloadResult
 }
 
+sealed interface ApkStatus {
+    data object Missing : ApkStatus
+    data object Downloading : ApkStatus
+    data class Ready(val contentUri: String) : ApkStatus
+    data object Failed : ApkStatus
+}
+
 fun interface AppUpdateDownloadUseCase {
+    suspend fun status(update: AppUpdateInfo): ApkStatus = ApkStatus.Missing
     suspend fun download(update: AppUpdateInfo): AppUpdateDownloadResult
 }
 

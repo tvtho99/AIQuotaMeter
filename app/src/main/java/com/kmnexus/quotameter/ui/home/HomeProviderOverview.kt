@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,7 +33,6 @@ import com.kmnexus.quotameter.ui.components.QmLiquidGlassSurface
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import java.time.Instant
-import java.util.Locale
 
 internal fun homeProviderAccountCardTag(localAccountId: String): String =
     "home_provider_account_$localAccountId"
@@ -161,7 +161,7 @@ private fun HomeProviderHeroCard(
                 ) {
                     HomeHeroAvatarBadge(
                         providerIconResId = overview.providerIconResId,
-                        avatarInitial = overview.displayName.take(1).uppercase(Locale.getDefault()),
+                        avatarInitial = overview.displayName.take(1).uppercase(LocalLocale.current.platformLocale),
                         avatarColorKey = overview.providerId.value,
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.xs)) {

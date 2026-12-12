@@ -26,7 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -181,8 +181,7 @@ private fun ProviderAccountHeaderRow(
     isCollapsed: Boolean,
     onToggleCollapsed: () -> Unit,
 ) {
-    val locales = LocalConfiguration.current.locales
-    val locale = (if (!locales.isEmpty) locales[0] else null) ?: Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val toggleLabel = stringResource(
         if (isCollapsed) R.string.home_provider_account_expand else R.string.home_provider_account_collapse,
     )
