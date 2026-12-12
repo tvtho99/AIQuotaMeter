@@ -953,13 +953,15 @@ class SettingsViewModel(
     fun inspectPendingUpdate() = trackDownload(start = false)
 
     fun downloadPendingUpdate() {
-        if (_uiState.value.update.apk == ApkStatus.Downloading) return
+        val apk = _uiState.value.update.apk
+        if (apk == ApkStatus.Downloading || apk == ApkStatus.IncompatibleBuild) return
         trackDownload(start = true)
     }
 
     private fun publishApkStatus(status: ApkStatus, install: Boolean = false) {
         val label = when (status) {
             ApkStatus.Downloading -> R.string.settings_update_status_downloading
+            ApkStatus.IncompatibleBuild -> R.string.settings_update_status_debug_build_incompatible
             ApkStatus.Failed -> R.string.settings_update_status_download_failed
             else -> R.string.settings_update_status_update_available
         }
@@ -973,7 +975,9 @@ class SettingsViewModel(
     private fun trackDownload(start: Boolean) {
         val current = _uiState.value.update
         val info = current.pendingUpdate ?: return
-        val allowDownload = start && current.apk !is ApkStatus.Ready
+        val allowDownload = start &&
+            current.apk !is ApkStatus.Ready &&
+            current.apk != ApkStatus.IncompatibleBuild
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
             suspend fun inspect() = suspendRunCatching { appUpdateDownloader.status(info) }

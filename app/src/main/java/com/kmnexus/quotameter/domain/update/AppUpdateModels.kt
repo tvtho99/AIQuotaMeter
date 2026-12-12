@@ -6,6 +6,7 @@ data class AppUpdateInfo(
     val apkDownloadUrl: String,
     val apkFileName: String,
     val releaseNotes: String? = null,
+    val apkSha256: String? = null,
 )
 
 sealed interface AppUpdateCheckResult {
@@ -33,6 +34,7 @@ sealed interface ApkStatus {
     data object Missing : ApkStatus
     data object Downloading : ApkStatus
     data class Ready(val contentUri: String) : ApkStatus
+    data object IncompatibleBuild : ApkStatus
     data object Failed : ApkStatus
 }
 

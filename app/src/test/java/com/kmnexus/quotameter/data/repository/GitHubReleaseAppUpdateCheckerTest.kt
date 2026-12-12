@@ -187,6 +187,58 @@ class GitHubReleaseAppUpdateCheckerTest {
         assertEquals(AppUpdateCheckResult.NoApkAsset, result)
     }
 
+    @Test
+    fun `parses valid sha256 asset digest and ignores invalid digest`() = runTest {
+        val upperHex = "A1B2C3D4".repeat(8)
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body(
+                    """
+                    {
+                      "tag_name": "v1.0.4",
+                      "html_url": "https://github.com/tvtho99/AIQuotaMeter/releases/tag/v1.0.4",
+                      "assets": [
+                        {
+                          "name": "quotameter-1.0.4.apk",
+                          "browser_download_url": "https://github.com/tvtho99/AIQuotaMeter/releases/download/v1.0.4/quotameter-1.0.4.apk",
+                          "digest": "SHA256:$upperHex"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+                .build(),
+        )
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body(
+                    """
+                    {
+                      "tag_name": "v1.0.4",
+                      "html_url": "https://github.com/tvtho99/AIQuotaMeter/releases/tag/v1.0.4",
+                      "assets": [
+                        {
+                          "name": "quotameter-1.0.4.apk",
+                          "browser_download_url": "https://github.com/tvtho99/AIQuotaMeter/releases/download/v1.0.4/quotameter-1.0.4.apk",
+                          "digest": "sha256:not-hex"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+                .build(),
+        )
+
+        val checker = newChecker()
+        val valid = (checker.checkForUpdate("1.0.3") as AppUpdateCheckResult.UpdateAvailable).update
+        val invalid = (checker.checkForUpdate("1.0.3") as AppUpdateCheckResult.UpdateAvailable).update
+
+        assertEquals(upperHex.lowercase(), valid.apkSha256)
+        assertNull(invalid.apkSha256)
+    }
+
     private fun newChecker(): GitHubReleaseAppUpdateChecker =
         GitHubReleaseAppUpdateChecker(
             httpClient = ProviderHttpClient(),

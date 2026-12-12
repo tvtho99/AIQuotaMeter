@@ -27,6 +27,7 @@ class UpdatePreferencesDataStore(
                 apkDownloadUrl = stored[Keys.AVAILABLE_APK_URL].orEmpty(),
                 apkFileName = stored[Keys.AVAILABLE_APK_NAME].orEmpty(),
                 releaseNotes = stored[Keys.AVAILABLE_RELEASE_NOTES]?.takeIf { it.isNotBlank() },
+                apkSha256 = stored[Keys.AVAILABLE_APK_SHA256]?.takeIf { it.isNotBlank() },
             )
         }
         return UpdatePreferences(
@@ -60,6 +61,7 @@ class UpdatePreferencesDataStore(
                 prefs.remove(Keys.AVAILABLE_APK_URL)
                 prefs.remove(Keys.AVAILABLE_APK_NAME)
                 prefs.remove(Keys.AVAILABLE_RELEASE_NOTES)
+                prefs.remove(Keys.AVAILABLE_APK_SHA256)
             } else {
                 prefs[Keys.AVAILABLE_VERSION] = update.versionName
                 prefs[Keys.AVAILABLE_RELEASE_URL] = update.releasePageUrl
@@ -68,6 +70,9 @@ class UpdatePreferencesDataStore(
                 val notes = update.releaseNotes
                 if (notes.isNullOrBlank()) prefs.remove(Keys.AVAILABLE_RELEASE_NOTES)
                 else prefs[Keys.AVAILABLE_RELEASE_NOTES] = notes
+                val sha256 = update.apkSha256?.takeIf { it.isNotBlank() }
+                if (sha256 == null) prefs.remove(Keys.AVAILABLE_APK_SHA256)
+                else prefs[Keys.AVAILABLE_APK_SHA256] = sha256
             }
         }
     }
@@ -81,6 +86,7 @@ class UpdatePreferencesDataStore(
         val AVAILABLE_APK_URL = stringPreferencesKey("available_apk_url")
         val AVAILABLE_APK_NAME = stringPreferencesKey("available_apk_name")
         val AVAILABLE_RELEASE_NOTES = stringPreferencesKey("available_release_notes")
+        val AVAILABLE_APK_SHA256 = stringPreferencesKey("available_apk_sha256")
     }
 
     companion object {
