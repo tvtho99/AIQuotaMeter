@@ -68,6 +68,9 @@
     <string name="home_account_selector_placeholder">Chưa có tài khoản</string>
     <string name="home_display_mode_single">Chế độ 1 tài khoản</string>
     <string name="home_display_mode_provider">Tất cả tài khoản theo nhà cung cấp</string>
+    <string name="home_jump_account">Đi tới tài khoản</string>
+    <string name="home_search_account">Tìm theo tên tài khoản</string>
+    <string name="home_no_matching_accounts">Không có tài khoản phù hợp</string>
     <string name="home_provider_selector">Chọn nhà cung cấp</string>
     <string name="home_provider_account_count_one">1 tài khoản</string>
     <string name="home_provider_account_count_format">%1$d tài khoản</string>

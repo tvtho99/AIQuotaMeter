@@ -68,6 +68,9 @@
     <string name="home_account_selector_placeholder">未连接账号</string>
     <string name="home_display_mode_single">单账号视图</string>
     <string name="home_display_mode_provider">按供应商查看全部账号</string>
+    <string name="home_jump_account">跳转到账号</string>
+    <string name="home_search_account">按账号名称搜索</string>
+    <string name="home_no_matching_accounts">没有匹配的账号</string>
     <string name="home_provider_selector">选择供应商</string>
     <string name="home_provider_account_count_one">1 个账号</string>
     <string name="home_provider_account_count_format">%1$d 个账号</string>

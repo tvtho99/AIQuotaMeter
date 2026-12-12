@@ -5,6 +5,9 @@ import android.content.ComponentName
 import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -51,6 +54,43 @@ class HomeDisplayModeUiTest {
     val composeRule = createComposeRule()
 
     private val fixedNow = Instant.parse("2026-05-23T12:00:00Z")
+
+    @Test
+    fun `search jumps to the last provider account without changing the default`() {
+        val state = providerModeState()
+        val overview = checkNotNull(state.providerOverview)
+        val accounts = (1..60).map { number ->
+            overview.accounts.first().copy(
+                localAccountId = LocalAccountId("ag-$number"),
+                displayName = "Team $number",
+                isDefault = number == 1,
+            )
+        }
+        composeRule.setContent {
+            QuotaMeterTheme {
+                HomeScreen(
+                    uiState = state.copy(
+                        providerOverview = overview.copy(accounts = accounts, accountCount = accounts.size),
+                    ),
+                    onAccountSelected = { _, _ -> error("Navigation must preserve the default") },
+                    nowProvider = { fixedNow },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(homeProviderAccountToggleTag("ag-1")).performClick()
+        composeRule.onNodeWithText("Jump to account").performClick()
+        val search = composeRule.onNode(hasSetTextAction())
+        search.performTextInput("missing")
+        composeRule.onNodeWithText("No matching accounts").assertIsDisplayed()
+        search.performTextReplacement("  tEAm 60 ")
+        composeRule.onNodeWithText("Team 60").performClick()
+        search.assertDoesNotExist()
+        composeRule.onNodeWithTag(homeProviderAccountCardTag("ag-60")).assertIsDisplayed()
+        composeRule.onNodeWithText("Jump to account").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Team 1").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Default").assertIsDisplayed()
+    }
 
     @Test
     fun `tapping mode switcher emits provider accounts mode callback`() {

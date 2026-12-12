@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,29 +57,42 @@ internal fun HomeProviderOverviewContent(
     manualRefreshSuccessCount: Int,
     onReloginAccount: (ProviderId, LocalAccountId, String?) -> Unit,
     nowProvider: () -> Instant = Instant::now,
+    header: @Composable () -> Unit = {},
 ) {
     var showResetCountdown by rememberSaveable { mutableStateOf(true) }
     var collapsedAccountIds by rememberSaveable(stateSaver = AccountIdSetSaver) {
         mutableStateOf(emptySet())
     }
-    val hasAnyVisibleResetAt = overview.accounts.any { account ->
-        account.localAccountId.value !in collapsedAccountIds &&
-            account.quotaCards.any { it.resetAt != null }
-    }
-    val countdownNow = rememberCountdownNow(
-        enabled = showResetCountdown,
-        shouldTick = hasAnyVisibleResetAt,
-        nowProvider = nowProvider,
-    )
-
-    HomeProviderHeroCard(
-        overview = overview,
-        manualRefreshSuccessCount = manualRefreshSuccessCount,
-    )
-    if (overview.accounts.isEmpty()) {
-        HomeProviderEmptyCard()
-    } else {
-        overview.accounts.forEach { account ->
+    val countdownNow = providerCountdown(overview, collapsedAccountIds, showResetCountdown, nowProvider)
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val spacing = QuotaMeterSpacing.lg
+    val accounts = overview.accounts
+    LazyColumn(
+        state = listState,
+        contentPadding = providerListPadding(),
+        verticalArrangement = Arrangement.spacedBy(spacing),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+                header()
+                HomeProviderHeroCard(overview, manualRefreshSuccessCount)
+            }
+        }
+        if (accounts.isEmpty()) item { HomeProviderEmptyCard() }
+        if (accounts.size > 1) {
+            stickyHeader(key = "picker") {
+                HomeAccountJumpMenu(accounts) { account ->
+                    collapsedAccountIds -= account.localAccountId.value
+                    // The overview and pinned picker precede the account rows.
+                    val target = 2 + accounts.indexOfFirst { it.localAccountId == account.localAccountId }
+                    val pickerHeight = listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.key == "picker" }?.size ?: 0
+                    scope.launch { listState.animateScrollToItem(target, -pickerHeight) }
+                }
+            }
+        }
+        items(accounts, key = { "account:${it.localAccountId.value}" }) { account ->
             val accountId = account.localAccountId.value
             val isCollapsed = accountId in collapsedAccountIds
             HomeProviderAccountCard(
@@ -96,6 +114,28 @@ internal fun HomeProviderOverviewContent(
         }
     }
 }
+
+private fun providerListPadding() = PaddingValues(
+    start = QuotaMeterSpacing.xl,
+    end = QuotaMeterSpacing.xl,
+    top = QuotaMeterSpacing.xxl,
+    bottom = QuotaMeterSpacing.xxl + QuotaMeterSpacing.bottomNavigationClearance,
+)
+
+@Composable
+private fun providerCountdown(
+    overview: HomeProviderOverviewUi,
+    collapsedAccountIds: Set<String>,
+    showResetCountdown: Boolean,
+    nowProvider: () -> Instant,
+) = rememberCountdownNow(
+    enabled = showResetCountdown,
+    shouldTick = overview.accounts.any { account ->
+        account.localAccountId.value !in collapsedAccountIds &&
+            account.quotaCards.any { it.resetAt != null }
+    },
+    nowProvider = nowProvider,
+)
 
 @Composable
 private fun HomeProviderHeroCard(

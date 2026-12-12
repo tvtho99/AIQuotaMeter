@@ -68,6 +68,9 @@
     <string name="home_account_selector_placeholder">No account</string>
     <string name="home_display_mode_single">Single account view</string>
     <string name="home_display_mode_provider">All accounts by provider</string>
+    <string name="home_jump_account">Jump to account</string>
+    <string name="home_search_account">Search by account name</string>
+    <string name="home_no_matching_accounts">No matching accounts</string>
     <string name="home_provider_selector">Choose provider</string>
     <string name="home_provider_account_count_one">1 account</string>
     <string name="home_provider_account_count_format">%1$d accounts</string>
