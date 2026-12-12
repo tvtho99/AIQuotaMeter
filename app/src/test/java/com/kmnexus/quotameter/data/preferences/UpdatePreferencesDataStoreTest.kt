@@ -41,10 +41,12 @@ class UpdatePreferencesDataStoreTest {
 
     @Test fun `persists and clears available update`() = runTest {
         val subject = store("update-available.preferences_pb")
-        val info = AppUpdateInfo("1.4.0", "https://r/page", "https://r/app.apk", "app.apk", "## notes")
+        val sha = "f".repeat(64)
+        val info = AppUpdateInfo("1.4.0", "https://r/page", "https://r/app.apk", "app.apk", "## notes", sha)
         subject.setAvailableUpdate(info)
         assertEquals(info, subject.preferences().availableUpdate)
         assertEquals("## notes", subject.preferences().availableUpdate?.releaseNotes)
+        assertEquals(sha, subject.preferences().availableUpdate?.apkSha256)
         subject.setAvailableUpdate(null)
         assertNull(subject.preferences().availableUpdate)
     }

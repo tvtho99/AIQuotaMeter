@@ -1019,6 +1019,34 @@ class SettingsViewModelTest {
         assertFalse(model.uiState.value.update.installRequested)
     }
 
+    @Test
+    fun `incompatible debug build prevents enqueueing download and reports incompatible status`() = runTest {
+        val downloader = RecordingAppUpdateDownloadUseCase().apply {
+            status = ApkStatus.IncompatibleBuild
+        }
+        val model = SettingsViewModel(
+            appUpdateChecker = ImmediateAppUpdateCheckUseCase(AppUpdateCheckResult.UpdateAvailable(appUpdateInfo())),
+            appUpdateDownloader = downloader,
+            currentVersionName = "1.0.3-debug",
+        )
+        model.checkAtLaunch()
+        runCurrent()
+        model.inspectPendingUpdate()
+        runCurrent()
+        assertEquals(ApkStatus.IncompatibleBuild, model.uiState.value.update.apk)
+        assertEquals(
+            R.string.settings_update_status_debug_build_incompatible,
+            model.uiState.value.update.statusLabelResId,
+        )
+
+        model.downloadPendingUpdate()
+        runCurrent()
+
+        assertTrue(downloader.requests.isEmpty())
+        assertFalse(model.uiState.value.update.installRequested)
+        assertEquals(ApkStatus.IncompatibleBuild, model.uiState.value.update.apk)
+    }
+
     private class RecordingAppUpdateDownloadUseCase : AppUpdateDownloadUseCase {
         var status: ApkStatus = ApkStatus.Missing
         override suspend fun status(update: AppUpdateInfo) = status

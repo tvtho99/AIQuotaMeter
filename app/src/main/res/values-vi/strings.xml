@@ -406,6 +406,7 @@
     <string name="settings_update_status_failed">Hiện không thể kiểm tra cập nhật.</string>
     <string name="settings_update_status_downloading">Đang tải…</string>
     <string name="settings_update_status_download_failed">Không thể tải hoặc xác minh APK. Hãy thử lại.</string>
+    <string name="settings_update_status_debug_build_incompatible">Bản debug không thể cập nhật trực tiếp bằng APK phát hành. Hãy gỡ bản debug rồi cài bản release từ GitHub.</string>
     <string name="settings_update_dialog_title">Có bản cập nhật mới</string>
     <string name="settings_update_dialog_message">Đã có QuotaMeter %1$s. Cập nhật ngay?</string>
     <string name="settings_update_dialog_download">Tải và cài đặt</string>

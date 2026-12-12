@@ -406,6 +406,7 @@
     <string name="settings_update_status_failed">Could not check for updates right now.</string>
     <string name="settings_update_status_downloading">Downloading…</string>
     <string name="settings_update_status_download_failed">Download or APK verification failed. Try again.</string>
+    <string name="settings_update_status_debug_build_incompatible">Debug builds cannot install release updates directly. Uninstall the debug build and install the release APK from GitHub.</string>
     <string name="settings_update_dialog_title">Update available</string>
     <string name="settings_update_dialog_message">QuotaMeter %1$s is available. Update now?</string>
     <string name="settings_update_dialog_download">Download and install</string>

@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Optional release version override (e.g. 1.0.2 or v1.0.2)'
+        description: 'Optional release version override (e.g. 1.0.4 or v1.0.4)'
         required: false
         default: ''
         type: string
@@ -54,23 +54,19 @@ jobs:
             INPUT_TRIMMED="${INPUT_TRIMMED#V}"
             if [[ -n "$INPUT_TRIMMED" ]]; then
               if [[ ! "$INPUT_TRIMMED" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]; then
-                echo "::error::Invalid version input '${INPUT_TRIMMED}'. Expected semver like 1.0.2 or v1.0.2."
+                echo "::error::Invalid version input '${INPUT_TRIMMED}'. Expected semver like 1.0.4 or v1.0.4."
                 exit 1
               fi
               VERSION="$INPUT_TRIMMED"
-              TAG="v${VERSION}"
-              SHOULD_RELEASE="true"
             else
-              GIT_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
-              GIT_VER="${GIT_TAG#v}"
-              if [[ -n "$GIT_VER" ]] && [[ "$(printf '%s\n%s\n' "$BASE_VERSION" "$GIT_VER" | sort -V | tail -n1)" == "$GIT_VER" ]]; then
-                TAG="$GIT_TAG"
-              else
-                TAG="v${BASE_VERSION}"
-              fi
-              VERSION="${TAG#v}"
-              SHOULD_RELEASE="true"
+              VERSION="${BASE_VERSION}"
             fi
+            TAG="v${VERSION}"
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+              echo "::error::Tag ${TAG} already exists. Refusing to overwrite an existing release; bump app.versionName in gradle.properties or pass a new version input."
+              exit 1
+            fi
+            SHOULD_RELEASE="true"
           elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             TAG="${GITHUB_REF_NAME}"
             VERSION="${TAG#v}"
@@ -261,7 +257,7 @@ jobs:
           ANTIGRAVITY_OAUTH_CLIENT_SECRET: ${{ secrets.ANTIGRAVITY_OAUTH_CLIENT_SECRET }}
           RELEASE_VERSION: ${{ needs.resolve.outputs.version }}
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8"
-        run: ./gradlew assembleRelease -Papp.versionName="${RELEASE_VERSION}" --no-daemon --stacktrace
+        run: ./gradlew assembleRelease -Prelease.versionName="${RELEASE_VERSION}" -Papp.versionName="${RELEASE_VERSION}" --no-daemon --stacktrace
 
       # ── 11. 定位并重命名 APK（生成 SHA-256 校验和）────────────────────────
       - name: Locate and rename APK
@@ -290,10 +286,20 @@ jobs:
           BUILD_TOOLS=$(ls "${ANDROID_SDK_ROOT}/build-tools/" | sort -V | tail -1)
           "${ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS}/apksigner" verify --verbose "${APK_PATH}"
 
+          sha256sum -c "${APK_PATH}.sha256"
+
+          CORE_VERSION="${RELEASE_VERSION%%-*}"
+          IFS='.' read -r MAJ MIN PAT <<< "$CORE_VERSION"
+          EXPECTED_VERSION_CODE=$((10#${MAJ:-0} * 10000 + 10#${MIN:-0} * 100 + 10#${PAT:-0}))
+
           BADGING=$("${ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS}/aapt2" dump badging "${APK_PATH}")
           echo "$BADGING" | grep -E "^package:"
           if ! echo "$BADGING" | grep -q "versionName='${RELEASE_VERSION}'"; then
             echo "::error::APK versionName does not match expected '${RELEASE_VERSION}'."
+            exit 1
+          fi
+          if ! echo "$BADGING" | grep -q "versionCode='${EXPECTED_VERSION_CODE}'"; then
+            echo "::error::APK versionCode does not match expected '${EXPECTED_VERSION_CODE}'."
             exit 1
           fi
 

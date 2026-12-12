@@ -33,6 +33,11 @@ fun packVersionCode(version: String): Int =
             (parts.getOrNull(2)?.toIntOrNull() ?: 0)
     }
 
+val explicitReleaseVersionName = (findProperty("release.versionName") as String?)
+    ?.trim()
+    ?.removePrefix("v")
+    ?.removePrefix("V")
+    ?.ifBlank { null }
 val baseVersionName = (findProperty("app.versionName") as String?)
     ?.trim()
     ?.removePrefix("v")
@@ -49,6 +54,7 @@ val gitTagName = refTagName.ifBlank {
 }
 val gitTagCode = packVersionCode(gitTagName)
 val appVersionName = when {
+    explicitReleaseVersionName != null -> explicitReleaseVersionName
     gitTagName.isBlank() -> baseVersionName
     gitTagCode > baseVersionCode -> gitTagName
     gitTagCode == baseVersionCode && (refTagName.isNotBlank() || !gitTagName.contains("-")) -> gitTagName

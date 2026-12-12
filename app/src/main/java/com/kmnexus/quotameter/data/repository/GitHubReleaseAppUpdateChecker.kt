@@ -56,7 +56,7 @@ class GitHubReleaseAppUpdateChecker(
             val safeName = validatedApkFileName(asset.name) ?: return@firstNotNullOfOrNull null
             val safeUrl = validatedTrustedUrl(asset.browserDownloadUrl, ALLOWED_DOWNLOAD_HOSTS)
                 ?: return@firstNotNullOfOrNull null
-            safeName to safeUrl
+            Triple(safeName, safeUrl, normalizedSha256Digest(asset.digest))
         } ?: return AppUpdateCheckResult.NoApkAsset
 
         val safeReleasePageUrl = release.htmlUrl
@@ -70,6 +70,7 @@ class GitHubReleaseAppUpdateChecker(
                 apkDownloadUrl = apkAsset.second,
                 apkFileName = apkAsset.first,
                 releaseNotes = release.body?.takeIf { it.isNotBlank() },
+                apkSha256 = apkAsset.third,
             ),
         )
     }
@@ -87,6 +88,7 @@ class GitHubReleaseAppUpdateChecker(
     private data class GitHubReleaseAssetDto(
         val name: String = "",
         @SerialName("browser_download_url") val browserDownloadUrl: String = "",
+        val digest: String? = null,
     )
 
     private companion object {
@@ -102,6 +104,12 @@ class GitHubReleaseAppUpdateChecker(
             "release-assets.githubusercontent.com",
         )
         val SAFE_APK_FILENAME = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.apk$", RegexOption.IGNORE_CASE)
+        val SHA256_DIGEST = Regex("^sha256:([0-9a-fA-F]{64})$", RegexOption.IGNORE_CASE)
+
+        fun normalizedSha256Digest(rawDigest: String?): String? {
+            val match = rawDigest?.trim()?.let { SHA256_DIGEST.matchEntire(it) } ?: return null
+            return match.groupValues[1].lowercase(Locale.ROOT)
+        }
 
         fun validatedTrustedUrl(rawUrl: String, allowedHosts: Set<String>): String? {
             val parsed = rawUrl.trim().toHttpUrlOrNull()

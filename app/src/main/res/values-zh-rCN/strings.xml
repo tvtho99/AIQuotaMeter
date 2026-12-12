@@ -406,6 +406,7 @@
     <string name="settings_update_status_failed">暂时无法检查更新。</string>
     <string name="settings_update_status_downloading">正在下载…</string>
     <string name="settings_update_status_download_failed">下载或验证 APK 失败，请重试。</string>
+    <string name="settings_update_status_debug_build_incompatible">调试版无法直接安装正式版更新。请卸载调试版后从 GitHub 安装正式版 APK。</string>
     <string name="settings_update_dialog_title">发现新版本</string>
     <string name="settings_update_dialog_message">QuotaMeter %1$s 已发布。现在更新吗？</string>
     <string name="settings_update_dialog_download">下载并安装</string>

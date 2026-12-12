@@ -62,20 +62,22 @@ internal fun UpdatePrompt(model: SettingsViewModel, fromNotification: Boolean) {
         val ready = update.apk as? ApkStatus.Ready ?: return@LaunchedEffect
         if (!update.installRequested) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            model.consumeInstallRequest()
             installFailed = runCatching {
                 if (context.packageManager.canRequestPackageInstalls()) {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(ready.contentUri.toUri(), "application/vnd.android.package-archive")
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                    )
+                    val installIntent = Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(ready.contentUri.toUri(), "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    if (context !is android.app.Activity) {
+                        installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(installIntent)
                 } else {
                     permission.launch(
                         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()),
                     )
                 }
             }.isFailure
+            model.consumeInstallRequest()
         }
     }
     UpdateDialog(
@@ -109,11 +111,7 @@ private fun UpdateDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.settings_update_dialog_message, info.versionName))
-                val error = when {
-                    installFailed -> R.string.settings_update_install_failed
-                    update.apk == ApkStatus.Failed -> R.string.settings_update_status_download_failed
-                    else -> null
-                }
+                val error = updateDialogErrorResId(update, installFailed)
                 if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
                 if (!info.releaseNotes.isNullOrBlank()) {
                     Spacer(Modifier.height(QuotaMeterSpacing.sm))
@@ -123,7 +121,7 @@ private fun UpdateDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = update.apk != null && update.apk != ApkStatus.Downloading && !update.installRequested,
+                enabled = isUpdateConfirmEnabled(update),
                 onClick = onConfirm,
             ) { Text(stringResource(action)) }
         },
@@ -134,3 +132,17 @@ private fun UpdateDialog(
         },
     )
 }
+
+private fun updateDialogErrorResId(update: SettingsUpdateUi, installFailed: Boolean): Int? =
+    when {
+        installFailed -> R.string.settings_update_install_failed
+        update.apk == ApkStatus.IncompatibleBuild -> R.string.settings_update_status_debug_build_incompatible
+        update.apk == ApkStatus.Failed -> R.string.settings_update_status_download_failed
+        else -> null
+    }
+
+private fun isUpdateConfirmEnabled(update: SettingsUpdateUi): Boolean =
+    update.apk != null &&
+        update.apk != ApkStatus.Downloading &&
+        update.apk != ApkStatus.IncompatibleBuild &&
+        !update.installRequested
