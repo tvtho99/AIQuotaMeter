@@ -168,13 +168,7 @@ fun HomeScreen(
             )
         },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xxl),
-            verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.lg),
-        ) {
+        val header: @Composable () -> Unit = {
             HomeHeader(
                 uiState = uiState,
                 onRefreshClick = onRefreshClick,
@@ -185,11 +179,33 @@ fun HomeScreen(
                 onDisplayModeSelected = onDisplayModeSelected,
                 onProviderSelected = onProviderSelected,
             )
+        }
+        val overview = uiState.providerOverview
+        if (uiState.displayMode == HomeDisplayMode.ProviderAccounts &&
+            uiState.contentStatus != HomeContentStatus.Unauthenticated && overview != null
+        ) {
+            androidx.compose.runtime.key(overview.providerId) {
+                HomeProviderOverviewContent(
+                    overview = overview,
+                    manualRefreshSuccessCount = uiState.manualRefreshSuccessCount,
+                    onReloginAccount = onReloginAccount,
+                    nowProvider = nowProvider,
+                    header = header,
+                )
+            }
+            return@PullToRefreshBox
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xxl),
+            verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.lg),
+        ) {
+            header()
             HomeBodyContent(
                 uiState = uiState,
                 onLoginClick = onLoginClick,
-                onReloginAccount = onReloginAccount,
-                nowProvider = nowProvider,
             )
             Spacer(modifier = Modifier.height(QuotaMeterSpacing.bottomNavigationClearance))
         }
@@ -244,8 +260,6 @@ private fun HomeControlBar(
 private fun HomeBodyContent(
     uiState: HomeUiState,
     onLoginClick: () -> Unit,
-    onReloginAccount: (ProviderId, LocalAccountId, String?) -> Unit,
-    nowProvider: () -> Instant,
 ) {
     when {
         uiState.contentStatus == HomeContentStatus.Unauthenticated -> {
@@ -255,14 +269,7 @@ private fun HomeBodyContent(
             )
         }
         uiState.displayMode == HomeDisplayMode.ProviderAccounts -> {
-            val overview = uiState.providerOverview
             when {
-                overview != null -> HomeProviderOverviewContent(
-                    overview = overview,
-                    manualRefreshSuccessCount = uiState.manualRefreshSuccessCount,
-                    onReloginAccount = onReloginAccount,
-                    nowProvider = nowProvider,
-                )
                 uiState.isRefreshing ||
                     uiState.contentStatus == HomeContentStatus.Loading ||
                     uiState.selectedProviderId != null -> HomeLoadingCard(
