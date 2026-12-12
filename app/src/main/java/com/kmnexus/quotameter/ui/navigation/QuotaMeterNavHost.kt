@@ -123,6 +123,8 @@ import com.kmnexus.quotameter.app.NotificationWindowChoicesLoader
 import com.kmnexus.quotameter.ui.settings.InMemoryNotificationPreferenceStore
 import com.kmnexus.quotameter.ui.settings.InMemoryRetentionPreferenceStore
 import com.kmnexus.quotameter.ui.settings.SettingsRoute
+import com.kmnexus.quotameter.ui.settings.SettingsViewModel
+import com.kmnexus.quotameter.ui.settings.UpdatePrompt
 import com.kmnexus.quotameter.ui.settings.SettingsDiagnosticsReader
 import com.kmnexus.quotameter.ui.settings.DefaultSettingsDiagnosticsReader
 
@@ -167,6 +169,31 @@ fun QuotaMeterNavHost(
     updatePreferenceStore: UpdatePreferenceStore = NoopUpdatePreferenceStore,
     launchDestinationValue: String? = null,
 ) {
+    val settingsContext = LocalContext.current.applicationContext
+    val settingsModel: SettingsViewModel = viewModel(
+        factory = SettingsViewModel.factory(
+            accountListUseCase = accountListUseCase,
+            retentionPreferenceStore = retentionPreferenceStore,
+            notificationPreferenceStore = notificationPreferenceStore,
+            backgroundRefreshStatusReader = backgroundRefreshStatusReader,
+            diagnosticsReader = settingsDiagnosticsReader,
+            quotaHistoryClearUseCase = quotaHistoryClearUseCase,
+            appUpdateChecker = appUpdateChecker,
+            appUpdateDownloader = appUpdateDownloader,
+            backgroundRefreshScheduler = { minutes ->
+                RefreshWorkScheduler.from(settingsContext).applyIntervalMinutes(minutes)
+            },
+            notificationWindowChoicesLoader = notificationWindowChoicesLoader,
+            currencyPreferenceStore = currencyPreferenceStore,
+            appearancePreferenceStore = appearancePreferenceStore,
+            updatePreferenceStore = updatePreferenceStore,
+            updateCheckScheduler = { enabled ->
+                UpdateCheckWorkScheduler.from(settingsContext).setAutoCheckEnabled(enabled)
+            },
+        ),
+    )
+    UpdatePrompt(settingsModel, launchDestinationValue == QuotaMeterLaunchDestination.SettingsUpdate.value)
+
     val tabs = QuotaMeterRoute.bottomTabs
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: QuotaMeterRoute.Home.route
@@ -598,33 +625,11 @@ fun QuotaMeterNavHost(
                 }
             }
             composable(QuotaMeterRoute.Settings.route) {
-                val settingsContext = LocalContext.current
                 QuotaMeterDestination(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = innerPadding,
                 ) {
-                    SettingsRoute(
-                        accountListUseCase = accountListUseCase,
-                        retentionPreferenceStore = retentionPreferenceStore,
-                        notificationPreferenceStore = notificationPreferenceStore,
-                        backgroundRefreshStatusReader = backgroundRefreshStatusReader,
-                        diagnosticsReader = settingsDiagnosticsReader,
-                        quotaHistoryClearUseCase = quotaHistoryClearUseCase,
-                        appUpdateChecker = appUpdateChecker,
-                        appUpdateDownloader = appUpdateDownloader,
-                        backgroundRefreshScheduler = { minutes ->
-                            RefreshWorkScheduler.from(settingsContext).applyIntervalMinutes(minutes)
-                        },
-                        notificationWindowChoicesLoader = notificationWindowChoicesLoader,
-                        currencyPreferenceStore = currencyPreferenceStore,
-                        appearancePreferenceStore = appearancePreferenceStore,
-                        updatePreferenceStore = updatePreferenceStore,
-                        updateCheckScheduler = { enabled ->
-                            UpdateCheckWorkScheduler.from(settingsContext).setAutoCheckEnabled(enabled)
-                        },
-                        openUpdateDialogOnLaunch =
-                            launchDestinationValue == QuotaMeterLaunchDestination.SettingsUpdate.value,
-                    )
+                    SettingsRoute(viewModel = settingsModel)
                 }
             }
             composable(QuotaMeterRoute.AddAccount.route) {

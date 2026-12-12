@@ -75,6 +75,27 @@ class UpdateCheckOutcomeTest {
         assertEquals(UpdateCheckOutcome.Retry, UpdateCheckOutcome.run(deps))
     }
 
+    @Test fun `startup prompts even for an already notified release`() = runTest {
+        val deps = FakeDeps(UpdatePreferences(lastNotifiedVersionName = info.versionName),
+            AppUpdateCheckResult.UpdateAvailable(info))
+        assertEquals(info, startupUpdate(deps.store, deps.appUpdateCheck, "1.0.0"))
+        assertEquals(info, deps.store.savedAvailable)
+    }
+
+    @Test fun `startup respects disabled checks and clears obsolete releases`() = runTest {
+        val disabled = FakeDeps(UpdatePreferences(autoCheckEnabled = false))
+        assertNull(startupUpdate(disabled.store, AppUpdateCheckUseCase { throw AssertionError() }, "1.0.0"))
+        val latest = FakeDeps(UpdatePreferences(availableUpdate = info))
+        assertNull(startupUpdate(latest.store, latest.appUpdateCheck, "1.4.0"))
+        assertTrue(latest.store.clearedAvailable)
+    }
+
+    @Test fun `offline startup only restores newer cached releases`() = runTest {
+        val deps = FakeDeps(UpdatePreferences(availableUpdate = info), throwOnCheck = true)
+        assertEquals(info, startupUpdate(deps.store, deps.appUpdateCheck, "1.0.0"))
+        assertNull(startupUpdate(deps.store, deps.appUpdateCheck, "1.4.0"))
+    }
+
     private class RecordingStore(private val initial: UpdatePreferences) : UpdatePreferenceStore {
         var savedAvailable: AppUpdateInfo? = null
         var clearedAvailable = false

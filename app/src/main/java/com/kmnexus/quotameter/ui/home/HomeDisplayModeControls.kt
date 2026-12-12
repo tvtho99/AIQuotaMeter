@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -50,7 +51,6 @@ import com.kmnexus.quotameter.ui.motion.rememberQuotaMeterAnimatorsEnabled
 import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
-import java.util.Locale
 
 internal const val HOME_DISPLAY_MODE_SINGLE_TAG = "home_display_mode_single"
 internal const val HOME_DISPLAY_MODE_PROVIDER_TAG = "home_display_mode_provider"
@@ -202,7 +202,7 @@ internal fun HomeProviderSelector(
         ) {
             HomeAccountAvatarBadge(
                 providerIconResId = selectedChoice.providerIconResId,
-                avatarInitial = selectedChoice.displayName.take(1).uppercase(Locale.getDefault()),
+                avatarInitial = selectedChoice.displayName.take(1).uppercase(LocalLocale.current.platformLocale),
                 avatarColorKey = selectedChoice.providerId.value,
                 size = SELECTOR_AVATAR_SIZE_DP.dp,
                 iconSize = SELECTOR_ICON_SIZE_DP.dp,
@@ -273,7 +273,7 @@ private fun HomeProviderDropdownRow(
     ) {
         HomeAccountAvatarBadge(
             providerIconResId = choice.providerIconResId,
-            avatarInitial = choice.displayName.take(1).uppercase(Locale.getDefault()),
+            avatarInitial = choice.displayName.take(1).uppercase(LocalLocale.current.platformLocale),
             avatarColorKey = choice.providerId.value,
             size = SELECTOR_DROPDOWN_AVATAR_DP.dp,
             iconSize = SELECTOR_DROPDOWN_ICON_DP.dp,

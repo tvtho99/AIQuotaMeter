@@ -5,7 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLocale
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import java.time.Duration
 import java.time.Instant
@@ -22,8 +22,7 @@ internal const val RESET_COUNTDOWN_UNAVAILABLE = "--:--:--"
 
 @Composable
 internal fun formattedInstant(instant: Instant): String {
-    val locales = LocalConfiguration.current.locales
-    val locale = (if (!locales.isEmpty) locales[0] else null) ?: Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val zoneId = ZoneId.systemDefault()
     return remember(instant, locale, zoneId) {
         val pattern = DateFormat.getBestDateTimePattern(locale, "yMdjm")

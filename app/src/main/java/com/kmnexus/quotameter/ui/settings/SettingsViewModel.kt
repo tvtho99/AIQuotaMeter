@@ -36,6 +36,8 @@ import com.kmnexus.quotameter.domain.settings.QuotaHistoryClearUseCase
 import com.kmnexus.quotameter.domain.settings.RetentionPreference
 import com.kmnexus.quotameter.domain.settings.RetentionPreferenceStore
 import com.kmnexus.quotameter.ui.quota.quotaWindowLabelRes
+import com.kmnexus.quotameter.domain.update.ApkStatus
+import com.kmnexus.quotameter.update.startupUpdate
 import com.kmnexus.quotameter.domain.update.AppUpdateCheckResult
 import com.kmnexus.quotameter.domain.update.AppUpdateCheckUseCase
 import com.kmnexus.quotameter.domain.update.AppUpdateDownloadResult
@@ -215,6 +217,8 @@ data class SettingsUpdateUi(
     val isChecking: Boolean = false,
     @get:StringRes val statusLabelResId: Int? = null,
     val pendingUpdate: AppUpdateInfo? = null,
+    val apk: ApkStatus? = null,
+    val installRequested: Boolean = false,
     val autoCheckEnabled: Boolean = true,
     val notifyOnUpdateEnabled: Boolean = true,
     val availableUpdate: AppUpdateInfo? = null,
@@ -380,7 +384,8 @@ class SettingsViewModel(
     private var notificationPreferenceWritesCommitted = 0
     private var notificationPreferencesLoaded = false
     private var latestNotificationPreferences = NotificationPreferences()
-    private var isDownloadingUpdate = false
+    private var startupChecked = false
+    private var updateJob: kotlinx.coroutines.Job? = null
 
     private var retentionStoreWriteVersion = 0
     private var currencyStoreWriteVersion = 0
@@ -849,7 +854,19 @@ class SettingsViewModel(
         }
     }
 
+    fun checkAtLaunch() {
+        if (startupChecked) return
+        startupChecked = true
+        updateJob = viewModelScope.launch {
+            val info = startupUpdate(updatePreferenceStore, appUpdateChecker, currentVersionName)
+            updatePrefsStoreWriteVersion++
+            update { state -> state.copy(update = state.update.copy(availableUpdate = info)) }
+            if (info != null) presentUpdate(info)
+        }
+    }
+
     fun checkForUpdates() {
+        updateJob?.cancel()
         if (_uiState.value.update.isChecking) return
         update { state ->
             state.copy(
@@ -884,12 +901,19 @@ class SettingsViewModel(
     }
 
     fun dismissPendingUpdate() {
+        updateJob?.cancel()
         update { state ->
-            state.copy(update = state.update.copy(pendingUpdate = null))
+            state.copy(update = state.update.copy(
+                pendingUpdate = null,
+                apk = null,
+                installRequested = false,
+                statusLabelResId = R.string.settings_update_status_update_available,
+            ))
         }
     }
 
     fun setAutoCheckUpdates(enabled: Boolean) {
+        if (!enabled) updateJob?.cancel()
         updatePrefsStoreWriteVersion += 1
         update { state -> state.copy(update = state.update.copy(autoCheckEnabled = enabled)) }
         updateCheckScheduler.setAutoCheckEnabled(enabled)
@@ -918,30 +942,59 @@ class SettingsViewModel(
                 update { state -> state.copy(update = state.update.copy(availableUpdate = null)) }
                 return@launch
             }
-            update { state ->
-                state.copy(update = state.update.copy(pendingUpdate = available))
-            }
+            presentUpdate(available)
         }
     }
 
+    private fun presentUpdate(info: AppUpdateInfo) {
+        update { state -> state.copy(update = state.update.copy(pendingUpdate = info, apk = null)) }
+    }
+
+    fun inspectPendingUpdate() = trackDownload(start = false)
+
     fun downloadPendingUpdate() {
-        if (isDownloadingUpdate) return
-        val pendingUpdate = _uiState.value.update.pendingUpdate ?: return
-        isDownloadingUpdate = true
-        viewModelScope.launch {
-            try {
-                val result = suspendRunCatching {
-                    appUpdateDownloader.download(pendingUpdate)
-                }.getOrElse {
-                    AppUpdateDownloadResult.Failure("app_update_download_failed")
-                }
-                update { state ->
-                    state.copy(update = result.toSettingsUpdateUi(state.update))
-                }
-            } finally {
-                isDownloadingUpdate = false
-            }
+        if (_uiState.value.update.apk == ApkStatus.Downloading) return
+        trackDownload(start = true)
+    }
+
+    private fun publishApkStatus(status: ApkStatus, install: Boolean = false) {
+        val label = when (status) {
+            ApkStatus.Downloading -> R.string.settings_update_status_downloading
+            ApkStatus.Failed -> R.string.settings_update_status_download_failed
+            else -> R.string.settings_update_status_update_available
         }
+        update { state ->
+            state.copy(
+                update = state.update.copy(apk = status, installRequested = install, statusLabelResId = label),
+            )
+        }
+    }
+
+    private fun trackDownload(start: Boolean) {
+        val current = _uiState.value.update
+        val info = current.pendingUpdate ?: return
+        val allowDownload = start && current.apk !is ApkStatus.Ready
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            suspend fun inspect() = suspendRunCatching { appUpdateDownloader.status(info) }
+                .getOrDefault(ApkStatus.Failed)
+            if (allowDownload) publishApkStatus(ApkStatus.Downloading)
+            var status = inspect()
+            if (allowDownload && (status == ApkStatus.Missing || status == ApkStatus.Failed)) {
+                val result = suspendRunCatching { appUpdateDownloader.download(info) }.getOrNull()
+                status = if (result is AppUpdateDownloadResult.Enqueued) ApkStatus.Downloading else ApkStatus.Failed
+            }
+            while (status == ApkStatus.Downloading) {
+                publishApkStatus(status)
+                kotlinx.coroutines.delay(DOWNLOAD_POLL_MS)
+                status = inspect()
+            }
+            publishApkStatus(status, install = start && status is ApkStatus.Ready)
+        }
+    }
+
+    fun consumeInstallRequest() {
+        update { state -> state.copy(update = state.update.copy(installRequested = false)) }
     }
 
     fun buildDiagnosticsCopyModel(input: SettingsDiagnosticsInput): SettingsDiagnosticsCopyModel {
@@ -1165,20 +1218,6 @@ private fun AppUpdateCheckResult.toSettingsUpdateUi(previous: SettingsUpdateUi):
         )
     }
 
-private fun AppUpdateDownloadResult.toSettingsUpdateUi(previous: SettingsUpdateUi): SettingsUpdateUi =
-    when (this) {
-        is AppUpdateDownloadResult.Enqueued -> previous.copy(
-            isChecking = false,
-            statusLabelResId = R.string.settings_update_status_downloading,
-            pendingUpdate = null,
-        )
-        is AppUpdateDownloadResult.Failure -> previous.copy(
-            isChecking = false,
-            statusLabelResId = R.string.settings_update_status_download_failed,
-            pendingUpdate = null,
-        )
-    }
-
 private fun RetentionPreference.toSettingsRetentionOption(): SettingsRetentionOption =
     when (this) {
         RetentionPreference.SevenDays -> SettingsRetentionOption.SevenDays
@@ -1271,6 +1310,7 @@ internal class InMemoryBackgroundRefreshStatusReader : SettingsBackgroundRefresh
         SettingsBackgroundRefreshStatus.NoAttempts
 }
 
+private const val DOWNLOAD_POLL_MS = 1_000L
 private const val CAUTION_MIN = 2
 private const val CAUTION_MAX = 99
 private const val WARNING_MIN = 1

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -48,27 +47,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kmnexus.quotameter.R
-import com.kmnexus.quotameter.app.NotificationWindowChoicesLoader
 import com.kmnexus.quotameter.core.concurrency.suspendRunCatching
 import com.kmnexus.quotameter.core.i18n.AppLocaleController
-import com.kmnexus.quotameter.domain.account.AccountListUseCase
-import com.kmnexus.quotameter.domain.account.NoopAccountListUseCase
 import com.kmnexus.quotameter.domain.model.QuotaWindowId
-import com.kmnexus.quotameter.domain.currency.CurrencyPreferenceStore
-import com.kmnexus.quotameter.domain.settings.NotificationPreferenceStore
-import com.kmnexus.quotameter.domain.theme.AppearancePreferenceStore
 import com.kmnexus.quotameter.domain.theme.ThemeMode
-import com.kmnexus.quotameter.domain.settings.NoopQuotaHistoryClearUseCase
-import com.kmnexus.quotameter.domain.settings.QuotaHistoryClearUseCase
-import com.kmnexus.quotameter.domain.settings.RetentionPreferenceStore
-import com.kmnexus.quotameter.domain.update.AppUpdateCheckUseCase
-import com.kmnexus.quotameter.domain.update.AppUpdateDownloadUseCase
-import com.kmnexus.quotameter.domain.update.NoopAppUpdateCheckUseCase
-import com.kmnexus.quotameter.domain.update.NoopAppUpdateDownloadUseCase
-import com.kmnexus.quotameter.domain.update.NoopUpdatePreferenceStore
-import com.kmnexus.quotameter.domain.update.UpdatePreferenceStore
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
@@ -76,43 +59,7 @@ import com.kmnexus.quotameter.ui.theme.QuotaMeterTypography
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsRoute(
-    modifier: Modifier = Modifier,
-    accountListUseCase: AccountListUseCase = NoopAccountListUseCase,
-    retentionPreferenceStore: RetentionPreferenceStore = InMemoryRetentionPreferenceStore(),
-    notificationPreferenceStore: NotificationPreferenceStore = InMemoryNotificationPreferenceStore(),
-    backgroundRefreshStatusReader: SettingsBackgroundRefreshStatusReader = InMemoryBackgroundRefreshStatusReader(),
-    diagnosticsReader: SettingsDiagnosticsReader = DefaultSettingsDiagnosticsReader,
-    quotaHistoryClearUseCase: QuotaHistoryClearUseCase = NoopQuotaHistoryClearUseCase,
-    appUpdateChecker: AppUpdateCheckUseCase = NoopAppUpdateCheckUseCase,
-    appUpdateDownloader: AppUpdateDownloadUseCase = NoopAppUpdateDownloadUseCase,
-    backgroundRefreshScheduler: BackgroundRefreshScheduler = NoopBackgroundRefreshScheduler,
-    notificationWindowChoicesLoader: NotificationWindowChoicesLoader =
-        NotificationWindowChoicesLoader { _, _ -> emptyList() },
-    currencyPreferenceStore: CurrencyPreferenceStore = NoopCurrencyPreferenceStore,
-    appearancePreferenceStore: AppearancePreferenceStore = NoopAppearancePreferenceStore,
-    updatePreferenceStore: UpdatePreferenceStore = NoopUpdatePreferenceStore,
-    updateCheckScheduler: UpdateCheckScheduler = NoopUpdateCheckScheduler,
-    openUpdateDialogOnLaunch: Boolean = false,
-    viewModel: SettingsViewModel = viewModel(
-        factory = SettingsViewModel.factory(
-            accountListUseCase = accountListUseCase,
-            retentionPreferenceStore = retentionPreferenceStore,
-            notificationPreferenceStore = notificationPreferenceStore,
-            backgroundRefreshStatusReader = backgroundRefreshStatusReader,
-            diagnosticsReader = diagnosticsReader,
-            quotaHistoryClearUseCase = quotaHistoryClearUseCase,
-            appUpdateChecker = appUpdateChecker,
-            appUpdateDownloader = appUpdateDownloader,
-            backgroundRefreshScheduler = backgroundRefreshScheduler,
-            notificationWindowChoicesLoader = notificationWindowChoicesLoader,
-            currencyPreferenceStore = currencyPreferenceStore,
-            appearancePreferenceStore = appearancePreferenceStore,
-            updatePreferenceStore = updatePreferenceStore,
-            updateCheckScheduler = updateCheckScheduler,
-        ),
-    ),
-) {
+fun SettingsRoute(viewModel: SettingsViewModel, modifier: Modifier = Modifier) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val clipboardManager = context.getSystemService(ClipboardManager::class.java)
@@ -149,13 +96,6 @@ fun SettingsRoute(
     }
     LaunchedEffect(viewModel) {
         viewModel.loadSettings()
-    }
-    var updateDialogConsumed by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(openUpdateDialogOnLaunch) {
-        if (openUpdateDialogOnLaunch && !updateDialogConsumed) {
-            updateDialogConsumed = true
-            viewModel.showAvailableUpdateDialog()
-        }
     }
     fun requestPermissionOrEnable(target: SettingsNotificationPermissionTarget, requestedEnabled: Boolean) {
         if (
@@ -229,8 +169,6 @@ fun SettingsRoute(
             runCatching { context.startActivity(SettingsRepositoryLinkTarget.openIntent()) }
         },
         onAppUpdateCheckClick = viewModel::checkForUpdates,
-        onAppUpdateDismiss = viewModel::dismissPendingUpdate,
-        onAppUpdateDownloadClick = viewModel::downloadPendingUpdate,
         onAppUpdateAvailableClick = viewModel::showAvailableUpdateDialog,
         onAppUpdateAutoCheckChanged = viewModel::setAutoCheckUpdates,
         onAppUpdateNotifyChanged = viewModel::setNotifyOnUpdate,
@@ -287,8 +225,6 @@ fun SettingsScreen(
     onDiagnosticsRecheckClick: () -> Unit = {},
     onAboutRepositoryClick: () -> Unit = {},
     onAppUpdateCheckClick: () -> Unit = {},
-    onAppUpdateDismiss: () -> Unit = {},
-    onAppUpdateDownloadClick: () -> Unit = {},
     onAppUpdateAvailableClick: () -> Unit = {},
     onAppUpdateAutoCheckChanged: (Boolean) -> Unit = {},
     onAppUpdateNotifyChanged: (Boolean) -> Unit = {},
@@ -321,8 +257,6 @@ fun SettingsScreen(
         onDiagnosticsRecheckClick = onDiagnosticsRecheckClick,
         onAboutRepositoryClick = onAboutRepositoryClick,
         onAppUpdateCheckClick = onAppUpdateCheckClick,
-        onAppUpdateDismiss = onAppUpdateDismiss,
-        onAppUpdateDownloadClick = onAppUpdateDownloadClick,
         onAppUpdateAvailableClick = onAppUpdateAvailableClick,
         onAppUpdateAutoCheckChanged = onAppUpdateAutoCheckChanged,
         onAppUpdateNotifyChanged = onAppUpdateNotifyChanged,
@@ -359,8 +293,6 @@ private data class SettingsScreenActions(
     val onDiagnosticsRecheckClick: () -> Unit = {},
     val onAboutRepositoryClick: () -> Unit = {},
     val onAppUpdateCheckClick: () -> Unit = {},
-    val onAppUpdateDismiss: () -> Unit = {},
-    val onAppUpdateDownloadClick: () -> Unit = {},
     val onAppUpdateAvailableClick: () -> Unit = {},
     val onAppUpdateAutoCheckChanged: (Boolean) -> Unit = {},
     val onAppUpdateNotifyChanged: (Boolean) -> Unit = {},
@@ -472,14 +404,6 @@ private fun SettingsDialogs(
             actions = actions,
         )
     }
-    uiState.update.pendingUpdate?.let { update ->
-        AppUpdateAvailableDialog(
-            versionName = update.versionName,
-            releaseNotes = update.releaseNotes,
-            onDownloadClick = actions.onAppUpdateDownloadClick,
-            onDismiss = actions.onAppUpdateDismiss,
-        )
-    }
 }
 
 @Composable
@@ -588,45 +512,6 @@ private fun ConfirmDataActionDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text(text = stringResource(R.string.account_cancel))
-            }
-        },
-    )
-}
-
-@Composable
-private fun AppUpdateAvailableDialog(
-    versionName: String,
-    releaseNotes: String?,
-    onDownloadClick: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(R.string.settings_update_dialog_title)) },
-        text = {
-            Column {
-                Text(text = stringResource(R.string.settings_update_dialog_message, versionName))
-                if (!releaseNotes.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(QuotaMeterSpacing.sm))
-                    Text(
-                        text = releaseNotes,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .heightIn(max = 220.dp)
-                            .verticalScroll(rememberScrollState()),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDownloadClick) {
-                Text(text = stringResource(R.string.settings_update_dialog_download))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.settings_update_dialog_cancel))
             }
         },
     )
