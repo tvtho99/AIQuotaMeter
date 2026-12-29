@@ -115,7 +115,7 @@ object KimiCodeUsageMapper {
         val remaining = countValue(detail.remaining)
         val used = countValue(detail.used)
             ?: remaining?.let { (limit - it).coerceAtLeast(0.0) }
-            ?: 0.0
+            ?: return null
         val usedPercent = ((used / limit) * 100).toInt().coerceIn(0, 100)
         val availability = when {
             remaining != null && remaining <= 0 -> QuotaWindowAvailability.Depleted

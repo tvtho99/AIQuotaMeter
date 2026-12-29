@@ -70,4 +70,82 @@ class CursorUsageMappingTest {
         assertEquals(0, plan.usedPercent)
         assertEquals(QuotaWindowAvailability.Available, plan.availability)
     }
+
+    @Test
+    fun fallsBackToOverallWhenPlanIsDisabledAndSkipsDisabledOnDemand() {
+        val body = """
+            {
+              "membershipType": "team",
+              "billingCycleStart": 1780272000,
+              "billingCycleEnd": 1782864000,
+              "individualUsage": {
+                "plan": {"enabled": false, "used": 0, "limit": 0},
+                "overall": {"enabled": true, "used": 4000, "limit": 10000},
+                "onDemand": {"enabled": false, "used": 500, "limit": 1000}
+              }
+            }
+        """.trimIndent()
+
+        val dto = json.decodeFromString<CursorUsageResponseDto>(body)
+        val snapshot = CursorUsageMapper.map(
+            dto = dto,
+            localAccountId = LocalAccountId("cursor-team"),
+            providerAccountId = null,
+            fetchedAt = Instant.parse("2026-06-01T00:00:00Z"),
+            source = QuotaSnapshotSource.CookieAuth,
+        )
+
+        val plan = snapshot.windows.single { it.windowId.value == "cursor_plan" }
+        assertEquals(40, plan.usedPercent)
+        assertEquals(Instant.ofEpochSecond(1782864000L), plan.resetAt)
+        assertEquals(2592000, plan.limitWindowSeconds)
+        assertEquals(0, snapshot.windows.count { it.windowId.value == "cursor_on_demand" })
+    }
+
+    @Test
+    fun doesNotGuessZeroPercentWhenUsedIsMissing() {
+        val body = """
+            {
+              "individualUsage": {
+                "plan": {"enabled": true, "limit": 10000}
+              }
+            }
+        """.trimIndent()
+
+        val dto = json.decodeFromString<CursorUsageResponseDto>(body)
+        val snapshot = CursorUsageMapper.map(
+            dto = dto,
+            localAccountId = LocalAccountId("cursor-missing"),
+            providerAccountId = null,
+            fetchedAt = Instant.parse("2026-06-01T00:00:00Z"),
+            source = QuotaSnapshotSource.CookieAuth,
+        )
+
+        val plan = snapshot.windows.single { it.windowId.value == "cursor_plan" }
+        assertEquals(null, plan.usedPercent)
+        assertEquals(QuotaWindowAvailability.Missing, plan.availability)
+    }
+
+    @Test
+    fun prefersRawRatioForOnDemandOverRoundedTotalPercentUsed() {
+        val body = """
+            {
+              "individualUsage": {
+                "onDemand": {"enabled": true, "used": 250, "limit": 1000, "totalPercentUsed": 26.0}
+              }
+            }
+        """.trimIndent()
+
+        val dto = json.decodeFromString<CursorUsageResponseDto>(body)
+        val snapshot = CursorUsageMapper.map(
+            dto = dto,
+            localAccountId = LocalAccountId("cursor-od"),
+            providerAccountId = null,
+            fetchedAt = Instant.parse("2026-06-01T00:00:00Z"),
+            source = QuotaSnapshotSource.CookieAuth,
+        )
+
+        val od = snapshot.windows.single { it.windowId.value == "cursor_on_demand" }
+        assertEquals(25, od.usedPercent)
+    }
 }

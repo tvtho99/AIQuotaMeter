@@ -105,4 +105,28 @@ class KimiUsageMappingTest {
         assertEquals(QuotaWindowDisplayKind.Percent, weekly.displayKind)
         assertEquals("kimi_rate_window", snapshot.windows.first().windowId.value)
     }
+
+    @Test
+    fun marksWindowMissingWhenBothUsedAndRemainingAreAbsent() {
+        val dto = KimiQuotaResponseDto(
+            usages = listOf(
+                KimiQuotaResponseDto.Usage(
+                    scope = "FEATURE_CODING",
+                    detail = KimiQuotaResponseDto.Detail(limit = "100"),
+                ),
+            ),
+        )
+
+        val window = KimiQuotaMapper.map(
+            dto = dto,
+            localAccountId = localAccountId,
+            providerAccountId = null,
+            fetchedAt = fetchedAt,
+            source = QuotaSnapshotSource.CookieAuth,
+        ).windows.single()
+
+        assertEquals(null, window.usedPercent)
+        assertEquals(null, window.usedCount)
+        assertEquals(com.kmnexus.quotameter.domain.quota.QuotaWindowAvailability.Missing, window.availability)
+    }
 }

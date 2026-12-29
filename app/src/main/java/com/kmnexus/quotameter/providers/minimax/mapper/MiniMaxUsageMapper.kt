@@ -63,14 +63,15 @@ object MiniMaxUsageMapper {
     private fun buildPrimaryWindow(textGenModels: List<ModelRemain>): QuotaWindow? {
         if (textGenModels.isEmpty()) return null
 
+        val hasAnyRemainingCount = textGenModels.any { it.current_interval_usage_count != null }
         val totalRemaining = textGenModels.sumOf { (it.current_interval_usage_count ?: 0).toLong() }
         val totalLimit = textGenModels.sumOf { (it.current_interval_total_count ?: 0).toLong() }
         val usedPercent = usedPercentFor(
-            totalRemaining = totalRemaining,
+            totalRemaining = if (hasAnyRemainingCount) totalRemaining else null,
             totalLimit = totalLimit,
             remainingPercents = textGenModels.mapNotNull { it.current_interval_remaining_percent },
         )
-        val availability = availabilityFor(usedPercent, totalRemaining, totalLimit)
+        val availability = availabilityFor(usedPercent, if (hasAnyRemainingCount) totalRemaining else null, totalLimit)
 
         return QuotaWindow(
             windowId = QuotaWindowId("minimax_interval"),
@@ -88,14 +89,15 @@ object MiniMaxUsageMapper {
     private fun buildSecondaryWindow(textGenModels: List<ModelRemain>): QuotaWindow? {
         if (textGenModels.isEmpty()) return null
 
+        val hasAnyRemainingCount = textGenModels.any { it.current_weekly_usage_count != null }
         val totalRemaining = textGenModels.sumOf { (it.current_weekly_usage_count ?: 0).toLong() }
         val totalLimit = textGenModels.sumOf { (it.current_weekly_total_count ?: 0).toLong() }
         val usedPercent = usedPercentFor(
-            totalRemaining = totalRemaining,
+            totalRemaining = if (hasAnyRemainingCount) totalRemaining else null,
             totalLimit = totalLimit,
             remainingPercents = textGenModels.mapNotNull { it.current_weekly_remaining_percent },
         ) ?: return null
-        val availability = availabilityFor(usedPercent, totalRemaining, totalLimit)
+        val availability = availabilityFor(usedPercent, if (hasAnyRemainingCount) totalRemaining else null, totalLimit)
 
         return QuotaWindow(
             windowId = QuotaWindowId("minimax_weekly"),
@@ -132,9 +134,9 @@ object MiniMaxUsageMapper {
         )
     }
 
-    private fun usedPercentFor(totalRemaining: Long, totalLimit: Long, remainingPercents: List<Int>): Int? =
+    private fun usedPercentFor(totalRemaining: Long?, totalLimit: Long, remainingPercents: List<Int>): Int? =
         when {
-            totalLimit > 0L -> {
+            totalLimit > 0L && totalRemaining != null -> {
                 val remainingPercent = (totalRemaining * PERCENT_SCALE / totalLimit).coerceIn(0.0, PERCENT_SCALE)
                 (PERCENT_MAX - remainingPercent).toInt()
             }
@@ -143,10 +145,10 @@ object MiniMaxUsageMapper {
             else -> null
         }
 
-    private fun availabilityFor(usedPercent: Int?, totalRemaining: Long, totalLimit: Long): QuotaWindowAvailability =
+    private fun availabilityFor(usedPercent: Int?, totalRemaining: Long?, totalLimit: Long): QuotaWindowAvailability =
         when {
             usedPercent == null -> QuotaWindowAvailability.Missing
-            totalLimit > 0L && totalRemaining <= 0L -> QuotaWindowAvailability.Depleted
+            totalLimit > 0L && totalRemaining != null && totalRemaining <= 0L -> QuotaWindowAvailability.Depleted
             usedPercent >= PERCENT_MAX -> QuotaWindowAvailability.Depleted
             else -> QuotaWindowAvailability.Available
         }
@@ -154,13 +156,13 @@ object MiniMaxUsageMapper {
     private fun buildModelBuckets(nonTextGenModels: List<ModelRemain>): List<QuotaModelBucket> =
         nonTextGenModels.mapNotNull { model ->
             val name = model.model_name ?: return@mapNotNull null
-            val remaining = model.current_interval_usage_count ?: 0
+            val remaining = model.current_interval_usage_count
             val limit = model.current_interval_total_count ?: 0
             val fraction = when {
-                limit > 0 -> (remaining.toDouble() / limit).coerceIn(0.0, 1.0)
+                limit > 0 && remaining != null -> (remaining.toDouble() / limit).coerceIn(0.0, 1.0)
                 model.current_interval_remaining_percent != null ->
                     (model.current_interval_remaining_percent / 100.0).coerceIn(0.0, 1.0)
-                else -> 0.0
+                else -> return@mapNotNull null
             }
             QuotaModelBucket(
                 modelId = name,

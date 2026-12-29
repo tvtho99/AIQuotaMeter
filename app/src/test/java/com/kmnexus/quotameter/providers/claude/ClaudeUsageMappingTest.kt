@@ -90,4 +90,90 @@ class ClaudeUsageMappingTest {
 
         assertEquals(0, snapshot.windows.count { it.windowId.value == "claude_extra_usage" })
     }
+
+    @Test
+    fun prefersSpendObjectAndAmountsOverUtilizationFraction() {
+        val body = """
+            {
+              "five_hour": {"used_percentage": 15.0, "resets_at": "2026-06-01T05:00:00Z"},
+              "spend": {
+                "enabled": true,
+                "used": {"amount_minor": 2500, "currency": "USD", "exponent": 2},
+                "limit": {"amount_minor": 10000, "currency": "USD", "exponent": 2},
+                "percent": 0.0
+              },
+              "extra_usage": {
+                "is_enabled": true,
+                "monthly_limit": 10000,
+                "used_credits": 5000,
+                "utilization": 0.5
+              }
+            }
+        """.trimIndent()
+
+        val dto = json.decodeFromString<ClaudeUsageResponseDto>(body)
+        val snapshot = ClaudeUsageMapper.map(
+            dto = dto,
+            localAccountId = LocalAccountId("claude-1"),
+            providerAccountId = null,
+            fetchedAt = Instant.parse("2026-06-01T00:00:00Z"),
+            source = QuotaSnapshotSource.AppOpenRefresh,
+        )
+
+        val fiveHour = snapshot.windows.first { it.windowId.value == "claude_5h_window" }
+        assertEquals(15, fiveHour.usedPercent)
+        val extra = snapshot.windows.first { it.windowId.value == "claude_extra_usage" }
+        assertEquals(25, extra.usedPercent)
+        assertEquals("$25.00 / $100.00", extra.subLabel)
+    }
+
+    @Test
+    fun omitsExtraUsageWhenUsedCreditsIsMissing() {
+        val body = """
+            {
+              "five_hour": {"utilization": 10.0, "resets_at": "2026-06-01T05:00:00Z"},
+              "extra_usage": {"is_enabled": true, "monthly_limit": 10000}
+            }
+        """.trimIndent()
+
+        val dto = json.decodeFromString<ClaudeUsageResponseDto>(body)
+        val snapshot = ClaudeUsageMapper.map(
+            dto = dto,
+            localAccountId = LocalAccountId("claude-1"),
+            providerAccountId = null,
+            fetchedAt = Instant.parse("2026-06-01T00:00:00Z"),
+            source = QuotaSnapshotSource.AppOpenRefresh,
+        )
+
+        assertEquals(0, snapshot.windows.count { it.windowId.value == "claude_extra_usage" })
+    }
+
+    @Test
+    fun usesDecimalPlacesAndAmountsFirstForLegacyExtraUsage() {
+        val body = """
+            {
+              "extra_usage": {
+                "is_enabled": true,
+                "monthly_limit": 100000,
+                "used_credits": 25000,
+                "decimal_places": 3,
+                "utilization": 0.25,
+                "currency": "USD"
+              }
+            }
+        """.trimIndent()
+
+        val dto = json.decodeFromString<ClaudeUsageResponseDto>(body)
+        val snapshot = ClaudeUsageMapper.map(
+            dto = dto,
+            localAccountId = LocalAccountId("claude-1"),
+            providerAccountId = null,
+            fetchedAt = Instant.parse("2026-06-01T00:00:00Z"),
+            source = QuotaSnapshotSource.AppOpenRefresh,
+        )
+
+        val extra = snapshot.windows.first { it.windowId.value == "claude_extra_usage" }
+        assertEquals(25, extra.usedPercent)
+        assertEquals("$25.00 / $100.00", extra.subLabel)
+    }
 }

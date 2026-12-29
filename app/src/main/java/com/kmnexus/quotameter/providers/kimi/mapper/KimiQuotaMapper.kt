@@ -82,16 +82,15 @@ object KimiQuotaMapper {
         val remaining = detail.remaining?.toIntOrNull()
         val used = detail.used?.toIntOrNull()
             ?: remaining?.let { (limit - it).coerceAtLeast(0) }
-            ?: 0
-        val usedPercent = if (limit > 0) {
+        val usedPercent = if (limit > 0 && used != null) {
             (used * 100.0 / limit).coerceIn(0.0, 100.0).toInt()
         } else {
             null
         }
         val availability = when {
-            limit <= 0 -> QuotaWindowAvailability.Missing
+            limit <= 0 || usedPercent == null -> QuotaWindowAvailability.Missing
             remaining != null && remaining <= 0 -> QuotaWindowAvailability.Depleted
-            used >= limit -> QuotaWindowAvailability.Depleted
+            used != null && used >= limit -> QuotaWindowAvailability.Depleted
             else -> QuotaWindowAvailability.Available
         }
 
