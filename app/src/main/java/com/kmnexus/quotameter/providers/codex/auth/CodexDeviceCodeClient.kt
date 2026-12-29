@@ -66,15 +66,7 @@ class CodexDeviceCodeClient(
 
         return when (response.statusCode) {
             in SUCCESS_STATUS_RANGE -> decodeDeviceCodeChallenge(response.body)
-            else -> {
-                if (isCloudflareChallenge(response.headers, response.body)) {
-                    Result.Failure(cloudflareBlockedError(diagnosticsDigest = "codex_device_code_blocked"))
-                } else {
-                    Result.Failure(
-                        QuotaError.Network(diagnosticsDigest = "codex_device_code_http_${response.statusCode}"),
-                    )
-                }
-            }
+            else -> mapRequestDeviceCodeFailure(response.statusCode, response.headers, response.body)
         }
     }
 
@@ -127,6 +119,28 @@ class CodexDeviceCodeClient(
             )
         }
 
+    private fun mapRequestDeviceCodeFailure(
+        statusCode: Int,
+        headers: Map<String, String>,
+        body: String,
+    ): Result<DeviceCodeChallenge> =
+        when {
+            isCloudflareChallenge(headers, body) -> Result.Failure(
+                cloudflareBlockedError(diagnosticsDigest = "codex_device_code_blocked"),
+            )
+            statusCode == HTTP_FORBIDDEN ||
+                statusCode == HTTP_NOT_FOUND ||
+                errorCodeOf(body) in DEVICE_LOGIN_DISABLED_ERROR_CODES -> Result.Failure(
+                QuotaError.Network(
+                    diagnosticsDigest = "codex_device_code_disabled_$statusCode",
+                    safeMessageKey = DEVICE_LOGIN_DISABLED_MESSAGE_KEY,
+                ),
+            )
+            else -> Result.Failure(
+                QuotaError.Network(diagnosticsDigest = "codex_device_code_http_$statusCode"),
+            )
+        }
+
     private fun mapPollResponse(
         statusCode: Int,
         headers: Map<String, String>,
@@ -137,13 +151,31 @@ class CodexDeviceCodeClient(
             isCloudflareChallenge(headers, body) -> Result.Failure(
                 cloudflareBlockedError(diagnosticsDigest = "codex_device_authorization_blocked"),
             )
-            statusCode == HTTP_FORBIDDEN || statusCode == HTTP_NOT_FOUND -> Result.Pending
-            isPendingStatusBody(body) -> Result.Pending
-            else -> Result.Failure(
+            else -> mapPollErrorCode(errorCodeOf(body))
+                ?: if (statusCode == HTTP_FORBIDDEN || statusCode == HTTP_NOT_FOUND) {
+                    Result.Pending
+                } else {
+                    Result.Failure(
+                        QuotaError.Network(
+                            diagnosticsDigest = "codex_device_authorization_http_$statusCode",
+                        ),
+                    )
+                }
+        }
+
+    private fun mapPollErrorCode(code: String?): Result<DeviceCodeAuthorization>? =
+        when (code) {
+            null -> null
+            SLOW_DOWN_STATUS -> Result.SlowDown
+            in PENDING_STATUSES -> Result.Pending
+            in EXPIRED_ERROR_CODES -> Result.Expired
+            in ACCESS_DENIED_ERROR_CODES -> Result.Failure(
                 QuotaError.Network(
-                    diagnosticsDigest = "codex_device_authorization_http_$statusCode",
+                    diagnosticsDigest = "codex_device_authorization_denied",
+                    safeMessageKey = ACCESS_DENIED_MESSAGE_KEY,
                 ),
             )
+            else -> null
         }
 
     private sealed interface EndpointValidation {
@@ -224,9 +256,7 @@ class CodexDeviceCodeClient(
 
     private fun decodeAuthorization(body: String): Result<DeviceCodeAuthorization> =
         try {
-            if (isPendingStatusBody(body)) {
-                return Result.Pending
-            }
+            mapPollErrorCode(errorCodeOf(body))?.let { return it }
             val response = json.decodeFromString<DeviceAuthorizationResponseDto>(body)
             val authorizationCode = response.authorizationCode?.takeIf { it.isNotBlank() }
                 ?: return authorizationDecodeFailure()
@@ -245,16 +275,17 @@ class CodexDeviceCodeClient(
             authorizationDecodeFailure()
         }
 
-    private fun isPendingStatusBody(body: String): Boolean =
+    private fun errorCodeOf(body: String): String? =
         try {
-            val root = json.parseToJsonElement(body) as? JsonObject ?: return false
-            root.stringValue("status") in PENDING_STATUSES ||
-                root.stringValue("error") in PENDING_STATUSES ||
-                root.nestedStringValue(parent = "error", child = "code") in PENDING_STATUSES
+            val root = json.parseToJsonElement(body) as? JsonObject ?: return null
+            root.stringValue("error")
+                ?: root.nestedStringValue(parent = "error", child = "code")
+                ?: root.stringValue("status")
+                ?: root.stringValue("code")
         } catch (_: SerializationException) {
-            false
+            null
         } catch (_: IllegalArgumentException) {
-            false
+            null
         }
 
     private fun isCloudflareChallengeBody(body: String): Boolean {
@@ -323,6 +354,14 @@ class CodexDeviceCodeClient(
             override fun toString(): String = "Pending"
         }
 
+        object SlowDown : Result<Nothing> {
+            override fun toString(): String = "SlowDown"
+        }
+
+        object Expired : Result<Nothing> {
+            override fun toString(): String = "Expired"
+        }
+
         data class Failure(
             val error: QuotaError,
         ) : Result<Nothing>
@@ -341,13 +380,29 @@ class CodexDeviceCodeClient(
         private const val HTTP_NOT_FOUND = 404
         private val SUCCESS_STATUS_RANGE = 200..299
         private const val LOGIN_BLOCKED_MESSAGE_KEY = "error_login_blocked"
+        private const val ACCESS_DENIED_MESSAGE_KEY = "error_codex_access_denied"
+        private const val DEVICE_LOGIN_DISABLED_MESSAGE_KEY = "error_codex_device_login_disabled"
         private const val CF_MITIGATED_HEADER = "cf-mitigated"
+        private const val SLOW_DOWN_STATUS = "slow_down"
         private val CLOUDFLARE_CHALLENGE_MARKERS = listOf("cf-chl", "__cf_chl", "just a moment")
         private val PENDING_STATUSES = setOf(
             "authorization_pending",
             "deviceauth_authorization_pending",
             "pending",
-            "slow_down",
+        )
+        private val EXPIRED_ERROR_CODES = setOf(
+            "expired_token",
+            "device_code_expired",
+        )
+        private val ACCESS_DENIED_ERROR_CODES = setOf(
+            "access_denied",
+            "authorization_denied",
+        )
+        private val DEVICE_LOGIN_DISABLED_ERROR_CODES = setOf(
+            "device_code_disabled",
+            "device_auth_disabled",
+            "deviceauth_disabled",
+            "unauthorized_client",
         )
         private val defaultJson = Json {
             ignoreUnknownKeys = true

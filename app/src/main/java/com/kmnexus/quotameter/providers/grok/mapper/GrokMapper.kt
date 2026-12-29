@@ -42,30 +42,44 @@ object GrokMapper {
 
     private fun toUsageWindow(dto: GrokBillingResponseDto): QuotaWindow {
         val period = dto.currentPeriod
-        val end = period?.end
-        val usedPercent = dto.creditUsagePercent
+        val end = if (period != null) period.end else dto.billingPeriodEnd
+        val computedMonthlyPercent = computedMonthlyPercent(dto)
+        val rawPercent = dto.creditUsagePercent ?: computedMonthlyPercent
+        val usedPercent = rawPercent
             ?.takeIf { it.isFinite() }
             ?.coerceIn(0.0, PERCENT_SCALE)
             ?.toInt()
         val resetAt = parseIso(end)
         val resetDecodeFailed = !end.isNullOrBlank() && resetAt == null
-        val mapped = usedPercent != null && !end.isNullOrBlank() && resetAt != null
+        val periodMissingEnd = period != null && end.isNullOrBlank()
+        val available = usedPercent != null && !resetDecodeFailed && !periodMissingEnd
         val availability = when {
             resetDecodeFailed -> QuotaWindowAvailability.DecodeFailed
-            mapped -> QuotaWindowAvailability.Available
+            available -> QuotaWindowAvailability.Available
             else -> QuotaWindowAvailability.Missing
+        }
+        val windowId = when {
+            period?.type != null -> windowIdFor(period.type)
+            dto.creditUsagePercent == null && computedMonthlyPercent != null -> MONTHLY_WINDOW_ID
+            else -> windowIdFor(null)
         }
 
         return QuotaWindow(
-            windowId = QuotaWindowId(windowIdFor(period?.type)),
-            titleKey = windowIdFor(period?.type),
-            usedPercent = usedPercent.takeIf { mapped },
-            resetAt = resetAt.takeIf { mapped },
+            windowId = QuotaWindowId(windowId),
+            titleKey = windowId,
+            usedPercent = usedPercent.takeIf { available },
+            resetAt = resetAt.takeIf { available },
             limitWindowSeconds = null,
             isPrimaryCandidate = true,
             availability = availability,
             displayKind = QuotaWindowDisplayKind.Percent,
         )
+    }
+
+    private fun computedMonthlyPercent(dto: GrokBillingResponseDto): Double? {
+        val limit = dto.monthlyLimit?.takeIf { it.isFinite() && it > 0.0 }
+        val used = dto.used?.takeIf { it.isFinite() && it >= 0.0 }
+        return if (limit != null && used != null) (used / limit) * PERCENT_SCALE else null
     }
 
     private fun windowIdFor(periodType: String?): String = when {

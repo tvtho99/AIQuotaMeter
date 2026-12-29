@@ -119,6 +119,13 @@ object NoopDeviceCodeLoginController : DeviceCodeLoginController {
 interface DeviceCodeLoginNotifier {
     fun waitingForAuthorization(attemptId: String, userCode: String, verificationUri: String)
 
+    fun waitingForAuthorization(
+        attemptId: String,
+        userCode: String,
+        verificationUri: String,
+        expiresAt: Instant?,
+    ) = waitingForAuthorization(attemptId, userCode, verificationUri)
+
     fun connected(accountDisplayName: String?)
 
     fun expired()
