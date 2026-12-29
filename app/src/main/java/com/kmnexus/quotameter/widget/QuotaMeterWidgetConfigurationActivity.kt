@@ -10,6 +10,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.datastore.preferences.core.Preferences
@@ -19,6 +20,7 @@ import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.lifecycle.lifecycleScope
 import com.kmnexus.quotameter.QuotaMeterApp
+import com.kmnexus.quotameter.R
 import com.kmnexus.quotameter.core.concurrency.suspendRunCatching
 import com.kmnexus.quotameter.core.i18n.AppLocaleController
 import com.kmnexus.quotameter.domain.model.AccountStatus
@@ -37,6 +39,24 @@ internal suspend fun loadWidgetConfigurationResult(
         logWarning("widget_config_load_failed:${error.javaClass.simpleName}")
         WidgetConfigurationLoadResult.Error
     }
+
+internal suspend fun saveWidgetConfigurationWithFallback(
+    loadState: suspend () -> WidgetQuotaState,
+    persistConfigAndOptionalState: suspend (WidgetQuotaState?) -> Unit,
+    render: suspend () -> Unit,
+    logWarning: (String) -> Unit = { Log.w(TAG, it) },
+): WidgetSaveOutcome {
+    val loadedState = suspendRunCatching { loadState() }
+        .onFailure { error ->
+            logWarning("widget_config_state_load_failed:${error.javaClass.simpleName}")
+        }
+        .getOrNull()
+    return persistAndRenderWidgetConfiguration(
+        persist = { persistConfigAndOptionalState(loadedState) },
+        render = render,
+        logWarning = logWarning,
+    )
+}
 
 internal suspend fun persistAndRenderWidgetConfiguration(
     persist: suspend () -> Unit,
@@ -114,13 +134,20 @@ class QuotaMeterWidgetConfigurationActivity : ComponentActivity() {
             null
         }
         val rejection = when {
-            !validAction -> "widget_config_invalid_action"
-            appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID -> "widget_config_missing_id"
-            info == null -> "widget_config_missing_info"
-            info.provider != expectedProvider -> "widget_config_provider_mismatch"
+            !validAction -> "action"
+            appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID -> "id"
+            info == null -> "info"
+            info.provider != expectedProvider -> "provider"
             else -> null
         }
-        if (rejection != null) Log.w(TAG, rejection)
+        if (rejection != null) {
+            Log.w(TAG, "widget_config_rejected:$rejection")
+            Toast.makeText(
+                this,
+                getString(R.string.widget_config_rejected_format, rejection),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
         return appWidgetId.takeIf { rejection == null }
     }
 
@@ -221,16 +248,20 @@ class QuotaMeterWidgetConfigurationActivity : ComponentActivity() {
                 selectedAccounts = selectedAccounts.take(WIDGET_MAX_ACCOUNTS),
                 selectedWindowIds = selectedWindowIds,
             )
-            val outcome = persistAndRenderWidgetConfiguration(
-                persist = {
-                    val glanceId = GlanceAppWidgetManager(this@QuotaMeterWidgetConfigurationActivity)
-                        .getGlanceIdBy(appWidgetId)
-                    val widgetState = withContext(Dispatchers.IO) {
+            val outcome = saveWidgetConfigurationWithFallback(
+                loadState = {
+                    withContext(Dispatchers.IO) {
                         app.widgetQuotaStateLoader.loadWidgetQuotaState(configuration)
                     }
+                },
+                persistConfigAndOptionalState = { widgetState ->
+                    val glanceId = GlanceAppWidgetManager(this@QuotaMeterWidgetConfigurationActivity)
+                        .getGlanceIdBy(appWidgetId)
                     updateAppWidgetState(this@QuotaMeterWidgetConfigurationActivity, glanceId) { preferences ->
                         preferences.writeWidgetQuotaConfiguration(configuration)
-                        preferences.writeWidgetQuotaState(widgetState)
+                        if (widgetState != null) {
+                            preferences.writeWidgetQuotaState(widgetState)
+                        }
                     }
                 },
                 render = {
@@ -240,13 +271,17 @@ class QuotaMeterWidgetConfigurationActivity : ComponentActivity() {
                 },
             )
             if (outcome.shouldFinishOk) {
-                val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                setResult(Activity.RESULT_OK, result)
-                finish()
+                finishWithSavedResult(appWidgetId)
             } else {
                 onFailure()
             }
         }
+    }
+
+    internal fun finishWithSavedResult(appWidgetId: Int) {
+        val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+        setResult(Activity.RESULT_OK, result)
+        finish()
     }
 
     private companion object {

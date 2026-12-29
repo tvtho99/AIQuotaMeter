@@ -128,26 +128,32 @@ private fun MultiAccountWidgetContent(
         verticalAlignment = Alignment.Vertical.CenterVertically,
     ) {
         visibleRows.forEachIndexed { index, row ->
-            if (index > 0) {
-                Box(
-                    modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 6.dp),
-                ) {
-                    Box(
-                        modifier = GlanceModifier.fillMaxWidth().height(1.dp).background(WidgetDividerSoftProvider),
-                    ) {}
-                }
-            }
-            MultiAccountRow(
-                context = context,
-                row = row,
-                showResetTime = spec.showResetTime,
-                overflowBadge = if (spec.maxVisibleRows == 1 && hiddenCount > 0) {
-                    context.getString(R.string.widget_multi_account_more_format, hiddenCount)
-                } else {
-                    null
-                },
+            // Keep each divider inside its row container so 6 rows never exceed Glance's 10-child Column limit.
+            Column(
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
-            )
+                verticalAlignment = Alignment.Vertical.CenterVertically,
+            ) {
+                if (index > 0) {
+                    Box(
+                        modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 6.dp),
+                    ) {
+                        Box(
+                            modifier = GlanceModifier.fillMaxWidth().height(1.dp).background(WidgetDividerSoftProvider),
+                        ) {}
+                    }
+                }
+                MultiAccountRow(
+                    context = context,
+                    row = row,
+                    showResetTime = spec.showResetTime,
+                    overflowBadge = if (spec.maxVisibleRows == 1 && hiddenCount > 0) {
+                        context.getString(R.string.widget_multi_account_more_format, hiddenCount)
+                    } else {
+                        null
+                    },
+                    modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
+                )
+            }
         }
         if (spec.maxVisibleRows > 1 && hiddenCount > 0) {
             Box(

@@ -105,6 +105,31 @@ class WidgetConfigurationFlowTest {
     }
 
     @Test
+    fun `state load failure during save still persists config without overwriting existing state`() = runTest {
+        var configPersisted = false
+        var stateWritten = false
+        var rendered = false
+        val logged = mutableListOf<String>()
+
+        val outcome = saveWidgetConfigurationWithFallback(
+            loadState = { error("db unavailable") },
+            persistConfigAndOptionalState = { loadedState ->
+                configPersisted = true
+                if (loadedState != null) stateWritten = true
+            },
+            render = { rendered = true },
+            logWarning = { logged += it },
+        )
+
+        assertTrue(configPersisted)
+        assertFalse(stateWritten)
+        assertTrue(rendered)
+        assertEquals(WidgetSaveOutcome.SavedAndRendered, outcome)
+        assertTrue(outcome.shouldFinishOk)
+        assertEquals(listOf("widget_config_state_load_failed:IllegalStateException"), logged)
+    }
+
+    @Test
     fun `multi-account window options are the ordered distinct union of selected accounts`() {
         val acc1 = account("acc-1", "codex")
         val acc2 = account("acc-2", "deepseek")
