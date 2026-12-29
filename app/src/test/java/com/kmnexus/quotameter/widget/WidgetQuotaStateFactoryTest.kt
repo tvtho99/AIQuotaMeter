@@ -151,6 +151,25 @@ class WidgetQuotaStateFactoryTest {
     }
 
     @Test
+    fun `account row falls back to first available window when selected windows are absent`() {
+        val state = freshState(
+            windows = listOf(
+                balanceWindow("balance", amount = "12.50", currency = "USD"),
+                percentWindow("weekly", usedPercent = 20),
+            ),
+        )
+
+        val row = factory.createAccountRow(
+            state = state,
+            selectedWindowIds = listOf("five_hour"),
+        )
+
+        assertEquals("balance", row.field?.windowId)
+        assertTrue(row.field?.isBalance == true)
+        assertEquals("12.50", row.field?.balanceAmount)
+    }
+
+    @Test
     fun `balance window renders as amount`() {
         val state = freshState(
             windows = listOf(balanceWindow("balance", amount = "8.50", currency = "USD")),

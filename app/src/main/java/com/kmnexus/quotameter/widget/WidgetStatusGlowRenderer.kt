@@ -9,11 +9,25 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 // Glance cannot run Gaussian blur in RemoteViews; pre-rendered as bitmap.
 internal object WidgetStatusGlowRenderer {
+    private data class GlowCacheKey(
+        val tone: WidgetQuotaTone,
+        val widthPx: Int,
+        val heightPx: Int,
+        val densityBits: Int,
+    )
+
+    private val bitmapCache = ConcurrentHashMap<GlowCacheKey, Bitmap>()
+
+    internal fun clearCacheForTest() {
+        bitmapCache.clear()
+    }
+
     fun render(
         context: Context,
         tone: WidgetQuotaTone,
@@ -26,16 +40,52 @@ internal object WidgetStatusGlowRenderer {
         val safeHeightDp = heightDp.sanitizeBound(MIN_DIMENSION_DP, MAX_DIMENSION_DP, DEFAULT_HEIGHT_DP)
         val width = max(MIN_BITMAP_PX, (safeWidthDp * density).roundToInt()).coerceAtMost(MAX_BITMAP_PX)
         val height = max(MIN_BITMAP_PX, (safeHeightDp * density).roundToInt()).coerceAtMost(MAX_BITMAP_PX)
+        val cacheKey = GlowCacheKey(
+            tone = tone,
+            widthPx = width,
+            heightPx = height,
+            densityBits = density.toRawBits(),
+        )
+        bitmapCache[cacheKey]?.takeIf { !it.isRecycled }?.let { return it }
+
+        val bitmap = renderBitmap(tone, width, height, density)
+        bitmapCache[cacheKey] = bitmap
+        return bitmap
+    }
+
+    private data class GlowFrame(
+        val style: WidgetStatusGlowStyle,
+        val centerX: Float,
+        val top: Float,
+        val bottom: Float,
+        val density: Float,
+    )
+
+    private fun renderBitmap(
+        tone: WidgetQuotaTone,
+        width: Int,
+        height: Int,
+        density: Float,
+    ): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val style = styleSpec(tone)
-        val centerX = width / 2f
-        val top = style.verticalInsetDp * density
-        val bottom = height - style.verticalInsetDp * density
+        val frame = GlowFrame(
+            style = style,
+            centerX = width / 2f,
+            top = style.verticalInsetDp * density,
+            bottom = height - style.verticalInsetDp * density,
+            density = density,
+        )
+        drawGlowLayers(canvas, frame)
+        drawCoreAndGlint(canvas, frame)
+        return bitmap
+    }
 
+    private fun drawGlowLayers(canvas: Canvas, frame: GlowFrame) = with(frame) {
         val outerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = style.outerGlowArgb
-            maskFilter = BlurMaskFilter(style.outerBlurRadiusDp * density, BlurMaskFilter.Blur.NORMAL)
+            color = frame.style.outerGlowArgb
+            maskFilter = BlurMaskFilter(frame.style.outerBlurRadiusDp * density, BlurMaskFilter.Blur.NORMAL)
         }
         val outerGlowWidth = style.outerGlowWidthDp * density
         canvas.drawRoundRect(
@@ -57,28 +107,25 @@ internal object WidgetStatusGlowRenderer {
                 centerX,
                 bottom,
                 intArrayOf(
-                    withAlpha(style.accentArgb, style.innerGlowTopAlpha),
-                    withAlpha(style.accentArgb, style.innerGlowCenterAlpha),
-                    withAlpha(style.accentArgb, style.innerGlowBottomAlpha),
+                    withAlpha(frame.style.accentArgb, frame.style.innerGlowTopAlpha),
+                    withAlpha(frame.style.accentArgb, frame.style.innerGlowCenterAlpha),
+                    withAlpha(frame.style.accentArgb, frame.style.innerGlowBottomAlpha),
                 ),
                 floatArrayOf(0f, 0.44f, 1f),
                 Shader.TileMode.CLAMP,
             )
-            maskFilter = BlurMaskFilter(style.innerBlurRadiusDp * density, BlurMaskFilter.Blur.NORMAL)
+            maskFilter = BlurMaskFilter(frame.style.innerBlurRadiusDp * density, BlurMaskFilter.Blur.NORMAL)
         }
         val innerGlowWidth = style.innerGlowWidthDp * density
         canvas.drawRoundRect(
-            RectF(
-                centerX - innerGlowWidth / 2f,
-                top,
-                centerX + innerGlowWidth / 2f,
-                bottom,
-            ),
+            RectF(centerX - innerGlowWidth / 2f, top, centerX + innerGlowWidth / 2f, bottom),
             innerGlowWidth,
             innerGlowWidth,
             innerGlowPaint,
         )
+    }
 
+    private fun drawCoreAndGlint(canvas: Canvas, frame: GlowFrame) = with(frame) {
         val coreWidth = style.coreWidthDp * density
         val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
@@ -87,9 +134,9 @@ internal object WidgetStatusGlowRenderer {
                 centerX,
                 bottom,
                 intArrayOf(
-                    withAlpha(style.accentArgb, style.coreTopAlpha),
-                    style.accentArgb,
-                    withAlpha(style.accentArgb, style.coreBottomAlpha),
+                    withAlpha(frame.style.accentArgb, frame.style.coreTopAlpha),
+                    frame.style.accentArgb,
+                    withAlpha(frame.style.accentArgb, frame.style.coreBottomAlpha),
                 ),
                 floatArrayOf(0f, 0.46f, 1f),
                 Shader.TileMode.CLAMP,
@@ -108,7 +155,7 @@ internal object WidgetStatusGlowRenderer {
         )
 
         val edgeGlintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(style.edgeGlintAlpha, 255, 255, 255)
+            color = Color.argb(frame.style.edgeGlintAlpha, 255, 255, 255)
         }
         canvas.drawRoundRect(
             RectF(
@@ -121,8 +168,6 @@ internal object WidgetStatusGlowRenderer {
             0.65f * density,
             edgeGlintPaint,
         )
-
-        return bitmap
     }
 
     internal fun styleSpec(tone: WidgetQuotaTone): WidgetStatusGlowStyle =

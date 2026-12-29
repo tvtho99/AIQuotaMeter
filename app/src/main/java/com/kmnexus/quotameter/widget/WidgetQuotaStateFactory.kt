@@ -52,18 +52,66 @@ class WidgetQuotaStateFactory(
         )
     }
 
+    fun createAccountRow(
+        state: CurrentQuotaState,
+        notificationPreferences: NotificationPreferences = NotificationPreferences(),
+        selectedWindowIds: List<String> = emptyList(),
+    ): WidgetAccountRow {
+        val account = requireNotNull(state.account) { "Account is required for WidgetAccountRow" }
+        val field = state.buildFields(
+            selectedWindowIds = selectedWindowIds,
+            notificationPreferences = notificationPreferences,
+            fallbackToFirstAvailable = true,
+        ).firstOrNull()
+        return WidgetAccountRow(
+            status = state.status.toWidgetStatus(),
+            providerName = ProviderRegistry.displayNameFor(account.providerId),
+            providerIconRes = ProviderRegistry.iconFor(account.providerId),
+            providerId = account.providerId.value,
+            localAccountId = account.localAccountId.value,
+            accountName = account.displayName,
+            tone = state.headerTone(field),
+            field = field,
+        )
+    }
+
+    fun createMultiAccount(
+        rows: List<WidgetAccountRow>,
+        hasAccounts: Boolean = rows.isNotEmpty(),
+    ): WidgetQuotaState {
+        val capped = rows.take(WIDGET_MAX_ACCOUNTS)
+        val first = capped.firstOrNull() ?: return unconfigured(hasAccounts = hasAccounts)
+        return WidgetQuotaState(
+            status = first.status,
+            providerName = first.providerName,
+            providerId = first.providerId,
+            localAccountId = first.localAccountId,
+            accountName = first.accountName,
+            tone = first.tone,
+            clickTarget = WidgetClickTarget.Home,
+            fields = listOfNotNull(first.field),
+            isUnconfigured = false,
+            hasAccounts = true,
+            providerIconRes = first.providerIconRes,
+            accounts = capped,
+        )
+    }
+
     private fun CurrentQuotaState.buildFields(
         selectedWindowIds: List<String>,
         notificationPreferences: NotificationPreferences,
+        fallbackToFirstAvailable: Boolean = false,
     ): List<WidgetField> {
-        val windows = snapshot?.windows.orEmpty()
+        val displayable = snapshot?.windows.orEmpty().filter { it.isWidgetDisplayable() }
         val selected = if (selectedWindowIds.isEmpty()) {
-            windows
+            displayable
         } else {
-            windows.filter { selectedWindowIds.contains(it.windowId.value) }
+            displayable.filter { selectedWindowIds.contains(it.windowId.value) }
+                .ifEmpty {
+                    if (fallbackToFirstAvailable) listOfNotNull(displayable.firstOrNull()) else emptyList()
+                }
         }
         return selected
-            .filter { it.isWidgetDisplayable() }
             .take(WIDGET_MAX_FIELDS)
             .map { window ->
                 val isBalance = window.displayKind == QuotaWindowDisplayKind.Balance
