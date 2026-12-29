@@ -41,6 +41,9 @@ class ClaudeUsageClient(private val httpClient: ProviderHttpClient) {
                         diagnosticsDigest = "claude_auth_required_${response.statusCode}",
                     ),
                 )
+                HTTP_RATE_LIMITED -> Result.Failure(
+                    QuotaError.Network(diagnosticsDigest = "claude_rate_limited_429"),
+                )
                 else -> Result.Failure(
                     QuotaError.Network(diagnosticsDigest = "claude_http_${response.statusCode}"),
                 )
@@ -67,5 +70,9 @@ class ClaudeUsageClient(private val httpClient: ProviderHttpClient) {
     sealed interface Result {
         data class Success(val dto: ClaudeUsageResponseDto) : Result
         data class Failure(val error: QuotaError) : Result
+    }
+
+    private companion object {
+        const val HTTP_RATE_LIMITED = 429
     }
 }

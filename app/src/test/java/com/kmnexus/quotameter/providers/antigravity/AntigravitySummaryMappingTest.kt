@@ -458,4 +458,18 @@ class AntigravitySummaryMappingTest {
 
         assertTrue(snapshot.windows.isEmpty())
     }
+
+    @Test
+    fun `ignores zero-value epoch reset timestamp`() {
+        val body = """
+            {"groups":[
+              {"displayName":"Gemini","buckets":[
+                {"bucketId":"5h","displayName":"Gemini Pro","remainingFraction":0.5,"resetTime":"1970-01-01T00:00:00Z"}
+              ]}
+            ]}
+        """.trimIndent()
+
+        val window = mapSummary(body).windows.single()
+        assertNull(window.resetAt)
+    }
 }

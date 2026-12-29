@@ -285,4 +285,10 @@ class KimiCodeUsageMapperTest {
         assertEquals(1, snapshot.windows.size)
         assertEquals("kimi_code_5h", snapshot.windows[0].titleKey)
     }
+
+    @Test
+    fun omitsCountWindowWhenBothUsedAndRemainingAreMissing() {
+        val dto = decode("""{"usage": {"limit": "100"}}""")
+        assertTrue(KimiCodeUsageMapper.buildWindows(dto).isEmpty())
+    }
 }

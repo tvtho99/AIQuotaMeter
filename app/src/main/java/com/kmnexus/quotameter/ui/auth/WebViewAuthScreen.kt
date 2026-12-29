@@ -3,7 +3,6 @@ package com.kmnexus.quotameter.ui.auth
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -92,7 +91,6 @@ import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URLDecoder
-import java.util.Locale
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -113,22 +111,11 @@ sealed interface WebViewAuthConfig {
         val regions: List<LoginRegion> = emptyList(),
         val autoCapture: Boolean = true,
         val cookiePaths: List<String> = emptyList(),
+        val extraCookieUrls: List<String> = emptyList(),
         val localStorageTokenKey: String? = null,
         val injectOnLoadJs: String? = null,
         val tipResId: Int? = null,
         val allowedHostSuffixes: Set<String> = emptySet(),
-    ) : WebViewAuthConfig
-
-    data class OAuthIntercept(
-        override val providerId: ProviderId,
-        val authorizationUrl: String,
-        val redirectUriPrefix: String,
-        val expectedState: String,
-        val appendStateToCode: Boolean = false,
-        val manualPasteEnabled: Boolean = false,
-        val tipResId: Int? = null,
-        val allowedHostSuffixes: Set<String> = emptySet(),
-        val onSessionCleared: (() -> Unit)? = null,
     ) : WebViewAuthConfig
 
     data class OAuthLoopback(
@@ -136,6 +123,11 @@ sealed interface WebViewAuthConfig {
         val expectedState: String,
         val authorizationUrlForRedirect: (redirectUri: String) -> String,
         val allowAddAnother: Boolean = false,
+        val appendStateToCode: Boolean = false,
+        val redirectHost: String = "127.0.0.1",
+        val manualPasteAuthorizationUrl: String? = null,
+        val manualPasteRedirectUri: String? = null,
+        val manualPasteFormat: ManualAuthCodeFormat = ManualAuthCodeFormat.CodeHashState,
         val onStartAnotherAttempt: (() -> Unit)? = null,
     ) : WebViewAuthConfig
 }
@@ -238,7 +230,6 @@ private class WebViewAuthSessionState(
 private fun WebViewAuthConfig.tipResIdOrNull(): Int? =
     when (this) {
         is WebViewAuthConfig.Cookie -> tipResId
-        is WebViewAuthConfig.OAuthIntercept -> tipResId
         is WebViewAuthConfig.OAuthLoopback -> null
     }
 
@@ -299,21 +290,8 @@ private fun WebViewAuthContent(
         is WebViewAuthConfig.Cookie -> CookieAuthBody(
             modifier = modifier,
             config = config,
-            isVerifying = session.isVerifying,
-            errorMessage = session.errorMessage,
+            session = session,
             onCredential = callbacks.onSubmit,
-            onError = { session.errorMessage = it },
-            onClearAction = { session.clearSession = it },
-            onConfirmAction = { session.confirmLogin = it },
-        )
-        is WebViewAuthConfig.OAuthIntercept -> OAuthInterceptBody(
-            modifier = modifier,
-            config = config,
-            isVerifying = session.isVerifying,
-            errorMessage = session.errorMessage,
-            onCredential = callbacks.onSubmit,
-            onFailure = { failure -> session.errorMessage = formatAuthFlowFailure(context, failure) },
-            onWebViewReady = { webView -> bindInterceptWebView(webView, config, session) },
         )
         is WebViewAuthConfig.OAuthLoopback -> OAuthLoopbackBody(
             modifier = modifier,
@@ -325,32 +303,6 @@ private fun WebViewAuthContent(
     }
 }
 
-private fun bindInterceptWebView(
-    webView: WebView,
-    config: WebViewAuthConfig.OAuthIntercept,
-    session: WebViewAuthSessionState,
-) {
-    session.activeWebView = webView
-    session.webViewReload = {
-        if (session.activeWebView === webView && webView.isAttachedToWindow) {
-            webView.loadUrl(config.authorizationUrl)
-        }
-    }
-    session.clearSession = {
-        val isReleased = { session.activeWebView !== webView || !webView.isAttachedToWindow }
-        clearWebViewSession(webView = webView, isWebViewReleased = isReleased) {
-            if (!isReleased()) {
-                val resetAttempt = config.onSessionCleared
-                if (resetAttempt != null) {
-                    resetAttempt()
-                } else {
-                    webView.loadUrl(config.authorizationUrl)
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun AuthTipDialog(
     config: WebViewAuthConfig,
@@ -359,7 +311,6 @@ private fun AuthTipDialog(
 ) {
     val tipIconResId = when (config) {
         is WebViewAuthConfig.Cookie -> R.drawable.ic_action_done
-        is WebViewAuthConfig.OAuthIntercept -> R.drawable.ic_action_refresh
         is WebViewAuthConfig.OAuthLoopback -> null
     }
     AlertDialog(
@@ -376,18 +327,8 @@ private fun AuthTipDialog(
 
 private fun formatAuthFlowFailure(context: Context, failure: AuthFlowFailure): String =
     when (failure) {
-        is AuthFlowFailure.Denied -> {
-            val safeCode = failure.errorCode?.takeIf { SAFE_OAUTH_ERROR_CODE.matches(it) }
-            if (safeCode != null) {
-                context.getString(R.string.auth_callback_denied, safeCode)
-            } else {
-                context.getString(R.string.auth_callback_denied_no_code)
-            }
-        }
-        AuthFlowFailure.StateMismatch -> context.getString(R.string.auth_callback_state_mismatch)
         is AuthFlowFailure.PageLoadFailed ->
             context.getString(R.string.auth_page_load_failed, "ERR_${failure.errorCode}")
-        AuthFlowFailure.ManualCodeInvalid -> context.getString(R.string.auth_manual_code_invalid)
     }
 
 @Composable
@@ -432,244 +373,207 @@ private fun AuthActionIcon(iconResId: Int, contentDescriptionResId: Int, onClick
 @Composable
 private fun CookieAuthBody(
     config: WebViewAuthConfig.Cookie,
-    isVerifying: Boolean,
-    errorMessage: String?,
+    session: WebViewAuthSessionState,
     onCredential: (String, String?) -> Unit,
-    onError: (String) -> Unit,
-    onClearAction: (() -> Unit) -> Unit,
-    onConfirmAction: (() -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var selectedRegion by remember {
-        mutableStateOf(config.regions.firstOrNull())
-    }
+    val context = LocalContext.current
+    var selectedRegion by remember { mutableStateOf(config.regions.firstOrNull()) }
     val loginUrl = selectedRegion?.loginUrl ?: config.loginUrl
     val cookieDomain = selectedRegion?.cookieDomain ?: config.cookieDomain
-    val noSession = stringResource(R.string.auth_cookie_no_session)
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var releaseFlagRef by remember { mutableStateOf<WebViewReleaseFlag?>(null) }
-    DisposableEffect(loginUrl) {
-        onDispose {
-            releaseFlagRef?.released = true
-            releaseFlagRef = null
-            webViewRef = null
-        }
+    val cookieUrls = remember(cookieDomain, config.cookiePaths, config.extraCookieUrls) {
+        ((config.cookiePaths + "").map { path -> "https://$cookieDomain$path" } + config.extraCookieUrls).distinct()
     }
+    val noSession = stringResource(R.string.auth_cookie_no_session)
+    val target = remember(config, loginUrl, cookieDomain, cookieUrls, noSession) {
+        CookieAuthTarget(config, loginUrl, cookieDomain, cookieUrls, noSession)
+    }
+    val webViewHolder = remember { CookieWebViewHolder() }
+    DisposableEffect(loginUrl) { onDispose { webViewHolder.release() } }
 
-    LaunchedEffect(loginUrl, cookieDomain) {
-        onClearAction {
-            val view = webViewRef
-            val flag = releaseFlagRef
-            val isReleased = { view == null || flag == null || flag.released || webViewRef !== view }
-            clearWebViewSession(webView = view, isWebViewReleased = isReleased) {
-                if (!isReleased()) {
-                    view?.loadUrl(loginUrl)
-                }
-            }
-        }
-        onConfirmAction {
-            CookieManager.getInstance().flush()
-            fun captureCookie() {
-                val value = (config.cookiePaths + "").firstNotNullOfOrNull { path ->
-                    readTargetCookie("https://$cookieDomain$path", config.targetCookieNames)
-                }
-                if (value != null) onCredential(value, null) else onError(noSession)
-            }
-            val view = webViewRef
-            val storageKey = config.localStorageTokenKey
-            if (storageKey != null && view != null &&
-                BrowserSessionToken.isTrustedUrl(view.url, cookieDomain)
-            ) {
-                val origin = JSONObject.quote("https://$cookieDomain")
-                val key = JSONObject.quote(storageKey)
-                view.evaluateJavascript(
-                    """(() => { try {
-                        if (location.origin !== $origin) return null;
-                        return localStorage.getItem($key);
-                    } catch (_) { return null; } })()""".trimIndent(),
-                ) { result ->
-                    if (webViewRef !== view || !BrowserSessionToken.isTrustedUrl(view.url, cookieDomain)) {
-                        onError(noSession)
-                    } else {
-                        val token = BrowserSessionToken.fromJavascript(result)
-                        if (token != null) onCredential(token, null) else captureCookie()
-                    }
-                }
-            } else {
-                captureCookie()
-            }
-        }
+    LaunchedEffect(target) {
+        bindCookieWebViewActions(target, webViewHolder, session, onCredential)
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (config.regions.isNotEmpty()) {
-            Text(
-                text = stringResource(R.string.auth_select_region),
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xs),
+            CookieRegionSelector(
+                regions = config.regions,
+                selectedRegion = selectedRegion,
+                onSelect = { selectedRegion = it },
             )
-            config.regions.forEach { region ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .selectable(
-                            selected = selectedRegion == region,
-                            onClick = { selectedRegion = region },
-                        )
-                        .padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = selectedRegion == region, onClick = { selectedRegion = region })
-                    Text(region.label, modifier = Modifier.padding(start = QuotaMeterSpacing.sm))
-                }
-            }
         }
-
         Text(
             text = stringResource(R.string.auth_cookie_instruction),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.sm),
         )
+        CookieAuthWebViewBox(
+            target = target,
+            isVerifying = session.isVerifying,
+            holder = webViewHolder,
+            onCredential = onCredential,
+            onFailure = { failure -> session.errorMessage = formatAuthFlowFailure(context, failure) },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+        session.errorMessage?.takeIf { it.isNotEmpty() }?.let { ErrorLine(it) }
+    }
+}
 
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            key(loginUrl) {
-                val releaseFlag = remember { WebViewReleaseFlag() }
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        releaseFlag.released = false
-                        WebView(ctx).apply {
-                            configureAuthWebView(this, useSoftwareLayer = true)
-                            webViewClient = CookieCaptureClient(
-                                cookieUrl = if (config.autoCapture) "https://$cookieDomain" else null,
-                                trustedCookieDomain = cookieDomain,
-                                targetCookieNames = config.targetCookieNames,
-                                onLoadJs = config.injectOnLoadJs,
-                                onCookie = { onCredential(it, null) },
-                                allowedHostSuffixes = config.allowedHostSuffixes,
-                            )
-                            webViewRef = this
-                            releaseFlagRef = releaseFlag
-                            clearWebViewSession(
-                                webView = this,
-                                isWebViewReleased = { releaseFlag.released },
-                            ) {
-                                if (!releaseFlag.released) loadUrl(loginUrl)
-                            }
-                        }
-                    },
-                    onRelease = { view ->
-                        if (webViewRef === view) {
-                            webViewRef = null
-                            releaseFlagRef = null
-                        }
-                        releaseAuthWebView(view, releaseFlag)
-                    },
-                )
-            }
-            if (isVerifying) VerifyingOverlay()
+private data class CookieAuthTarget(
+    val config: WebViewAuthConfig.Cookie,
+    val loginUrl: String,
+    val cookieDomain: String,
+    val cookieUrls: List<String>,
+    val noSession: String,
+)
+
+private class CookieWebViewHolder {
+    var webView: WebView? = null
+    var releaseFlag: WebViewReleaseFlag? = null
+
+    fun isAttachedAndAlive(): Boolean {
+        val view = webView
+        val flag = releaseFlag
+        return view != null && flag != null && !flag.released && view.isAttachedToWindow
+    }
+
+    fun isReleased(view: WebView?): Boolean =
+        view == null || releaseFlag?.released != false || webView !== view
+
+    fun release() {
+        releaseFlag?.released = true
+        releaseFlag = null
+        webView = null
+    }
+}
+
+private fun bindCookieWebViewActions(
+    target: CookieAuthTarget,
+    holder: CookieWebViewHolder,
+    session: WebViewAuthSessionState,
+    onCredential: (String, String?) -> Unit,
+) {
+    session.webViewReload = {
+        if (holder.isAttachedAndAlive()) {
+            session.errorMessage = null
+            holder.webView?.loadUrl(target.loginUrl)
         }
+    }
+    session.clearSession = {
+        val view = holder.webView
+        clearWebViewSession(webView = view, isWebViewReleased = { holder.isReleased(view) }) {
+            if (!holder.isReleased(view)) view?.loadUrl(target.loginUrl)
+        }
+    }
+    session.confirmLogin = {
+        CookieManager.getInstance().flush()
+        confirmCookieOrLocalStorage(target, holder, session, onCredential)
+    }
+}
 
-        errorMessage?.let { ErrorLine(it) }
+private fun confirmCookieOrLocalStorage(
+    target: CookieAuthTarget,
+    holder: CookieWebViewHolder,
+    session: WebViewAuthSessionState,
+    onCredential: (String, String?) -> Unit,
+) {
+    fun captureCookie() {
+        val value = target.cookieUrls.firstNotNullOfOrNull { url ->
+            readTargetCookie(url, target.config.targetCookieNames)
+        }
+        if (value != null) onCredential(value, null) else session.errorMessage = target.noSession
+    }
+    val view = holder.webView
+    val storageKey = target.config.localStorageTokenKey
+    if (storageKey != null && view != null && BrowserSessionToken.isTrustedUrl(view.url, target.cookieDomain)) {
+        val origin = JSONObject.quote("https://${target.cookieDomain}")
+        val key = JSONObject.quote(storageKey)
+        view.evaluateJavascript(
+            """(() => { try {
+                if (location.origin !== $origin) return null;
+                return localStorage.getItem($key);
+            } catch (_) { return null; } })()""".trimIndent(),
+        ) { result ->
+            if (holder.webView !== view || !BrowserSessionToken.isTrustedUrl(view.url, target.cookieDomain)) {
+                session.errorMessage = target.noSession
+            } else {
+                val token = BrowserSessionToken.fromJavascript(result)
+                if (token != null) onCredential(token, null) else captureCookie()
+            }
+        }
+    } else {
+        captureCookie()
     }
 }
 
 @Composable
-private fun OAuthInterceptBody(
-    config: WebViewAuthConfig.OAuthIntercept,
+private fun CookieRegionSelector(
+    regions: List<WebViewAuthConfig.LoginRegion>,
+    selectedRegion: WebViewAuthConfig.LoginRegion?,
+    onSelect: (WebViewAuthConfig.LoginRegion) -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.auth_select_region),
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xs),
+    )
+    regions.forEach { region ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectable(selected = selectedRegion == region, onClick = { onSelect(region) })
+                .padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = selectedRegion == region, onClick = { onSelect(region) })
+            Text(region.label, modifier = Modifier.padding(start = QuotaMeterSpacing.sm))
+        }
+    }
+}
+
+@Composable
+private fun CookieAuthWebViewBox(
+    target: CookieAuthTarget,
     isVerifying: Boolean,
-    errorMessage: String?,
+    holder: CookieWebViewHolder,
     onCredential: (String, String?) -> Unit,
     onFailure: (AuthFlowFailure) -> Unit,
-    onWebViewReady: (WebView) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    var manualCode by remember(config) { mutableStateOf("") }
-    val manualCodeDescription = stringResource(R.string.auth_manual_paste_hint)
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            key(config.authorizationUrl, config.expectedState) {
-                val releaseFlag = remember { WebViewReleaseFlag() }
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        releaseFlag.released = false
-                        WebView(ctx).apply {
-                            configureAuthWebView(this, useSoftwareLayer = false)
-                            webViewClient = RedirectInterceptClient(
-                                redirectUriPrefix = config.redirectUriPrefix,
-                                expectedState = config.expectedState,
-                                appendStateToCode = config.appendStateToCode,
-                                onCode = { onCredential(it, config.redirectUriPrefix) },
-                                onFailure = onFailure,
-                                allowedHostSuffixes = config.allowedHostSuffixes,
-                            )
-                            onWebViewReady(this)
-                            clearWebViewSession(
-                                webView = this,
-                                isWebViewReleased = { releaseFlag.released },
-                            ) {
-                                if (!releaseFlag.released) loadUrl(config.authorizationUrl)
-                            }
+    Box(modifier = modifier) {
+        key(target.loginUrl) {
+            val releaseFlag = remember { WebViewReleaseFlag() }
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    releaseFlag.released = false
+                    WebView(ctx).apply {
+                        configureAuthWebView(this, useSoftwareLayer = true)
+                        webViewClient = CookieCaptureClient(
+                            cookieUrls = if (target.config.autoCapture) target.cookieUrls else emptyList(),
+                            trustedCookieDomain = target.cookieDomain,
+                            targetCookieNames = target.config.targetCookieNames,
+                            onLoadJs = target.config.injectOnLoadJs,
+                            onCookie = { onCredential(it, null) },
+                            onFailure = onFailure,
+                            allowedHostSuffixes = target.config.allowedHostSuffixes,
+                        )
+                        holder.webView = this
+                        holder.releaseFlag = releaseFlag
+                        clearWebViewSession(webView = this, isWebViewReleased = { releaseFlag.released }) {
+                            if (!releaseFlag.released) loadUrl(target.loginUrl)
                         }
-                    },
-                    onRelease = { view ->
-                        releaseAuthWebView(view, releaseFlag)
-                    },
-                )
-            }
-            if (isVerifying) VerifyingOverlay()
-            errorMessage?.let {
-                Column(modifier = Modifier.align(Alignment.BottomStart)) { ErrorLine(it) }
-            }
-        }
-        if (config.manualPasteEnabled) {
-            Text(
-                text = manualCodeDescription,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xs),
+                    }
+                },
+                onRelease = { view ->
+                    if (holder.webView === view) holder.release()
+                    releaseAuthWebView(view, releaseFlag)
+                },
             )
-            TextButton(
-                onClick = { openSafeHttpsUrl(context, config.authorizationUrl) },
-                modifier = Modifier.padding(horizontal = QuotaMeterSpacing.xl),
-            ) { Text(stringResource(R.string.auth_open_in_browser)) }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = manualCode,
-                    onValueChange = { manualCode = it },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        autoCorrectEnabled = false,
-                        imeAction = ImeAction.Done,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = manualCodeDescription },
-                )
-                TextButton(
-                    onClick = {
-                        val credential = parseManualAuthCode(manualCode, config.expectedState)
-                        if (credential == null) {
-                            onFailure(AuthFlowFailure.ManualCodeInvalid)
-                        } else {
-                            manualCode = ""
-                            onCredential(credential, config.redirectUriPrefix)
-                        }
-                    },
-                ) { Text(stringResource(R.string.auth_submit_code)) }
-            }
         }
+        if (isVerifying) VerifyingOverlay()
     }
 }
 
@@ -679,6 +583,10 @@ private data class OAuthLoopbackViewState(
     val copiedFeedback: Boolean,
     val canCopyLink: Boolean,
     val errorMessage: String?,
+    val manualPasteAvailable: Boolean = false,
+    val manualPasteMode: Boolean = false,
+    val canRescueLoopback: Boolean = false,
+    val manualCode: String = "",
 )
 
 private data class OAuthLoopbackActions(
@@ -687,6 +595,9 @@ private data class OAuthLoopbackActions(
     val onCopyLoginLink: () -> Unit,
     val onAddAnother: () -> Unit,
     val onDone: () -> Unit,
+    val onEnterManualPasteMode: () -> Unit = {},
+    val onManualCodeChange: (String) -> Unit = {},
+    val onSubmitManualCode: () -> Unit = {},
 )
 
 @Composable
@@ -698,7 +609,9 @@ private fun OAuthLoopbackBody(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val viewModel: OAuthLoopbackViewModel = viewModel(factory = remember { OAuthLoopbackViewModel.factory() })
+    val viewModel: OAuthLoopbackViewModel = viewModel(
+        factory = rememberLoopbackViewModelFactory(config.redirectHost, context.applicationContext),
+    )
     val uiState by viewModel.uiState.collectAsState()
     var copiedFeedback by remember(config.expectedState) { mutableStateOf(false) }
 
@@ -707,6 +620,11 @@ private fun OAuthLoopbackBody(
             expectedState = config.expectedState,
             authorizationUrlForRedirect = config.authorizationUrlForRedirect,
             allowAddAnother = config.allowAddAnother,
+            appendStateToCode = config.appendStateToCode,
+            redirectHost = config.redirectHost,
+            manualPasteAuthorizationUrl = config.manualPasteAuthorizationUrl,
+            manualPasteRedirectUri = config.manualPasteRedirectUri,
+            manualPasteFormat = config.manualPasteFormat,
             onExchangeCredential = { code, redirectUri -> onCredentialExtracted(code, redirectUri) },
         )
     }
@@ -724,15 +642,17 @@ private fun OAuthLoopbackBody(
         }
     }
 
-    val resolvedError = resolveLoopbackAuthErrorMessage(context, config.providerId, uiState)
-
     OAuthLoopbackContent(
         state = OAuthLoopbackViewState(
             phase = uiState.phase,
             connectedAccounts = connectedAccounts,
             copiedFeedback = copiedFeedback,
             canCopyLink = uiState.activeAuthUrl != null,
-            errorMessage = resolvedError,
+            errorMessage = resolveLoopbackAuthErrorMessage(context, config.providerId, uiState),
+            manualPasteAvailable = config.manualPasteAuthorizationUrl != null && config.manualPasteRedirectUri != null,
+            manualPasteMode = uiState.manualPasteMode,
+            canRescueLoopback = !uiState.manualPasteMode && uiState.activeRedirectUri != null,
+            manualCode = uiState.manualCode,
         ),
         actions = OAuthLoopbackActions(
             onReopenBrowser = { viewModel.reopenOrRetry(attemptRequest) },
@@ -740,10 +660,28 @@ private fun OAuthLoopbackBody(
             onCopyLoginLink = { if (copyTextToClipboard(context, uiState.activeAuthUrl)) copiedFeedback = true },
             onAddAnother = { config.onStartAnotherAttempt?.invoke() },
             onDone = onDone,
+            onEnterManualPasteMode = { viewModel.enterManualPasteMode(attemptRequest) },
+            onManualCodeChange = viewModel::updateManualCode,
+            onSubmitManualCode = { viewModel.submitManualCode(attemptRequest) },
         ),
         modifier = modifier,
     )
 }
+
+@Composable
+private fun rememberLoopbackViewModelFactory(
+    redirectHost: String,
+    appContext: Context,
+): androidx.lifecycle.ViewModelProvider.Factory =
+    remember(redirectHost, appContext) {
+        OAuthLoopbackViewModel.factory(
+            redirectHost = redirectHost,
+            keepAlive = LoopbackKeepAlive(
+                start = { OAuthLoopbackKeepAliveService.startSafely(appContext) },
+                stop = { OAuthLoopbackKeepAliveService.stopSafely(appContext) },
+            ),
+        )
+    }
 
 private fun resolveLoopbackAuthErrorMessage(
     context: Context,
@@ -838,6 +776,7 @@ private fun OAuthLoopbackFailedSection(
     ) {
         Text(stringResource(R.string.auth_oauth_retry))
     }
+    OAuthManualPasteToggle(state = state, actions = actions)
     if (state.connectedAccounts.isNotEmpty()) {
         Spacer(modifier = Modifier.height(QuotaMeterSpacing.sm))
         SessionConnectedAccountsCard(connectedAccounts = state.connectedAccounts)
@@ -869,6 +808,12 @@ private fun OAuthLoopbackWaitingSection(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
     )
+    Text(
+        text = stringResource(R.string.auth_oauth_browser_stuck_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
     Row(
         horizontalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
@@ -889,6 +834,7 @@ private fun OAuthLoopbackWaitingSection(
             color = QuotaMeterTheme.colors.success,
         )
     }
+    OAuthManualPasteToggle(state = state, actions = actions)
     if (state.connectedAccounts.isNotEmpty()) {
         Spacer(modifier = Modifier.height(QuotaMeterSpacing.sm))
         SessionConnectedAccountsCard(connectedAccounts = state.connectedAccounts)
@@ -898,6 +844,77 @@ private fun OAuthLoopbackWaitingSection(
             shape = QuotaMeterShapes.md,
         ) {
             Text(stringResource(R.string.auth_oauth_done))
+        }
+    }
+}
+
+@Composable
+private fun OAuthManualPasteToggle(
+    state: OAuthLoopbackViewState,
+    actions: OAuthLoopbackActions,
+) {
+    if (state.manualPasteMode) {
+        OAuthManualPasteSection(
+            hintResId = R.string.auth_manual_paste_hint,
+            manualCode = state.manualCode,
+            onManualCodeChange = actions.onManualCodeChange,
+            onSubmit = actions.onSubmitManualCode,
+        )
+    } else {
+        if (state.canRescueLoopback) {
+            OAuthManualPasteSection(
+                hintResId = R.string.auth_loopback_rescue_hint,
+                manualCode = state.manualCode,
+                onManualCodeChange = actions.onManualCodeChange,
+                onSubmit = actions.onSubmitManualCode,
+            )
+        }
+        if (state.manualPasteAvailable) {
+            OutlinedButton(
+                onClick = actions.onEnterManualPasteMode,
+                modifier = Modifier.fillMaxWidth(),
+                shape = QuotaMeterShapes.md,
+            ) {
+                Text(stringResource(R.string.auth_claude_paste_mode_button))
+            }
+        }
+    }
+}
+
+@Composable
+private fun OAuthManualPasteSection(
+    hintResId: Int,
+    manualCode: String,
+    onManualCodeChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val description = stringResource(hintResId)
+    Text(
+        text = description,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = manualCode,
+            onValueChange = onManualCodeChange,
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                autoCorrectEnabled = false,
+                imeAction = ImeAction.Done,
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .semantics { contentDescription = description },
+        )
+        TextButton(onClick = onSubmit) {
+            Text(stringResource(R.string.auth_submit_code))
         }
     }
 }
@@ -1100,11 +1117,12 @@ private fun configureAuthWebView(webView: WebView, useSoftwareLayer: Boolean) {
 }
 
 private class CookieCaptureClient(
-    private val cookieUrl: String?,
+    private val cookieUrls: List<String>,
     private val trustedCookieDomain: String,
     private val targetCookieNames: List<String>,
     private val onLoadJs: String?,
     private val onCookie: (String) -> Unit,
+    private val onFailure: (AuthFlowFailure) -> Unit,
     private val allowedHostSuffixes: Set<String> = emptySet(),
 ) : WebViewClient() {
     private var hasInjectedOnLoadJs = false
@@ -1129,9 +1147,15 @@ private class CookieCaptureClient(
         tryExtract()
     }
 
+    override fun onReceivedError(view: WebView?, request: WebResourceRequest, error: WebResourceError) {
+        if (!request.isForMainFrame) return
+        onFailure(AuthFlowFailure.PageLoadFailed(error.errorCode))
+    }
+
     private fun tryExtract() {
-        val target = cookieUrl ?: return
-        val value = readTargetCookie(target, targetCookieNames) ?: return
+        val value = cookieUrls.firstNotNullOfOrNull { target ->
+            readTargetCookie(target, targetCookieNames)
+        } ?: return
         CookieManager.getInstance().flush()
         onCookie(value)
     }
@@ -1147,60 +1171,107 @@ private fun readTargetCookie(cookieUrl: String, targetCookieNames: List<String>)
     return targetCookieNames.firstNotNullOfOrNull { cookies[it]?.takeIf { v -> v.isNotEmpty() } }
 }
 
-sealed interface OAuthCallbackDecision {
-    data class Capture(val credential: String) : OAuthCallbackDecision
-
-    data class Denied(val errorCode: String?) : OAuthCallbackDecision
-
-    data object StateMismatch : OAuthCallbackDecision
-
-    data object NotCallback : OAuthCallbackDecision
-}
-
 sealed interface AuthFlowFailure {
-    data class Denied(val errorCode: String?) : AuthFlowFailure
-
-    data object StateMismatch : AuthFlowFailure
-
     data class PageLoadFailed(val errorCode: Int) : AuthFlowFailure
-
-    data object ManualCodeInvalid : AuthFlowFailure
 }
 
-internal fun evaluateOAuthCallback(
-    url: String,
-    redirectUriPrefix: String,
+enum class ManualAuthCodeFormat {
+    CodeHashState,
+    AntigravityCodeOrCallbackUrl,
+}
+
+private const val MAX_MANUAL_AUTH_INPUT_CHARS = 16_384
+private const val ANTIGRAVITY_CALLBACK_HOST = "antigravity.google"
+private const val ANTIGRAVITY_CALLBACK_PATH = "/oauth-callback"
+private const val HTTPS_DEFAULT_PORT = 443
+private val MANUAL_CODE_ZERO_WIDTH_CHARS = charArrayOf('\u200B', '\u200C', '\u200D', '\uFEFF')
+
+private fun sanitizeManualAuthInput(input: String): String? {
+    val cleaned = input.filter { it !in MANUAL_CODE_ZERO_WIDTH_CHARS }.trim()
+    val invalid = cleaned.isEmpty() ||
+        cleaned.length > MAX_MANUAL_AUTH_INPUT_CHARS ||
+        cleaned.any { it.code < ' '.code || it == '\u007F' || it.isWhitespace() }
+    return if (invalid) null else cleaned
+}
+
+internal fun parseManualAuthCode(
+    input: String,
+    expectedState: String,
+    format: ManualAuthCodeFormat = ManualAuthCodeFormat.CodeHashState,
+): String? {
+    val cleaned = sanitizeManualAuthInput(input) ?: return null
+    return when (format) {
+        ManualAuthCodeFormat.CodeHashState -> parseCodeHashState(cleaned, expectedState, keepHashState = true)
+        ManualAuthCodeFormat.AntigravityCodeOrCallbackUrl -> parseAntigravityManualInput(cleaned, expectedState)
+    }
+}
+
+private fun parseCodeHashState(
+    cleaned: String,
+    expectedState: String,
+    keepHashState: Boolean,
+): String? {
+    val parts = cleaned.split('#')
+    val valid = parts.size == 2 && parts[0].isNotEmpty() && constantTimeEquals(parts[1], expectedState)
+    return if (valid) {
+        if (keepHashState) cleaned else parts[0]
+    } else {
+        null
+    }
+}
+
+private fun parseAntigravityManualInput(cleaned: String, expectedState: String): String? =
+    when {
+        cleaned.startsWith("https://", ignoreCase = true) || cleaned.startsWith("http://", ignoreCase = true) ->
+            parseAntigravityCallbackUrl(cleaned, expectedState)
+        cleaned.contains('#') -> parseCodeHashState(cleaned, expectedState, keepHashState = false)
+        else -> cleaned
+    }
+
+private fun parseAntigravityCallbackUrl(rawUrl: String, expectedState: String): String? {
+    val uri = parseUriOrNull(rawUrl)
+    val portOk = uri != null && (uri.port == -1 || uri.port == HTTPS_DEFAULT_PORT)
+    val originMatches = uri != null &&
+        uri.scheme?.equals("https", ignoreCase = true) == true &&
+        uri.host?.equals(ANTIGRAVITY_CALLBACK_HOST, ignoreCase = true) == true &&
+        uri.rawUserInfo == null &&
+        portOk &&
+        normalizedUriPath(uri) == ANTIGRAVITY_CALLBACK_PATH
+    val params = if (originMatches) parseQueryParams(rawUrl) else emptyMap()
+    val code = params["code"]?.takeIf { it.isNotEmpty() }
+    val stateOk = !params.containsKey("state") ||
+        (params["state"]?.let { constantTimeEquals(it, expectedState) } == true)
+    return if (originMatches && code != null && stateOk) code else null
+}
+
+internal fun parseLoopbackRedirectUrl(
+    input: String,
+    expectedRedirectUri: String,
     expectedState: String,
     appendStateToCode: Boolean,
-): OAuthCallbackDecision {
-    if (!matchesRedirectEndpoint(url, redirectUriPrefix)) return OAuthCallbackDecision.NotCallback
-    val params = callbackQueryParams(url)
-    if (params.containsKey("error")) {
-        return OAuthCallbackDecision.Denied(params["error"]?.takeIf { it.isNotEmpty() })
+): String? {
+    val cleaned = sanitizeManualAuthInput(input) ?: return null
+    val target = parseUriOrNull(cleaned)
+    val expected = parseUriOrNull(expectedRedirectUri)
+    val endpointMatches = target != null && expected != null && matchesLoopbackEndpoint(target, expected)
+    val params = if (endpointMatches) parseQueryParams(cleaned) else emptyMap()
+    val code = params["code"]?.takeIf { it.isNotEmpty() }
+    val stateOk = params["state"]?.let { constantTimeEquals(it, expectedState) } == true
+    return if (endpointMatches && code != null && stateOk) {
+        if (appendStateToCode) "$code#$expectedState" else code
+    } else {
+        null
     }
-    val code = params["code"]?.takeIf { it.isNotEmpty() } ?: return OAuthCallbackDecision.StateMismatch
-    val state = params["state"] ?: return OAuthCallbackDecision.StateMismatch
-    if (!constantTimeEquals(state, expectedState)) return OAuthCallbackDecision.StateMismatch
-    return OAuthCallbackDecision.Capture(if (appendStateToCode) "$code#$state" else code)
 }
 
-private fun matchesRedirectEndpoint(url: String, redirectUriPrefix: String): Boolean {
-    val target = parseUriOrNull(url)
-    val expected = parseUriOrNull(redirectUriPrefix)
-    if (target == null || expected == null) return false
-    val targetScheme = target.scheme?.lowercase(Locale.US)
-    val expectedScheme = expected.scheme?.lowercase(Locale.US)
-    val targetHost = target.host?.lowercase(Locale.US)
-    val expectedHost = expected.host?.lowercase(Locale.US)
-    return targetScheme != null &&
-        targetScheme == expectedScheme &&
-        targetHost != null &&
-        targetHost == expectedHost &&
+private fun matchesLoopbackEndpoint(target: URI, expected: URI): Boolean =
+    target.scheme?.equals("http", ignoreCase = true) == true &&
+        expected.scheme?.equals("http", ignoreCase = true) == true &&
+        target.host?.equals(expected.host, ignoreCase = true) == true &&
         target.rawUserInfo == null &&
-        expected.rawUserInfo == null &&
-        effectivePort(target) == effectivePort(expected) &&
+        target.port != -1 &&
+        target.port == expected.port &&
         normalizedUriPath(target) == normalizedUriPath(expected)
-}
 
 private fun parseUriOrNull(raw: String): URI? =
     try {
@@ -1209,124 +1280,23 @@ private fun parseUriOrNull(raw: String): URI? =
         null
     }
 
-private fun effectivePort(uri: URI): Int =
-    if (uri.port != -1) {
-        uri.port
-    } else {
-        when (uri.scheme?.lowercase(Locale.US)) {
-            "https" -> HTTPS_DEFAULT_PORT
-            "http" -> HTTP_DEFAULT_PORT
-            else -> -1
-        }
-    }
-
 private fun normalizedUriPath(uri: URI): String =
     uri.normalize().rawPath.orEmpty().ifEmpty { "/" }
 
-private const val HTTPS_DEFAULT_PORT = 443
-private const val HTTP_DEFAULT_PORT = 80
-private val SAFE_OAUTH_ERROR_CODE = Regex("[A-Za-z0-9_-]{1,64}")
-private val MANUAL_CODE_ZERO_WIDTH_CHARS = charArrayOf('\u200B', '\u200C', '\u200D', '\uFEFF')
-
-internal fun parseManualAuthCode(input: String, expectedState: String): String? {
-    val cleaned = input.filter { it !in MANUAL_CODE_ZERO_WIDTH_CHARS }.trim()
-    val parts = cleaned.split('#')
-    if (parts.size != 2) return null
-    val (code, state) = parts
-    if (code.isEmpty() || !constantTimeEquals(state, expectedState)) return null
-    return cleaned
-}
-
-private fun callbackQueryParams(url: String): Map<String, String> {
+private fun parseQueryParams(url: String): Map<String, String> {
     val query = url.substringBefore('#').substringAfter('?', "")
     if (query.isEmpty()) return emptyMap()
-    val params = linkedMapOf<String, String>()
-    for (part in query.split('&')) {
-        if (part.isEmpty()) continue
-        val name = part.substringBefore('=')
-        val rawValue = part.substringAfter('=', "")
-        val value = try {
-            URLDecoder.decode(rawValue, Charsets.UTF_8.name())
-        } catch (_: IllegalArgumentException) {
-            rawValue
+    return buildMap {
+        for (part in query.split('&')) {
+            if (part.isEmpty()) continue
+            val name = part.substringBefore('=')
+            val rawValue = part.substringAfter('=', "")
+            val decoded = try {
+                URLDecoder.decode(rawValue, Charsets.UTF_8.name())
+            } catch (_: IllegalArgumentException) {
+                rawValue
+            }
+            putIfAbsent(name, decoded)
         }
-        params.putIfAbsent(name, value)
-    }
-    return params
-}
-
-private class RedirectInterceptClient(
-    private val redirectUriPrefix: String,
-    private val expectedState: String,
-    private val appendStateToCode: Boolean,
-    private val onCode: (String) -> Unit,
-    private val onFailure: (AuthFlowFailure) -> Unit,
-    private val allowedHostSuffixes: Set<String> = emptySet(),
-) : WebViewClient() {
-    private var handled = false
-
-    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-        val url = request?.url?.toString() ?: return true
-        return when (
-            val decision =
-                evaluateOAuthCallback(url, redirectUriPrefix, expectedState, appendStateToCode)
-        ) {
-            is OAuthCallbackDecision.NotCallback -> !isAllowedWebViewHttpsUrl(url, allowedHostSuffixes)
-            is OAuthCallbackDecision.Capture -> {
-                if (!handled) {
-                    handled = true
-                    onCode(decision.credential)
-                }
-                true
-            }
-            is OAuthCallbackDecision.Denied -> {
-                reportFailure(AuthFlowFailure.Denied(decision.errorCode))
-                true
-            }
-            OAuthCallbackDecision.StateMismatch -> {
-                reportFailure(AuthFlowFailure.StateMismatch)
-                true
-            }
-        }
-    }
-
-    // Server-side 302 redirects may skip shouldOverrideUrlLoading; also catch them here.
-    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-        val decision =
-            evaluateOAuthCallback(
-                url ?: return,
-                redirectUriPrefix,
-                expectedState,
-                appendStateToCode,
-            )
-        when (decision) {
-            is OAuthCallbackDecision.NotCallback -> handled = false
-            is OAuthCallbackDecision.Capture -> if (!handled) {
-                handled = true
-                view?.stopLoading()
-                onCode(decision.credential)
-            }
-            is OAuthCallbackDecision.Denied -> {
-                view?.stopLoading()
-                reportFailure(AuthFlowFailure.Denied(decision.errorCode))
-            }
-            OAuthCallbackDecision.StateMismatch -> {
-                view?.stopLoading()
-                reportFailure(AuthFlowFailure.StateMismatch)
-            }
-        }
-    }
-
-    override fun onPageFinished(view: WebView?, url: String?) {
-        view?.requestFocus()
-    }
-
-    override fun onReceivedError(view: WebView?, request: WebResourceRequest, error: WebResourceError) {
-        if (!request.isForMainFrame) return
-        reportFailure(AuthFlowFailure.PageLoadFailed(error.errorCode))
-    }
-
-    private fun reportFailure(failure: AuthFlowFailure) {
-        if (!handled) onFailure(failure)
     }
 }

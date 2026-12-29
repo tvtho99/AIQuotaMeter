@@ -1,9 +1,12 @@
 package com.kmnexus.quotameter.providers.cursor.dto
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 @Serializable
 data class CursorUsageResponseDto(
+    val billingCycleStart: JsonElement? = null,
+    val billingCycleEnd: JsonElement? = null,
     val individualUsage: IndividualUsage? = null,
     val membershipType: String? = null,
     val isUnlimited: Boolean? = null,

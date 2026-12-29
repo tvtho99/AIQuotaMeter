@@ -33,12 +33,6 @@ class WebViewViewportTest {
                 targetCookieNames = emptyList(),
                 autoCapture = false,
             ),
-            WebViewAuthConfig.OAuthIntercept(
-                providerId = ProviderId("claude"),
-                authorizationUrl = page,
-                redirectUriPrefix = "https://viewport.invalid/callback",
-                expectedState = "viewport-test",
-            ),
         )
         for (config in configs) {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->

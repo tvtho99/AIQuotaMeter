@@ -4,9 +4,14 @@
 
 ### Fixed
 - Hardened `QuotaMeterWidgetConfigurationActivity` against silent dismissal: typed load error UI with Retry / Add widget actions (no raw exception text leaked), guarded `setHideOverlayWindows(true)` against `SecurityException`, safe exception-class logging, decoupled persist from Glance render so render failure after save still returns `RESULT_OK`, and enabled Save with no accounts or accounts without snapshots yet.
+- Hardened Codex and Grok device-code sign-in and billing parsing (`4788414`): improved Codex error classification and JWT claim parsing, improved device-code login notifications and retry/error handling, and hardened Grok billing response decoding and mapping.
+- Hardened provider quota error handling and missing-field mapping across Antigravity, Claude, Cursor, Kimi, Kimi Code, and MiniMax (`ba8bfaa`).
+- Hardened web/loopback OAuth sign-in: switched Claude to external-browser loopback (`http://localhost:<port>/callback`) with strict `code#state` paste fallback, added stuck loopback redirect rescue and backlog draining after deadline, added Antigravity official `https://antigravity.google/oauth-callback` code/URL paste fallback, and kept authorization codes in ViewModel memory only (removed `WebViewAuthConfig.OAuthIntercept`).
 
 ### Added
 - Multi-account home-screen widget support (`WIDGET_MAX_ACCOUNTS = 6`) with resizable heights (`maxResizeWidth="540dp"`, `maxResizeHeight="520dp"`, 10 `SizeMode.Responsive` sizes), compact per-account rows with status text labels and overflow `+N` indicator, unioned window selection with per-account fallback, backwards-compatible reading of legacy single-account preference keys, and partial removal on account deletion.
+- External-browser approved sign-in and automatic pre-expiry session renewal for Cursor (`loginDeepControl` + `/auth/poll` with WebView cookie fallback on the same screen, and `/oauth/token` renewal 7 days before expiry or at short-session half-life).
+- Temporary `shortService` keep-alive (`OAuthLoopbackKeepAliveService`, started via `startService` while awaiting external-browser loopback callbacks and stopped on every exit) to avoid Android process freezing interrupting OAuth redirects.
 
 ## [1.0.1] - 2026-12-09
 

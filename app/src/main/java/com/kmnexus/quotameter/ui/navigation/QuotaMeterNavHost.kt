@@ -120,6 +120,9 @@ import com.kmnexus.quotameter.domain.update.NoopUpdatePreferenceStore
 import com.kmnexus.quotameter.domain.update.UpdatePreferenceStore
 import com.kmnexus.quotameter.update.UpdateCheckWorkScheduler
 import com.kmnexus.quotameter.app.NotificationWindowChoicesLoader
+import com.kmnexus.quotameter.ui.auth.CursorBrowserLoginScreen
+import com.kmnexus.quotameter.ui.auth.CursorBrowserPoll
+import com.kmnexus.quotameter.ui.auth.ManualAuthCodeFormat
 import com.kmnexus.quotameter.ui.settings.InMemoryNotificationPreferenceStore
 import com.kmnexus.quotameter.ui.settings.InMemoryRetentionPreferenceStore
 import com.kmnexus.quotameter.ui.settings.SettingsRoute
@@ -162,6 +165,7 @@ fun QuotaMeterNavHost(
     appUpdateChecker: AppUpdateCheckUseCase = NoopAppUpdateCheckUseCase,
     appUpdateDownloader: AppUpdateDownloadUseCase = NoopAppUpdateDownloadUseCase,
     apiKeyLoginUseCase: SessionLoginUseCase? = null,
+    cursorBrowserPoll: CursorBrowserPoll? = null,
     notificationWindowChoicesLoader: NotificationWindowChoicesLoader =
         NotificationWindowChoicesLoader { _, _ -> emptyList() },
     currencyPreferenceStore: CurrencyPreferenceStore = NoopCurrencyPreferenceStore,
@@ -412,6 +416,7 @@ fun QuotaMeterNavHost(
                                         loginUrl = "https://cursor.com",
                                         cookieDomain = "cursor.com",
                                         targetCookieNames = listOf("WorkosCursorSessionToken"),
+                                        extraCookieUrls = listOf("https://www.cursor.com"),
                                         allowedHostSuffixes = CURSOR_ALLOWED_HOSTS,
                                     )
                                     "kimi" -> WebViewAuthConfig.Cookie(
@@ -434,27 +439,38 @@ fun QuotaMeterNavHost(
                                 }
                             }
                             if (cookieConfig != null) {
-                                WebViewAuthScreen(
-                                    config = cookieConfig,
-                                    onCredentialExtracted = { cookie, _ ->
-                                        val reloginAccountId = entryMode.reloginAccountId
-                                        if (reloginAccountId != null) {
-                                            useCase.reloginCookie(
-                                                localAccountId = reloginAccountId,
-                                                cookieValue = cookie,
-                                            ).map { }
-                                        } else {
-                                            useCase.importCookie(
-                                                providerId = entryMode.providerId,
-                                                providerDisplayName = com.kmnexus.quotameter.providers.ProviderRegistry
-                                                    .displayNameFor(entryMode.providerId),
-                                                cookieValue = cookie,
-                                            ).map { }
-                                        }
-                                    },
-                                    onBack = { navController.popBackStack() },
-                                    onSaved = { navigateToAccountAfterSave() },
-                                )
+                                val submitCookie: suspend (String) -> Result<Unit> = { cookie ->
+                                    val reloginAccountId = entryMode.reloginAccountId
+                                    if (reloginAccountId != null) {
+                                        useCase.reloginCookie(
+                                            localAccountId = reloginAccountId,
+                                            cookieValue = cookie,
+                                        ).map { }
+                                    } else {
+                                        useCase.importCookie(
+                                            providerId = entryMode.providerId,
+                                            providerDisplayName = com.kmnexus.quotameter.providers.ProviderRegistry
+                                                .displayNameFor(entryMode.providerId),
+                                            cookieValue = cookie,
+                                        ).map { }
+                                    }
+                                }
+                                if (entryMode.providerId.value == "cursor" && cursorBrowserPoll != null) {
+                                    CursorBrowserLoginScreen(
+                                        cookieFallbackConfig = cookieConfig,
+                                        pollOnce = cursorBrowserPoll,
+                                        onSessionExtracted = submitCookie,
+                                        onBack = { navController.popBackStack() },
+                                        onSaved = { navigateToAccountAfterSave() },
+                                    )
+                                } else {
+                                    WebViewAuthScreen(
+                                        config = cookieConfig,
+                                        onCredentialExtracted = { cookie, _ -> submitCookie(cookie) },
+                                        onBack = { navController.popBackStack() },
+                                        onSaved = { navigateToAccountAfterSave() },
+                                    )
+                                }
                             } else {
                                 StubAuthScreen(
                                     title = "Web Login — ${entryMode.providerId.value}",
@@ -900,15 +916,6 @@ private val KIMI_ALLOWED_HOSTS = setOf(
     "gstatic.com",
 )
 
-private val CLAUDE_ALLOWED_HOSTS = setOf(
-    "claude.ai",
-    "anthropic.com",
-    "accounts.google.com",
-    "challenges.cloudflare.com",
-    "gstatic.com",
-    "stripe.com",
-)
-
 private val KIMI_AUTO_CLICK_LOGIN_JS = """
     if(location.origin==='https://www.kimi.com'&&!document.querySelector('input[type=tel]')){
       var t=[].slice.call(document.querySelectorAll('a,button,[role=button]'))
@@ -918,9 +925,11 @@ private val KIMI_AUTO_CLICK_LOGIN_JS = """
 """.trimIndent()
 
 private const val CLAUDE_OAUTH_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
-private const val CLAUDE_OAUTH_REDIRECT_URI = "https://console.anthropic.com/oauth/code/callback"
+private const val CLAUDE_OAUTH_ENDPOINT = "https://claude.ai/oauth/authorize"
+private const val CLAUDE_MANUAL_PASTE_REDIRECT_URI = "https://console.anthropic.com/oauth/code/callback"
 private const val CLAUDE_OAUTH_SCOPE = "org:create_api_key user:profile user:inference"
 private const val ANTIGRAVITY_OAUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
+private const val ANTIGRAVITY_MANUAL_PASTE_REDIRECT_URI = "https://antigravity.google/oauth-callback"
 private const val ANTIGRAVITY_OAUTH_CLIENT_ID =
     "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
 private const val ANTIGRAVITY_OAUTH_SCOPE =
@@ -929,6 +938,20 @@ private const val ANTIGRAVITY_OAUTH_SCOPE =
         "https://www.googleapis.com/auth/userinfo.profile " +
         "https://www.googleapis.com/auth/cclog " +
         "https://www.googleapis.com/auth/experimentsandconfigs"
+
+internal fun buildClaudeAuthorizationUrl(
+    redirectUri: String,
+    codeChallenge: String,
+    state: String,
+): String =
+    buildOAuthUrl(
+        CLAUDE_OAUTH_ENDPOINT,
+        CLAUDE_OAUTH_CLIENT_ID,
+        redirectUri,
+        CLAUDE_OAUTH_SCOPE,
+        codeChallenge,
+        state,
+    ) + "&code=true"
 
 internal fun buildAntigravityAuthorizationUrl(
     redirectUri: String,
@@ -952,30 +975,27 @@ private fun buildPkceAuthConfig(
     onSessionCleared: () -> Unit,
 ): WebViewAuthConfig? =
     when (providerId.value) {
-        "claude" -> {
-            val encodedRedirect = java.net.URLEncoder.encode(CLAUDE_OAUTH_REDIRECT_URI, Charsets.UTF_8.name())
-            val encodedScope = java.net.URLEncoder.encode(CLAUDE_OAUTH_SCOPE, Charsets.UTF_8.name())
-            val authUrl = "https://claude.ai/oauth/authorize?" +
-                "code=true" +
-                "&client_id=$CLAUDE_OAUTH_CLIENT_ID" +
-                "&response_type=code" +
-                "&redirect_uri=$encodedRedirect" +
-                "&scope=$encodedScope" +
-                "&state=$state" +
-                "&code_challenge=$codeChallenge" +
-                "&code_challenge_method=S256"
-            WebViewAuthConfig.OAuthIntercept(
-                providerId = providerId,
-                authorizationUrl = authUrl,
-                redirectUriPrefix = CLAUDE_OAUTH_REDIRECT_URI,
-                expectedState = state,
-                appendStateToCode = true,
-                manualPasteEnabled = true,
-                tipResId = R.string.auth_tip_claude,
-                allowedHostSuffixes = CLAUDE_ALLOWED_HOSTS,
-                onSessionCleared = onSessionCleared,
-            )
-        }
+        "claude" -> WebViewAuthConfig.OAuthLoopback(
+            providerId = providerId,
+            expectedState = state,
+            authorizationUrlForRedirect = { redirectUri ->
+                buildClaudeAuthorizationUrl(
+                    redirectUri = redirectUri,
+                    codeChallenge = codeChallenge,
+                    state = state,
+                )
+            },
+            allowAddAnother = false,
+            appendStateToCode = true,
+            redirectHost = "localhost",
+            manualPasteAuthorizationUrl = buildClaudeAuthorizationUrl(
+                redirectUri = CLAUDE_MANUAL_PASTE_REDIRECT_URI,
+                codeChallenge = codeChallenge,
+                state = state,
+            ),
+            manualPasteRedirectUri = CLAUDE_MANUAL_PASTE_REDIRECT_URI,
+            onStartAnotherAttempt = onSessionCleared,
+        )
         "antigravity" -> WebViewAuthConfig.OAuthLoopback(
             providerId = providerId,
             expectedState = state,
@@ -987,6 +1007,13 @@ private fun buildPkceAuthConfig(
                 )
             },
             allowAddAnother = allowAddAnother,
+            manualPasteAuthorizationUrl = buildAntigravityAuthorizationUrl(
+                redirectUri = ANTIGRAVITY_MANUAL_PASTE_REDIRECT_URI,
+                codeChallenge = codeChallenge,
+                state = state,
+            ),
+            manualPasteRedirectUri = ANTIGRAVITY_MANUAL_PASTE_REDIRECT_URI,
+            manualPasteFormat = ManualAuthCodeFormat.AntigravityCodeOrCallbackUrl,
             onStartAnotherAttempt = onSessionCleared,
         )
         else -> null

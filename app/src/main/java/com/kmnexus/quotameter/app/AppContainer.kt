@@ -96,8 +96,12 @@ import com.kmnexus.quotameter.providers.minimax.MiniMaxRefreshProvider
 import com.kmnexus.quotameter.providers.minimax.auth.MiniMaxSessionImporter
 import com.kmnexus.quotameter.providers.minimax.network.MiniMaxUsageClient
 import com.kmnexus.quotameter.providers.cursor.CursorRefreshProvider
+import com.kmnexus.quotameter.providers.cursor.auth.CursorBrowserLoginClient
 import com.kmnexus.quotameter.providers.cursor.auth.CursorSessionImporter
+import com.kmnexus.quotameter.providers.cursor.auth.CursorSessionRenewer
 import com.kmnexus.quotameter.providers.cursor.network.CursorUsageClient
+import com.kmnexus.quotameter.ui.auth.CursorBrowserPoll
+import com.kmnexus.quotameter.ui.auth.CursorBrowserPollStatus
 import com.kmnexus.quotameter.providers.kimi.KimiRefreshProvider
 import com.kmnexus.quotameter.providers.kimi.auth.KimiSessionImporter
 import com.kmnexus.quotameter.providers.kimi.network.KimiQuotaClient
@@ -206,6 +210,9 @@ class AppContainer private constructor(
 ) {
     internal var debugFixtureBridge: DebugFixtureBridge? = null
         private set
+
+    lateinit var cursorBrowserPoll: CursorBrowserPoll
+        internal set
 
     suspend fun activeQuotaRefreshAccounts(): List<ProviderAccount> =
         currentAccountStore.activeAccounts()
@@ -352,6 +359,7 @@ class AppContainer private constructor(
                 sessionStore = sessionStore,
                 payloadCipher = payloadCipher,
                 clock = clock,
+                sessionRenewer = CursorSessionRenewer(noRetryHttpClient),
             )
             val kimiQuotaClient = KimiQuotaClient(httpClient)
             val kimiRefreshProvider = KimiRefreshProvider(
@@ -1011,6 +1019,7 @@ class AppContainer private constructor(
                     quotaSnapshotDao = database.quotaSnapshotDao(),
                 ),
             ).apply {
+                cursorBrowserPoll = createDefaultCursorBrowserPoll(httpClient)
                 homeDisplayPreferenceStore = HomeDisplayPreferencesDataStore(currentAccountPreferences.dataStore)
                 republishQuotaSurfaces = {
                     sharedStateGuard.commitSerialized {
@@ -1139,5 +1148,21 @@ private class GrokSessionEnvelopeFactory(
             updatedAt = now.toString(),
         )
         return sessionCipher.encrypt(payload, envelope, now)
+    }
+}
+
+private fun createDefaultCursorBrowserPoll(httpClient: ProviderHttpClient): CursorBrowserPoll {
+    val client = CursorBrowserLoginClient(httpClient)
+    return { uuid, verifier ->
+        when (val outcome = client.pollOnce(uuid, verifier)) {
+            CursorBrowserLoginClient.PollOutcome.Pending -> CursorBrowserPollStatus.Pending
+            is CursorBrowserLoginClient.PollOutcome.Approved ->
+                CursorBrowserPollStatus.Approved(outcome.sessionToken)
+            CursorBrowserLoginClient.PollOutcome.Denied -> CursorBrowserPollStatus.Denied
+            CursorBrowserLoginClient.PollOutcome.MalformedToken ->
+                CursorBrowserPollStatus.MalformedToken
+            CursorBrowserLoginClient.PollOutcome.TransientFailure ->
+                CursorBrowserPollStatus.TransientFailure
+        }
     }
 }

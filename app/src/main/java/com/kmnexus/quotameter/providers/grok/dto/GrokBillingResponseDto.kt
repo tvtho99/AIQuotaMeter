@@ -8,6 +8,8 @@ data class GrokBillingResponseDto(
     val creditUsagePercent: Double? = null,
     val productUsage: List<GrokProductUsageDto> = emptyList(),
     val prepaidBalance: Double? = null,
+    val monthlyLimit: Double? = null,
+    val used: Double? = null,
     val billingPeriodStart: String? = null,
     val billingPeriodEnd: String? = null,
 )

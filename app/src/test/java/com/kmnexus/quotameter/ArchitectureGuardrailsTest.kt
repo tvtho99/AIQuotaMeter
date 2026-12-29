@@ -297,26 +297,92 @@ class ArchitectureGuardrailsTest {
         val mainManifest = File(moduleDir, "src/main/AndroidManifest.xml")
         assertTrue("Missing ${mainManifest.path}", mainManifest.isFile)
         val manifestText = mainManifest.readText()
-        val violations = mutableListOf<String>()
-
-        listOf("FOREGROUND_SERVICE", "foregroundServiceType", "DebugFixture", "SEED_FIXTURE").forEach { needle ->
-            if (manifestText.contains(needle)) {
-                violations += "src/main/AndroidManifest.xml contains forbidden `$needle`"
-            }
-        }
-        val fgCodePattern = Regex("\\b(ForegroundService|startForeground|startForegroundService|FOREGROUND_SERVICE)\\b")
-        kotlinFilesUnder(mainSourceRoot).forEach { file ->
-            file.readLines().forEachIndexed { index, line ->
-                if (!line.trimStart().startsWith("//") && fgCodePattern.containsMatchIn(line)) {
-                    violations += "${file.relativeTo(moduleDir)}:${index + 1} references `${line.trim()}`"
-                }
-            }
-        }
+        val violations = findForegroundServiceViolations(
+            manifestText = manifestText,
+            sourceFiles = kotlinFilesUnder(mainSourceRoot).associate { file ->
+                file.relativeTo(moduleDir).toString().replace('\\', '/') to file.readText()
+            },
+        )
         assertTrue(
             "AGENTS.md hard boundary violated (ForegroundService / DebugFixture in main):\n" +
                 violations.joinToString("\n"),
             violations.isEmpty(),
         )
+    }
+
+    @Test
+    fun `foreground service guard rejects a second service or extra permission`() {
+        val manifestWithSecondService = """
+            <manifest>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+              <application>
+                <service
+                    android:name=".ui.auth.OAuthLoopbackKeepAliveService"
+                    android:exported="false"
+                    android:foregroundServiceType="shortService" />
+                <service
+                    android:name=".other.SecondService"
+                    android:exported="false"
+                    android:foregroundServiceType="shortService" />
+              </application>
+            </manifest>
+        """.trimIndent()
+        val violations = findForegroundServiceViolations(
+            manifestText = manifestWithSecondService,
+            sourceFiles = mapOf(
+                "src/main/java/com/kmnexus/quotameter/other/Leak.kt" to "ctx.startForegroundService(intent)",
+            ),
+        )
+        assertTrue(violations.any { it.contains("FOREGROUND_SERVICE_DATA_SYNC") })
+        assertTrue(violations.any { it.contains("SecondService") })
+        assertTrue(violations.any { it.contains("Leak.kt") })
+    }
+
+    private fun findForegroundServiceViolations(
+        manifestText: String,
+        sourceFiles: Map<String, String>,
+    ): List<String> {
+        val violations = mutableListOf<String>()
+        listOf("DebugFixture", "SEED_FIXTURE").forEach { needle ->
+            if (manifestText.contains(needle)) {
+                violations += "src/main/AndroidManifest.xml contains forbidden `$needle`"
+            }
+        }
+        val extraPermissions = Regex("android\\.permission\\.FOREGROUND_SERVICE_[A-Z0-9_]+")
+            .findAll(manifestText)
+            .map { it.value }
+            .toList()
+        extraPermissions.forEach { perm ->
+            violations += "src/main/AndroidManifest.xml contains forbidden permission `$perm`"
+        }
+        val serviceBlocks = Regex("<service\\b[^>]*>", RegexOption.DOT_MATCHES_ALL)
+            .findAll(manifestText)
+            .map { it.value }
+            .toList()
+        serviceBlocks.forEach { block ->
+            val allowed = block.contains("android:name=\".ui.auth.OAuthLoopbackKeepAliveService\"") &&
+                block.contains("android:exported=\"false\"") &&
+                block.contains("android:foregroundServiceType=\"shortService\"")
+            if (!allowed) {
+                violations += "src/main/AndroidManifest.xml contains forbidden service `$block`"
+            }
+        }
+        if (serviceBlocks.size > 1) {
+            violations += "src/main/AndroidManifest.xml declares more than one <service>"
+        }
+        val fgCodePattern = Regex("\\b(ForegroundService|startForeground|startForegroundService|FOREGROUND_SERVICE)\\b")
+        val allowedFile = "src/main/java/com/kmnexus/quotameter/ui/auth/OAuthLoopbackKeepAliveService.kt"
+        sourceFiles.forEach { (relPath, content) ->
+            if (relPath != allowedFile) {
+                content.lineSequence().forEachIndexed { index, line ->
+                    if (!line.trimStart().startsWith("//") && fgCodePattern.containsMatchIn(line)) {
+                        violations += "$relPath:${index + 1} references `${line.trim()}`"
+                    }
+                }
+            }
+        }
+        return violations
     }
 
     // endregion

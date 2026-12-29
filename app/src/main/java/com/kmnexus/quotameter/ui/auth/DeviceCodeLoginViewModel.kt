@@ -240,7 +240,12 @@ class DeviceCodeLoginViewModel(
                     errorMessageResId = null,
                     shouldNavigateHomeAfterSave = false,
                 )
-                notifier.waitingForAuthorization(result.attemptId, result.userCode, result.verificationUri)
+                notifier.waitingForAuthorization(
+                    attemptId = result.attemptId,
+                    userCode = result.userCode,
+                    verificationUri = result.verificationUri,
+                    expiresAt = result.expiresAt,
+                )
                 schedulePoll(result)
             }
             is DeviceCodeLoginResult.PollingAuthorization -> {
@@ -389,6 +394,8 @@ internal fun String.toDeviceCodeLoginErrorResId(): Int =
         "error_session_persistence" -> R.string.error_session_persistence
         "error_login_not_wired" -> R.string.error_login_not_wired
         "error_grok_access_denied" -> R.string.error_grok_access_denied
+        "error_codex_access_denied" -> R.string.error_codex_access_denied
+        "error_codex_device_login_disabled" -> R.string.error_codex_device_login_disabled
         "error_device_code_account_mismatch" -> R.string.add_account_device_code_account_mismatch
         else -> R.string.error_unknown
     }

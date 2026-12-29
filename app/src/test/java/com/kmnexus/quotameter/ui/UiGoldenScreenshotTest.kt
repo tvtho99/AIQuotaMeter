@@ -529,27 +529,6 @@ class UiGoldenScreenshotTest {
         }
     }
 
-    @Test
-    fun auth_claudeManualPasteEnabled() {
-        forEachLocale { locale ->
-            golden("auth_claude_manual_paste", locale) {
-                WebViewAuthScreen(
-                    config = WebViewAuthConfig.OAuthIntercept(
-                        providerId = ProviderId("claude"),
-                        authorizationUrl = "https://example.test/oauth/authorize",
-                        redirectUriPrefix = "https://example.test/callback",
-                        expectedState = "demo-state",
-                        appendStateToCode = false,
-                        manualPasteEnabled = true,
-                        tipResId = null,
-                    ),
-                    onCredentialExtracted = { _, _ -> Result.success(Unit) },
-                    onBack = {},
-                )
-            }
-        }
-    }
-
     // endregion
 
     // region Settings matrix

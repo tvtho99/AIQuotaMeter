@@ -195,8 +195,8 @@ Codex 是第一个 Provider，但公共架构不得写死 Codex。
 | `OAuthWebView`（Codex 特有 device-code 外部浏览器流程，历史遗留枚举名） | Codex |
 | `DeviceCodeLogin`（RFC 8628 设备码外部浏览器登录） | Grok |
 | `ApiKeyImport`（应用内 API Key 输入框） | DeepSeek、z.ai Coding Plan、MiniMax、z.ai API、Kimi Code API |
-| `CookieAuth`（内嵌 WebView 提取 Cookie） | Cursor、Kimi |
-| `OAuthPkceLogin`（Claude=WebView 拦截 code；Antigravity=loopback server） | Claude、Antigravity |
+| `CookieAuth`（Cursor=外部浏览器授权轮询为主+WebView Cookie 回退；Kimi=内嵌 WebView 提取 Cookie） | Cursor、Kimi |
+| `OAuthPkceLogin`（外部浏览器 + loopback server；Claude 同屏附带 `code#state` 手动粘贴回退） | Claude、Antigravity |
 
 ### 6.2 已接入 Provider 一览
 
@@ -206,11 +206,11 @@ Codex 是第一个 Provider，但公共架构不得写死 Codex。
 | `deepseek` | DeepSeek | ApiKeyImport | 是 |
 | `zai` | z.ai Coding Plan | ApiKeyImport | 否 |
 | `minimax` | MiniMax | ApiKeyImport | 否 |
-| `cursor` | Cursor | CookieAuth | 否 |
+| `cursor` | Cursor | CookieAuth（浏览器授权轮询 + WebView 回退） | 否 |
 | `kimi` | Kimi | CookieAuth | 否 |
 | `kimi_code` | Kimi Code API | ApiKeyImport | 否 |
 | `zai_balance` | z.ai API | ApiKeyImport | 是 |
-| `claude` | Claude | OAuthPkceLogin（WebView 拦截） | 否 |
+| `claude` | Claude | OAuthPkceLogin（loopback server + 粘贴回退） | 否 |
 | `antigravity` | Antigravity | OAuthPkceLogin（loopback server） | 否 |
 | `grok` | Grok | DeviceCodeLogin | 否 |
 
@@ -593,21 +593,16 @@ MVP 不启用 per-use biometric / user-auth gating。
 
 **Cookie（Cursor / Kimi）**
 
-- UI：`WebViewAuthScreen`（内嵌 WebView，AuthScaffold top bar，含登录提示对话框）。
+- Cursor 主路径：`CursorBrowserLoginScreen` + `CursorBrowserLoginViewModel` + `CursorBrowserLoginClient`（外部浏览器 `loginDeepControl` + 轮询 `api2.cursor.sh/auth/poll`，永不记录 verifier），同屏回退到 `WebViewAuthScreen` Cookie 捕获。
+- Kimi：`WebViewAuthScreen`（内嵌 WebView，AuthScaffold top bar，含登录提示对话框）。
 - Domain use case：`SessionLoginUseCase`。
-- 会话保存：`<Name>SessionImporter`（CookieManager 提取目标 cookie）。
+- 会话保存：`<Name>SessionImporter`（Cursor 统一保存 `<userId>%3A%3A<accessToken>`）。
 
-**OAuth PKCE WebView 拦截（Claude）**
-
-- UI：`WebViewAuthScreen`（`shouldOverrideUrlLoading` 拦截 callback code）。
-- 共用 `OAuthTokenClient`（`providers/common/auth`）换取 token。
-- 会话保存：`ClaudeSessionImporter`。
-
-**OAuth PKCE loopback（Antigravity）**
+**OAuth PKCE loopback（Claude / Antigravity）**
 
 - UI：`WebViewAuthScreen` + `OAuthLoopbackViewModel` + `OAuthCallbackReturnActivity` + `LoopbackCallbackServer`。
-- `LoopbackCallbackServer` 绑定 `127.0.0.1` 随机端口、支持并发预连接并排空请求头，收到有效回调后返回 `302 Found` 跳转 `${applicationId}://oauth/return` 切回前台并关闭；仅对 `127.0.0.1` 放行明文。
-- 会话保存：`AntigravitySessionImporter`。
+- `LoopbackCallbackServer` 绑定 `127.0.0.1` 随机端口、支持并发预连接并排空请求头，deadline 后先排空 kernel socket backlog 再判定超时，收到有效回调后返回 `302 Found` 跳转 `${applicationId}://oauth/return` 切回前台并关闭；仅对 `127.0.0.1` 放行明文（Claude 仅在 `redirect_uri` 与交换请求中使用 `localhost`，Antigravity 保持 `127.0.0.1`）。
+- Claude 与 Antigravity 均在 loopback 状态与超时后支持粘贴卡住的 loopback 回调 URL（严格校验 host、port、path 与 `state`），并各自保留独立的手动授权码回退（Claude 使用 `https://console.anthropic.com/oauth/code/callback` 且严格要求 `code#state`；Antigravity 使用 `https://antigravity.google/oauth-callback` 并接受纯 code、`code#state` 或精确回调 URL）。输入仅保存在 ViewModel 内存中，不写入 saved instance state。已移除 `WebViewAuthConfig.OAuthIntercept`。
 
 **路由**
 
@@ -651,9 +646,8 @@ Android 流程：
 
 > **多 Provider 扩展豁免（非 Codex）**：上述「不内嵌 WebView / 不启动本地 server」约束只适用于 Codex。扩展 Provider 的认证按类型实现：
 > - **API Key**（DeepSeek / z.ai Coding Plan / MiniMax / z.ai API / Kimi Code API）：应用内输入框，无浏览器。
-> - **Cookie**（Kimi / Cursor）：内嵌 `WebView` 承载 Provider 登录页，登录完成后用 `CookieManager` 自动提取目标 cookie；不展示、不持久化浏览器地址栏 URL。z.ai 存在两个独立接入面，均用 API Key（Bearer）：编程额度（`open.bigmodel.cn/api/monitor/…`，Provider id `zai`）与账户余额（`open.bigmodel.cn/api/biz/account/query-customer-account-report`，Provider id `zai_balance`）。Kimi 同样存在两个独立接入面：Cookie 网页会话（Provider id `kimi`，短期 JWT）与 Kimi Code API Key（Provider id `kimi_code`，`GET <base>/coding/v1/usages` Bearer，长期 key，默认中国站 `https://api.kimi.com`，可选国际站 `https://api.kimi.ai`），两者互不影响。
-> - **OAuth PKCE — WebView 拦截**（Claude）：内嵌 `WebView` 在 `shouldOverrideUrlLoading` 拦截 `console.anthropic.com` 回调提取 `code`；当内嵌 WebView 无法完成跳转时，允许通过受 `state` 校验且遮蔽输入的 `code#state` 手动粘贴回退（见 ADR-0004 §3）。
-> - **OAuth PKCE — loopback**（Antigravity）：Google 禁止在 WebView 内完成 OAuth，故使用外部浏览器 + 短暂的 loopback HTTP server（仅绑定 `127.0.0.1`、随机端口、校验 32-byte `state` 且忽略错误 `state` 的噪声回调、收到有效 code 或离开页面即关闭），请求附带 `access_type=offline` 与 `prompt=select_account consent` 以支持同一会话连续登录多个 Google 账号。登录后经 Google `userinfo` 获取归一化邮箱作为默认展示名并派生稳定 `sha256` `providerAccountId` 实现去重更新与重登校验；`network_security_config` 仅对 `127.0.0.1` 放行明文，全局明文仍关闭。
+> - **Cookie / 浏览器授权轮询**（Kimi / Cursor）：Cursor 优先使用外部浏览器打开 `loginDeepControl` 并轮询 `api2.cursor.sh/auth/poll` 获取会话令牌，因该端点无公开契约，同屏保留内嵌 `WebView` Cookie 捕获回退。Kimi 使用内嵌 `WebView` 承载登录页并用 `CookieManager` 提取目标 cookie；不展示、不持久化浏览器地址栏 URL。z.ai 存在两个独立接入面，均用 API Key（Bearer）：编程额度（`open.bigmodel.cn/api/monitor/…`，Provider id `zai`）与账户余额（`open.bigmodel.cn/api/biz/account/query-customer-account-report`，Provider id `zai_balance`）。Kimi 同样存在两个独立接入面：Cookie 网页会话（Provider id `kimi`，短期 JWT）与 Kimi Code API Key（Provider id `kimi_code`，`GET <base>/coding/v1/usages` Bearer，长期 key，默认中国站 `https://api.kimi.com`，可选国际站 `https://api.kimi.ai`），两者互不影响。
+> - **OAuth PKCE — loopback**（Claude / Antigravity）：均使用外部浏览器 + 短暂的 loopback HTTP server（仅绑定 `127.0.0.1`、随机端口、校验 32-byte `state` 且忽略错误 `state` 的噪声回调、收到有效 code 或离开页面即关闭）。Claude 使用 `redirect_uri=http://localhost:<port>/callback` 并透传 `code#state`；其手动授权码回退单独打开 `https://console.anthropic.com/oauth/code/callback` 授权 URL 且仅在 ViewModel 内存暂存输入（见 ADR-0004 §3）。Antigravity 保持 `127.0.0.1` 并附带 `access_type=offline` 与 `prompt=select_account consent` 以支持同一会话连续登录多个 Google 账号；登录后经 Google `userinfo` 获取归一化邮箱作为默认展示名并派生稳定 `sha256` `providerAccountId` 实现去重更新与重登校验。`network_security_config` 仅对 `127.0.0.1` 放行明文，全局明文仍关闭。
 >
 > 所有非 Codex 凭证（API Key / Cookie / OAuth token）经 AES-GCM（Android Keystore）加密后落库，与 Codex session 同等保护；诊断与日志不输出凭证、cookie、token 或完整 callback URL。
 

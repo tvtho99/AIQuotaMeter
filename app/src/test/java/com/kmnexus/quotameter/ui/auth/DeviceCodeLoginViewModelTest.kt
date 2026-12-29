@@ -355,11 +355,56 @@ class DeviceCodeLoginViewModelTest {
             cancelResults.removeFirstOrNull() ?: DeviceCodeLoginResult.Cancelled("attempt-1")
     }
 
+    @Test
+    fun `maps new codex sign-in error keys to dedicated string resources`() {
+        assertEquals(R.string.error_codex_access_denied, "error_codex_access_denied".toDeviceCodeLoginErrorResId())
+        assertEquals(
+            R.string.error_codex_device_login_disabled,
+            "error_codex_device_login_disabled".toDeviceCodeLoginErrorResId(),
+        )
+    }
+
+    @Test
+    fun `forwards expiresAt to notifier when awaiting authorization`() = runTest {
+        val expiresAt = Instant.parse("2026-05-25T09:15:00Z")
+        val controller = RecordingDeviceCodeLoginController(
+            startResults = ArrayDeque(
+                listOf(
+                    DeviceCodeLoginResult.AwaitingUserAuthorization(
+                        attemptId = "attempt-exp",
+                        userCode = "ABCD-EFGH",
+                        verificationUri = "https://auth.openai.com/codex/device",
+                        pollIntervalSeconds = 60,
+                        expiresAt = expiresAt,
+                    ),
+                ),
+            ),
+        )
+        val notifier = RecordingDeviceCodeLoginNotifier()
+        val viewModel = DeviceCodeLoginViewModel(controller = controller, notifier = notifier)
+
+        viewModel.startDeviceCodeLogin()
+
+        assertEquals(listOf(expiresAt), notifier.expiryTimestamps)
+        viewModel.cancelLogin()
+    }
+
     private class RecordingDeviceCodeLoginNotifier : DeviceCodeLoginNotifier {
         val events = mutableListOf<String>()
+        val expiryTimestamps = mutableListOf<Instant?>()
 
         override fun waitingForAuthorization(attemptId: String, userCode: String, verificationUri: String) {
             events += "waiting:$attemptId:$userCode:$verificationUri"
+        }
+
+        override fun waitingForAuthorization(
+            attemptId: String,
+            userCode: String,
+            verificationUri: String,
+            expiresAt: Instant?,
+        ) {
+            expiryTimestamps += expiresAt
+            waitingForAuthorization(attemptId, userCode, verificationUri)
         }
 
         override fun connected(accountDisplayName: String?) {

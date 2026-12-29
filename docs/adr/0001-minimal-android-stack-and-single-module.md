@@ -9,7 +9,7 @@
 2. **手写 `AppContainer` 组装依赖**: 不引入 Hilt 或 Dagger，编译期可控、冷启动零反射开销，并支持测试按需替换接口。
 3. **固定网络与序列化栈**: 全量使用 `OkHttp` 与 `kotlinx.serialization`，不引入 Retrofit 或 Ktor Client。
 4. **本地加密但不设读取级生物识别门禁**: `PayloadCipher` 使用 `AndroidKeystoreSecretKeyProvider` 提供的 AES-256 Keystore 密钥做 AES-GCM 加密。读取凭证不启用每次解密生物识别弹窗，确保 WorkManager 后台刷新可自动执行。同时禁用 Android Auto Backup，密钥不出 Keystore，卸载后会话不可恢复。
-5. **不引入后台保活与远端上报 SDK**: 禁止 `ForegroundService`、Firebase、Crashlytics、远端埋点或广告 SDK。
+5. **不引入后台保活与远端上报 SDK**: 禁止 `ForegroundService`（唯一豁免：`ui/auth/OAuthLoopbackKeepAliveService`，仅在外部浏览器 OAuth loopback 登录等待期间以 `shortService` 短时保活，防止系统冻结进程中断回调，见 ADR-0004 §3）、Firebase、Crashlytics、远端埋点或广告 SDK。
 
 ## 权衡与后果
 
