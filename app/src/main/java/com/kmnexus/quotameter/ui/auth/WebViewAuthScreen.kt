@@ -610,9 +610,7 @@ private fun OAuthLoopbackBody(
 ) {
     val context = LocalContext.current
     val viewModel: OAuthLoopbackViewModel = viewModel(
-        factory = remember(config.redirectHost) {
-            OAuthLoopbackViewModel.factory(redirectHost = config.redirectHost)
-        },
+        factory = rememberLoopbackViewModelFactory(config.redirectHost, context.applicationContext),
     )
     val uiState by viewModel.uiState.collectAsState()
     var copiedFeedback by remember(config.expectedState) { mutableStateOf(false) }
@@ -669,6 +667,21 @@ private fun OAuthLoopbackBody(
         modifier = modifier,
     )
 }
+
+@Composable
+private fun rememberLoopbackViewModelFactory(
+    redirectHost: String,
+    appContext: Context,
+): androidx.lifecycle.ViewModelProvider.Factory =
+    remember(redirectHost, appContext) {
+        OAuthLoopbackViewModel.factory(
+            redirectHost = redirectHost,
+            keepAlive = LoopbackKeepAlive(
+                start = { OAuthLoopbackKeepAliveService.startSafely(appContext) },
+                stop = { OAuthLoopbackKeepAliveService.stopSafely(appContext) },
+            ),
+        )
+    }
 
 private fun resolveLoopbackAuthErrorMessage(
     context: Context,

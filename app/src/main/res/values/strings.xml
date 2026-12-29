@@ -36,6 +36,8 @@
     <string name="auth_manual_code_invalid">The pasted authorization code is invalid. Copy the full code from the Anthropic page and try again.</string>
     <string name="auth_manual_paste_hint">Finish sign-in in your browser, then copy and paste the authorization code here.</string>
     <string name="auth_oauth_browser_stuck_hint">If the browser page does not return, switch back to QuotaMeter or use the code option below.</string>
+    <string name="auth_oauth_keep_alive_channel">Browser sign-in</string>
+    <string name="auth_oauth_keep_alive_notification">Waiting for browser sign-in</string>
     <string name="auth_loopback_rescue_hint">Page stuck on localhost or 127.0.0.1? Paste its full address here.</string>
     <string name="auth_claude_paste_mode_button">Sign in with a code instead</string>
     <string name="auth_submit_code">Submit</string>

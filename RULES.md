@@ -27,7 +27,7 @@
 | --- | --- | --- |
 | 包依赖方向（`ui`/`widget`/`refresh` 隔离） | `ArchitectureGuardrailsTest.kt` | 扫描 `import` 与全限定引用，越界直接红灯 |
 | 禁用类后缀（`Manager`/`Helper`/`Utils`） | `ArchitectureGuardrailsTest.kt` | 只减不增白名单，强制使用领域动词命名 |
-| 违禁依赖与单模块约束 | `ArchitectureGuardrailsTest.kt` | 禁 Hilt/Retrofit/Ktor/Firebase/Crashlytics/ForegroundService |
+| 违禁依赖与单模块约束 | `ArchitectureGuardrailsTest.kt` | 禁 Hilt/Retrofit/Ktor/Firebase/Crashlytics；`ForegroundService` 仅豁免登录等待期 `OAuthLoopbackKeepAliveService`（`shortService`） |
 | 日志与诊断脱敏红线 | `ArchitectureGuardrailsTest.kt` | 拦截 `Log.*`/`println` 与非脱敏器引用凭据字段 |
 | 多语言资源对称 | `ArchitectureGuardrailsTest.kt` | 强制 `values/strings.xml` 与 `values-zh-rCN/strings.xml`、`values-vi/strings.xml` key 一致 |
 | 禁止新增 `TODO`/`HACK`/`workaround`/临时绕过注释 | `ArchitectureGuardrailsTest.kt` | 只减不增扫描 `app/src/main/java` 注释 |

@@ -49,6 +49,11 @@ internal class OAuthLoopbackAttemptRequest(
     val onExchangeCredential: suspend (code: String, redirectUri: String) -> Result<Unit>,
 )
 
+internal class LoopbackKeepAlive(
+    val start: () -> Unit = {},
+    val stop: () -> Unit = {},
+)
+
 internal class OAuthLoopbackViewModel(
     private val serverFactory: (expectedState: String) -> LoopbackCallbackServer = { expectedState ->
         LoopbackCallbackServer(
@@ -58,6 +63,7 @@ internal class OAuthLoopbackViewModel(
     },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val foregroundSettleDelayMillis: Long = DEFAULT_FOREGROUND_SETTLE_DELAY_MS,
+    private val keepAlive: LoopbackKeepAlive = LoopbackKeepAlive(),
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(OAuthLoopbackUiState())
     val uiState: StateFlow<OAuthLoopbackUiState> = _uiState.asStateFlow()
@@ -104,6 +110,7 @@ internal class OAuthLoopbackViewModel(
     fun enterManualPasteMode(request: OAuthLoopbackAttemptRequest) {
         val pasteAuthUrl = request.manualPasteAuthorizationUrl ?: return
         val pasteRedirectUri = request.manualPasteRedirectUri ?: return
+        keepAlive.stop()
         attemptJob?.cancel()
         attemptJob = null
         activeServer?.close()
@@ -215,12 +222,15 @@ internal class OAuthLoopbackViewModel(
                     isCurrentAttempt = { activeServer === server },
                     awaitForeground = { awaitForegroundReady(isForeground, foregroundSettleDelayMillis) },
                     onUpdate = { update -> _uiState.update(update) },
+                    onStartKeepAlive = keepAlive.start,
+                    onStopKeepAlive = keepAlive.stop,
                 ),
             )
         }
     }
 
     override fun onCleared() {
+        keepAlive.stop()
         attemptJob?.cancel()
         attemptJob = null
         activeServer?.close()
@@ -246,6 +256,7 @@ internal class OAuthLoopbackViewModel(
             },
             ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
             foregroundSettleDelayMillis: Long = DEFAULT_FOREGROUND_SETTLE_DELAY_MS,
+            keepAlive: LoopbackKeepAlive = LoopbackKeepAlive(),
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -254,6 +265,7 @@ internal class OAuthLoopbackViewModel(
                         serverFactory = serverFactory,
                         ioDispatcher = ioDispatcher,
                         foregroundSettleDelayMillis = foregroundSettleDelayMillis,
+                        keepAlive = keepAlive,
                     ) as T
             }
     }
@@ -263,6 +275,8 @@ private class LoopbackAttemptHooks(
     val isCurrentAttempt: () -> Boolean,
     val awaitForeground: suspend () -> Unit,
     val onUpdate: ((OAuthLoopbackUiState) -> OAuthLoopbackUiState) -> Unit,
+    val onStartKeepAlive: () -> Unit = {},
+    val onStopKeepAlive: () -> Unit = {},
 )
 
 private class VerifyOAuthParams(
@@ -292,6 +306,7 @@ private suspend fun runLoopbackAttempt(
         return
     }
     val authUrl = request.authorizationUrlForRedirect(redirectUri)
+    hooks.onStartKeepAlive()
     hooks.onUpdate {
         it.copy(
             phase = OAuthLoopbackPhase.WaitingForBrowser,
@@ -320,6 +335,7 @@ private suspend fun runLoopbackAttempt(
             ),
         )
     } else if (hooks.isCurrentAttempt()) {
+        hooks.onStopKeepAlive()
         hooks.onUpdate {
             it.copy(
                 phase = OAuthLoopbackPhase.Failed,
@@ -338,6 +354,7 @@ private suspend fun verifyOAuthCredential(params: VerifyOAuthParams) {
     val exchangeResult = suspendRunCatching { params.exchange(params.code, params.redirectUri) }
         .getOrElse { Result.failure(it) }
     if (!params.hooks.isCurrentAttempt()) return
+    params.hooks.onStopKeepAlive()
     params.hooks.onUpdate { current ->
         if (exchangeResult.isSuccess) {
             current.copy(
