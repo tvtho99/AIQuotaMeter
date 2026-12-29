@@ -601,8 +601,8 @@ MVP 不启用 per-use biometric / user-auth gating。
 **OAuth PKCE loopback（Claude / Antigravity）**
 
 - UI：`WebViewAuthScreen` + `OAuthLoopbackViewModel` + `OAuthCallbackReturnActivity` + `LoopbackCallbackServer`。
-- `LoopbackCallbackServer` 绑定 `127.0.0.1` 随机端口、支持并发预连接并排空请求头，收到有效回调后返回 `302 Found` 跳转 `${applicationId}://oauth/return` 切回前台并关闭；仅对 `127.0.0.1` 放行明文。
-- Claude 交换请求与授权请求复用同一 `redirect_uri`，同屏保留受 `state` 校验的 `code#state` 粘贴回退；共用 `OAuthTokenClient`（`providers/common/auth`）换取 token，会话保存由 `ClaudeSessionImporter` / `AntigravitySessionImporter` 完成。
+- `LoopbackCallbackServer` 绑定 `127.0.0.1` 随机端口、支持并发预连接并排空请求头，收到有效回调后返回 `302 Found` 跳转 `${applicationId}://oauth/return` 切回前台并关闭；仅对 `127.0.0.1` 放行明文（Claude 仅在 `redirect_uri` 与交换请求中使用 `localhost`，Antigravity 保持 `127.0.0.1`）。
+- Claude 开启 `appendStateToCode` 将 `code#state` 传给 `OAuthTokenClient` 发送 `state`；点击「改用授权码登录」才打开 `https://console.anthropic.com/oauth/code/callback` 的独立授权 URL 并展示遮蔽输入（保存在 ViewModel 内存中，不写入 saved instance state）。已移除 `WebViewAuthConfig.OAuthIntercept`。
 
 **路由**
 
@@ -647,7 +647,7 @@ Android 流程：
 > **多 Provider 扩展豁免（非 Codex）**：上述「不内嵌 WebView / 不启动本地 server」约束只适用于 Codex。扩展 Provider 的认证按类型实现：
 > - **API Key**（DeepSeek / z.ai Coding Plan / MiniMax / z.ai API / Kimi Code API）：应用内输入框，无浏览器。
 > - **Cookie / 浏览器授权轮询**（Kimi / Cursor）：Cursor 优先使用外部浏览器打开 `loginDeepControl` 并轮询 `api2.cursor.sh/auth/poll` 获取会话令牌，因该端点无公开契约，同屏保留内嵌 `WebView` Cookie 捕获回退。Kimi 使用内嵌 `WebView` 承载登录页并用 `CookieManager` 提取目标 cookie；不展示、不持久化浏览器地址栏 URL。z.ai 存在两个独立接入面，均用 API Key（Bearer）：编程额度（`open.bigmodel.cn/api/monitor/…`，Provider id `zai`）与账户余额（`open.bigmodel.cn/api/biz/account/query-customer-account-report`，Provider id `zai_balance`）。Kimi 同样存在两个独立接入面：Cookie 网页会话（Provider id `kimi`，短期 JWT）与 Kimi Code API Key（Provider id `kimi_code`，`GET <base>/coding/v1/usages` Bearer，长期 key，默认中国站 `https://api.kimi.com`，可选国际站 `https://api.kimi.ai`），两者互不影响。
-> - **OAuth PKCE — loopback**（Claude / Antigravity）：均使用外部浏览器 + 短暂的 loopback HTTP server（仅绑定 `127.0.0.1`、随机端口、校验 32-byte `state` 且忽略错误 `state` 的噪声回调、收到有效 code 或离开页面即关闭）。Claude 在同屏保留受 `state` 校验且遮蔽输入的 `code#state` 手动粘贴回退（见 ADR-0004 §3）。Antigravity 请求附带 `access_type=offline` 与 `prompt=select_account consent` 以支持同一会话连续登录多个 Google 账号；登录后经 Google `userinfo` 获取归一化邮箱作为默认展示名并派生稳定 `sha256` `providerAccountId` 实现去重更新与重登校验。`network_security_config` 仅对 `127.0.0.1` 放行明文，全局明文仍关闭。
+> - **OAuth PKCE — loopback**（Claude / Antigravity）：均使用外部浏览器 + 短暂的 loopback HTTP server（仅绑定 `127.0.0.1`、随机端口、校验 32-byte `state` 且忽略错误 `state` 的噪声回调、收到有效 code 或离开页面即关闭）。Claude 使用 `redirect_uri=http://localhost:<port>/callback` 并透传 `code#state`；其手动授权码回退单独打开 `https://console.anthropic.com/oauth/code/callback` 授权 URL 且仅在 ViewModel 内存暂存输入（见 ADR-0004 §3）。Antigravity 保持 `127.0.0.1` 并附带 `access_type=offline` 与 `prompt=select_account consent` 以支持同一会话连续登录多个 Google 账号；登录后经 Google `userinfo` 获取归一化邮箱作为默认展示名并派生稳定 `sha256` `providerAccountId` 实现去重更新与重登校验。`network_security_config` 仅对 `127.0.0.1` 放行明文，全局明文仍关闭。
 >
 > 所有非 Codex 凭证（API Key / Cookie / OAuth token）经 AES-GCM（Android Keystore）加密后落库，与 Codex session 同等保护；诊断与日志不输出凭证、cookie、token 或完整 callback URL。
 

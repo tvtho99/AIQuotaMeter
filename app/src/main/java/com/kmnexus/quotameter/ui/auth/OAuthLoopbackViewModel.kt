@@ -33,12 +33,18 @@ internal data class OAuthLoopbackUiState(
     val pendingLaunchUrl: String? = null,
     val errorMessageKey: String? = null,
     val shouldCompleteFlow: Boolean = false,
+    val manualPasteMode: Boolean = false,
+    val manualCode: String = "",
 )
 
 internal class OAuthLoopbackAttemptRequest(
     val expectedState: String,
     val authorizationUrlForRedirect: (redirectUri: String) -> String,
     val allowAddAnother: Boolean,
+    val appendStateToCode: Boolean = false,
+    val redirectHost: String = "127.0.0.1",
+    val manualPasteAuthorizationUrl: String? = null,
+    val manualPasteRedirectUri: String? = null,
     val onExchangeCredential: suspend (code: String, redirectUri: String) -> Result<Unit>,
 )
 
@@ -55,7 +61,6 @@ internal class OAuthLoopbackViewModel(
     private val _uiState = MutableStateFlow(OAuthLoopbackUiState())
     val uiState: StateFlow<OAuthLoopbackUiState> = _uiState.asStateFlow()
     private val isForeground = MutableStateFlow(true)
-
     private var activeExpectedState: String? = null
     private var activeRequest: OAuthLoopbackAttemptRequest? = null
     private var activeServer: LoopbackCallbackServer? = null
@@ -75,7 +80,8 @@ internal class OAuthLoopbackViewModel(
 
     fun reopenOrRetry(request: OAuthLoopbackAttemptRequest) {
         val current = _uiState.value
-        val canReopen = current.phase == OAuthLoopbackPhase.WaitingForBrowser && activeServer?.isRunning == true
+        val canReopen = current.phase == OAuthLoopbackPhase.WaitingForBrowser &&
+            (current.manualPasteMode || activeServer?.isRunning == true)
         val authUrl = current.activeAuthUrl
         if (canReopen && authUrl != null) {
             activeRequest = request
@@ -94,25 +100,65 @@ internal class OAuthLoopbackViewModel(
         }
     }
 
-    fun submitManualCode(rawCode: String, request: OAuthLoopbackAttemptRequest): Boolean {
-        val redirectUri = _uiState.value.activeRedirectUri
-        val server = activeServer
-        val credential = parseManualAuthCode(rawCode, request.expectedState)
-        val canSubmit = redirectUri != null && server != null
-        val accepted = redirectUri != null && server != null && credential != null
-        if (accepted) {
+    fun enterManualPasteMode(request: OAuthLoopbackAttemptRequest) {
+        val pasteAuthUrl = request.manualPasteAuthorizationUrl ?: return
+        val pasteRedirectUri = request.manualPasteRedirectUri ?: return
+        attemptJob?.cancel()
+        attemptJob = null
+        activeServer?.close()
+        activeServer = null
+        activeExpectedState = request.expectedState
+        activeRequest = request
+        _uiState.update {
+            it.copy(
+                phase = OAuthLoopbackPhase.WaitingForBrowser,
+                activeAuthUrl = pasteAuthUrl,
+                activeRedirectUri = pasteRedirectUri,
+                pendingLaunchUrl = pasteAuthUrl,
+                errorMessageKey = null,
+                shouldCompleteFlow = false,
+                manualPasteMode = true,
+            )
+        }
+    }
+
+    fun updateManualCode(code: String) {
+        _uiState.update { it.copy(manualCode = code) }
+    }
+
+    fun submitManualCode(request: OAuthLoopbackAttemptRequest): Boolean {
+        val redirectUri = request.manualPasteRedirectUri ?: _uiState.value.activeRedirectUri
+        val credential = parseManualAuthCode(_uiState.value.manualCode, request.expectedState)
+        val accepted = redirectUri != null && credential != null
+        if (accepted && redirectUri != null && credential != null) {
             activeRequest = request
             attemptJob?.cancel()
-            server?.close()
+            activeServer?.close()
+            activeServer = null
+            _uiState.update { it.copy(manualCode = "", errorMessageKey = null) }
             attemptJob = viewModelScope.launch {
-                verifyCredential(
-                    requireNotNull(server),
-                    requireNotNull(credential),
-                    requireNotNull(redirectUri),
-                    request,
+                val hooks = LoopbackAttemptHooks(
+                    isCurrentAttempt = { activeServer === null },
+                    awaitForeground = { awaitForegroundReady(isForeground, foregroundSettleDelayMillis) },
+                    onUpdate = { update -> _uiState.update(update) },
+                )
+                verifyOAuthCredential(
+                    VerifyOAuthParams(
+                        code = credential,
+                        redirectUri = redirectUri,
+                        allowAddAnother = request.allowAddAnother,
+                        exchange = { c, r ->
+                            val fn = activeRequest
+                                ?.takeIf { activeExpectedState == request.expectedState }
+                                ?.onExchangeCredential
+                                ?: request.onExchangeCredential
+                            fn(c, r)
+                        },
+                        hooks = hooks,
+                    ),
                 )
             }
-        } else if (canSubmit && credential == null) {
+        } else if (credential == null) {
             _uiState.update { it.copy(errorMessageKey = MANUAL_CODE_INVALID_ERROR_KEY) }
         }
         return accepted
@@ -137,100 +183,23 @@ internal class OAuthLoopbackViewModel(
                 pendingLaunchUrl = null,
                 errorMessageKey = null,
                 shouldCompleteFlow = false,
+                manualPasteMode = false,
+                manualCode = "",
             )
         }
         attemptJob = viewModelScope.launch {
-            runAttempt(server, request)
-        }
-    }
-
-    private suspend fun runAttempt(
-        server: LoopbackCallbackServer,
-        request: OAuthLoopbackAttemptRequest,
-    ) {
-        val redirectUri = withContext(ioDispatcher) {
-            try {
-                server.start()
-                server.redirectUri
-            } catch (_: IOException) {
-                server.close()
-                null
-            } catch (_: SecurityException) {
-                server.close()
-                null
-            } catch (_: IllegalStateException) {
-                server.close()
-                null
-            }
-        }
-        if (activeServer !== server) return
-        if (redirectUri == null) {
-            _uiState.update {
-                it.copy(phase = OAuthLoopbackPhase.Failed, errorMessageKey = UNEXPECTED_ERROR_KEY)
-            }
-            return
-        }
-        val authUrl = request.authorizationUrlForRedirect(redirectUri)
-        _uiState.update {
-            it.copy(
-                phase = OAuthLoopbackPhase.WaitingForBrowser,
-                activeAuthUrl = authUrl,
-                activeRedirectUri = redirectUri,
-                pendingLaunchUrl = authUrl,
-                errorMessageKey = null,
+            runLoopbackAttempt(
+                server = server,
+                requestProvider = {
+                    activeRequest?.takeIf { activeExpectedState == request.expectedState } ?: request
+                },
+                ioDispatcher = ioDispatcher,
+                hooks = LoopbackAttemptHooks(
+                    isCurrentAttempt = { activeServer === server },
+                    awaitForeground = { awaitForegroundReady(isForeground, foregroundSettleDelayMillis) },
+                    onUpdate = { update -> _uiState.update(update) },
+                ),
             )
-        }
-        val codeResult = server.awaitCode()
-        val code = if (activeServer === server) codeResult.getOrNull() else null
-        if (code != null) {
-            verifyCredential(server, code, redirectUri, request)
-        } else if (activeServer === server) {
-            _uiState.update {
-                it.copy(
-                    phase = OAuthLoopbackPhase.Failed,
-                    pendingLaunchUrl = null,
-                    errorMessageKey = codeResult.exceptionOrNull()?.message,
-                )
-            }
-        }
-    }
-
-    private suspend fun verifyCredential(
-        server: LoopbackCallbackServer,
-        code: String,
-        redirectUri: String,
-        request: OAuthLoopbackAttemptRequest,
-    ) {
-        _uiState.update {
-            it.copy(
-                phase = OAuthLoopbackPhase.Verifying,
-                pendingLaunchUrl = null,
-                errorMessageKey = null,
-            )
-        }
-        awaitForegroundReady(isForeground, foregroundSettleDelayMillis)
-        val exchangeCredential = activeRequest
-            ?.takeIf { activeExpectedState == request.expectedState }
-            ?.onExchangeCredential
-            ?: request.onExchangeCredential
-        val exchangeResult = suspendRunCatching { exchangeCredential(code, redirectUri) }
-            .getOrElse { Result.failure(it) }
-        if (activeServer !== server) return
-        if (exchangeResult.isSuccess) {
-            _uiState.update {
-                it.copy(
-                    phase = OAuthLoopbackPhase.Connected,
-                    errorMessageKey = null,
-                    shouldCompleteFlow = !request.allowAddAnother,
-                )
-            }
-        } else {
-            _uiState.update {
-                it.copy(
-                    phase = OAuthLoopbackPhase.Failed,
-                    errorMessageKey = exchangeResult.exceptionOrNull()?.message,
-                )
-            }
         }
     }
 
@@ -239,6 +208,7 @@ internal class OAuthLoopbackViewModel(
         attemptJob = null
         activeServer?.close()
         activeServer = null
+        _uiState.update { it.copy(manualCode = "") }
         super.onCleared()
     }
 
@@ -249,10 +219,12 @@ internal class OAuthLoopbackViewModel(
         private const val DEFAULT_FOREGROUND_SETTLE_DELAY_MS = 300L
 
         fun factory(
+            redirectHost: String = "127.0.0.1",
             serverFactory: (expectedState: String) -> LoopbackCallbackServer = { expectedState ->
                 LoopbackCallbackServer(
                     expectedState = expectedState,
                     returnUri = oauthCallbackReturnUri(),
+                    redirectHost = redirectHost,
                 )
             },
             ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -269,6 +241,122 @@ internal class OAuthLoopbackViewModel(
             }
     }
 }
+
+private class LoopbackAttemptHooks(
+    val isCurrentAttempt: () -> Boolean,
+    val awaitForeground: suspend () -> Unit,
+    val onUpdate: ((OAuthLoopbackUiState) -> OAuthLoopbackUiState) -> Unit,
+)
+
+private class VerifyOAuthParams(
+    val code: String,
+    val redirectUri: String,
+    val allowAddAnother: Boolean,
+    val exchange: suspend (String, String) -> Result<Unit>,
+    val hooks: LoopbackAttemptHooks,
+)
+
+private suspend fun runLoopbackAttempt(
+    server: LoopbackCallbackServer,
+    requestProvider: () -> OAuthLoopbackAttemptRequest,
+    ioDispatcher: CoroutineDispatcher,
+    hooks: LoopbackAttemptHooks,
+) {
+    val request = requestProvider()
+    val redirectUri = startLoopbackServer(server, ioDispatcher)
+    if (!hooks.isCurrentAttempt()) return
+    if (redirectUri == null) {
+        hooks.onUpdate {
+            it.copy(
+                phase = OAuthLoopbackPhase.Failed,
+                errorMessageKey = OAuthLoopbackViewModel.UNEXPECTED_ERROR_KEY,
+            )
+        }
+        return
+    }
+    val authUrl = request.authorizationUrlForRedirect(redirectUri)
+    hooks.onUpdate {
+        it.copy(
+            phase = OAuthLoopbackPhase.WaitingForBrowser,
+            activeAuthUrl = authUrl,
+            activeRedirectUri = redirectUri,
+            pendingLaunchUrl = authUrl,
+            errorMessageKey = null,
+        )
+    }
+    val codeResult = server.awaitCode()
+    val code = if (hooks.isCurrentAttempt()) codeResult.getOrNull() else null
+    if (code != null) {
+        val currentRequest = requestProvider()
+        val credential = if (currentRequest.appendStateToCode && !code.contains('#')) {
+            "$code#${currentRequest.expectedState}"
+        } else {
+            code
+        }
+        verifyOAuthCredential(
+            VerifyOAuthParams(
+                code = credential,
+                redirectUri = redirectUri,
+                allowAddAnother = currentRequest.allowAddAnother,
+                exchange = { c, r -> requestProvider().onExchangeCredential(c, r) },
+                hooks = hooks,
+            ),
+        )
+    } else if (hooks.isCurrentAttempt()) {
+        hooks.onUpdate {
+            it.copy(
+                phase = OAuthLoopbackPhase.Failed,
+                pendingLaunchUrl = null,
+                errorMessageKey = codeResult.exceptionOrNull()?.message,
+            )
+        }
+    }
+}
+
+private suspend fun verifyOAuthCredential(params: VerifyOAuthParams) {
+    params.hooks.onUpdate {
+        it.copy(phase = OAuthLoopbackPhase.Verifying, pendingLaunchUrl = null, errorMessageKey = null)
+    }
+    params.hooks.awaitForeground()
+    val exchangeResult = suspendRunCatching { params.exchange(params.code, params.redirectUri) }
+        .getOrElse { Result.failure(it) }
+    if (!params.hooks.isCurrentAttempt()) return
+    params.hooks.onUpdate { current ->
+        if (exchangeResult.isSuccess) {
+            current.copy(
+                phase = OAuthLoopbackPhase.Connected,
+                errorMessageKey = null,
+                manualCode = "",
+                shouldCompleteFlow = !params.allowAddAnother,
+            )
+        } else {
+            current.copy(
+                phase = OAuthLoopbackPhase.Failed,
+                errorMessageKey = exchangeResult.exceptionOrNull()?.message,
+            )
+        }
+    }
+}
+
+private suspend fun startLoopbackServer(
+    server: LoopbackCallbackServer,
+    ioDispatcher: CoroutineDispatcher,
+): String? =
+    withContext(ioDispatcher) {
+        try {
+            server.start()
+            server.redirectUri
+        } catch (_: IOException) {
+            server.close()
+            null
+        } catch (_: SecurityException) {
+            server.close()
+            null
+        } catch (_: IllegalStateException) {
+            server.close()
+            null
+        }
+    }
 
 private suspend fun awaitForegroundReady(
     isForeground: MutableStateFlow<Boolean>,

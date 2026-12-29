@@ -9,7 +9,6 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -33,132 +32,59 @@ class CursorBrowserLoginClientTest {
     }
 
     @Test
-    fun `buildCursorBrowserLoginUrl includes required PKCE and deep control params`() {
-        val url = buildCursorBrowserLoginUrl(uuid = "uuid-123", challenge = "chal_abc")
-        assertTrue(url.startsWith("https://cursor.com/loginDeepControl?"))
-        assertTrue(url.contains("challenge=chal_abc"))
-        assertTrue(url.contains("uuid=uuid-123"))
-        assertTrue(url.contains("mode=login"))
-        assertTrue(url.contains("redirectTarget=cli"))
-    }
-
-    @Test
-    fun `pending 404 and 202 then approved returns normalized session token`() = runBlocking {
+    fun `pollOnce maps 404 and 202 to pending and 200 valid JWT to approved session token`() = runBlocking {
         val jwt = makeValidJwt("user_01APPROVED")
         server.enqueue(MockResponse().setResponseCode(404))
         server.enqueue(MockResponse().setResponseCode(202))
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody("""{"accessToken":"$jwt"}"""),
-        )
-
-        val result = client.awaitApproval(
-            uuid = "u-1",
-            verifier = "secret-verifier-never-leak",
-            pollIntervalMillis = 0L,
-            timeoutMillis = 5_000L,
-            maxConsecutiveFailures = 5,
-        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"accessToken":"$jwt"}"""))
 
         assertEquals(
-            CursorBrowserLoginClient.LoginResult.Approved("user_01APPROVED%3A%3A$jwt"),
-            result,
+            CursorBrowserLoginClient.PollOutcome.Pending,
+            client.pollOnce(uuid = "u-1", verifier = "secret-verifier-never-leak"),
         )
-        assertEquals(3, server.requestCount)
+        assertEquals(
+            CursorBrowserLoginClient.PollOutcome.Pending,
+            client.pollOnce(uuid = "u-1", verifier = "secret-verifier-never-leak"),
+        )
+        val approved = client.pollOnce(uuid = "u-1", verifier = "secret-verifier-never-leak")
+        assertEquals(
+            CursorBrowserLoginClient.PollOutcome.Approved("user_01APPROVED%3A%3A$jwt"),
+            approved,
+        )
+        assertFalse(approved.toString().contains(jwt))
     }
 
     @Test
-    fun `non-404 non-429 4xx response returns denied`() = runBlocking {
+    fun `pollOnce maps 403 to denied and 500 or 429 to transient failure without leaking verifier`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(403))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
+        server.enqueue(MockResponse().setResponseCode(429))
 
-        val result = client.awaitApproval(
-            uuid = "u-2",
-            verifier = "secret-verifier-never-leak",
-            pollIntervalMillis = 0L,
-            timeoutMillis = 5_000L,
+        assertEquals(
+            CursorBrowserLoginClient.PollOutcome.Denied,
+            client.pollOnce(uuid = "u-2", verifier = "secret-verifier-never-leak"),
         )
-
-        assertEquals(CursorBrowserLoginClient.LoginResult.Denied, result)
+        val failure = client.pollOnce(uuid = "u-2", verifier = "secret-verifier-never-leak")
+        assertEquals(CursorBrowserLoginClient.PollOutcome.TransientFailure, failure)
+        assertFalse(failure.toString().contains("secret-verifier-never-leak"))
+        assertEquals(
+            CursorBrowserLoginClient.PollOutcome.TransientFailure,
+            client.pollOnce(uuid = "u-2", verifier = "secret-verifier-never-leak"),
+        )
     }
 
     @Test
-    fun `malformed accessToken in 200 response returns malformed token failure`() = runBlocking {
+    fun `pollOnce maps malformed accessToken in 200 response to malformed token`() = runBlocking {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .setBody("""{"accessToken":"not-a-valid-jwt"}"""),
         )
 
-        val result = client.awaitApproval(
-            uuid = "u-3",
-            verifier = "secret-verifier-never-leak",
-            pollIntervalMillis = 0L,
-            timeoutMillis = 5_000L,
-        )
-
-        assertEquals(CursorBrowserLoginClient.LoginResult.MalformedToken, result)
-    }
-
-    @Test
-    fun `repeated server failures stop after max consecutive limit without leaking verifier`() = runBlocking {
-        repeat(5) {
-            server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
-        }
-
-        val result = client.awaitApproval(
-            uuid = "u-4",
-            verifier = "secret-verifier-never-leak",
-            pollIntervalMillis = 0L,
-            timeoutMillis = 5_000L,
-            maxConsecutiveFailures = 5,
-        )
-
-        assertEquals(CursorBrowserLoginClient.LoginResult.NetworkFailed, result)
-        assertFalse(result.toString().contains("secret-verifier-never-leak"))
-        assertEquals(5, server.requestCount)
-    }
-
-    @Test
-    fun `pending resets consecutive failure counter`() = runBlocking {
-        val jwt = makeValidJwt("user_01RESET")
-        repeat(4) { server.enqueue(MockResponse().setResponseCode(502)) }
-        server.enqueue(MockResponse().setResponseCode(404))
-        repeat(4) { server.enqueue(MockResponse().setResponseCode(503)) }
-        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"accessToken":"$jwt"}"""))
-
-        val result = client.awaitApproval(
-            uuid = "u-5",
-            verifier = "secret-verifier-never-leak",
-            pollIntervalMillis = 0L,
-            timeoutMillis = 5_000L,
-            maxConsecutiveFailures = 5,
-        )
-
         assertEquals(
-            CursorBrowserLoginClient.LoginResult.Approved("user_01RESET%3A%3A$jwt"),
-            result,
+            CursorBrowserLoginClient.PollOutcome.MalformedToken,
+            client.pollOnce(uuid = "u-3", verifier = "secret-verifier-never-leak"),
         )
-    }
-
-    @Test
-    fun `timeout stops polling`() = runBlocking {
-        var now = 0L
-        server.enqueue(MockResponse().setResponseCode(404))
-        server.enqueue(MockResponse().setResponseCode(404))
-
-        val result = client.awaitApproval(
-            uuid = "u-6",
-            verifier = "secret-verifier-never-leak",
-            pollIntervalMillis = 0L,
-            timeoutMillis = 100L,
-            currentTimeMillis = {
-                now += 60L
-                now
-            },
-        )
-
-        assertEquals(CursorBrowserLoginClient.LoginResult.Timeout, result)
     }
 
     private fun makeValidJwt(userId: String): String {

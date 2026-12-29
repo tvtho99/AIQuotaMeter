@@ -273,20 +273,23 @@ class OAuthLoopbackViewModelTest {
     }
 
     @Test
-    fun manualPaste_usesExactAuthorizeRedirectUriAndRejectsWrongState() = runBlocking {
+    fun claudeLoopback_usesLocalhostRedirectAndAppendsStateToCode() = runBlocking {
         var activeServer: LoopbackCallbackServer? = null
         val viewModel = OAuthLoopbackViewModel(
             serverFactory = { expectedState ->
-                LoopbackCallbackServer(expectedState = expectedState).also { activeServer = it }
+                LoopbackCallbackServer(expectedState = expectedState, redirectHost = "localhost")
+                    .also { activeServer = it }
             },
             foregroundSettleDelayMillis = 0L,
         )
         var capturedCode: String? = null
         var capturedRedirect: String? = null
         val request = OAuthLoopbackAttemptRequest(
-            expectedState = "claude-state-1",
+            expectedState = "claude-state-loopback",
             authorizationUrlForRedirect = { uri -> "https://claude.ai/oauth/authorize?redirect_uri=$uri" },
             allowAddAnother = false,
+            appendStateToCode = true,
+            redirectHost = "localhost",
             onExchangeCredential = { code, redirectUri ->
                 capturedCode = code
                 capturedRedirect = redirectUri
@@ -298,69 +301,91 @@ class OAuthLoopbackViewModelTest {
         val waiting = withTimeout(5_000L) {
             viewModel.uiState.first { it.phase == OAuthLoopbackPhase.WaitingForBrowser }
         }
-        val expectedRedirect = "http://127.0.0.1:${requireNotNull(activeServer).port}/callback"
-        assertEquals(expectedRedirect, waiting.activeRedirectUri)
-        assertTrue(waiting.activeAuthUrl!!.contains(expectedRedirect))
+        val port = requireNotNull(activeServer).port
+        assertEquals("http://localhost:$port/callback", waiting.activeRedirectUri)
+        assertFalse(waiting.manualPasteMode)
 
-        // Wrong state on paste must stay in WaitingForBrowser and report invalid code error.
-        assertFalse(viewModel.submitManualCode("auth-code#wrong-state", request))
+        val badResponse = sendBrowserCallback(port, "GET /callback?code=evil&state=wrong HTTP/1.1", "localhost:$port")
+        assertTrue(badResponse.startsWith("HTTP/1.1 400 Bad Request"))
         assertEquals(OAuthLoopbackPhase.WaitingForBrowser, viewModel.uiState.value.phase)
-        assertEquals(OAuthLoopbackViewModel.MANUAL_CODE_INVALID_ERROR_KEY, viewModel.uiState.value.errorMessageKey)
-        assertNull(capturedCode)
 
-        // Matching state on paste exchanges with the exact authorize redirect_uri.
-        assertTrue(viewModel.submitManualCode("auth-code#claude-state-1", request))
-        val connected = withTimeout(5_000L) {
+        sendBrowserCallback(port, "GET /callback?code=good&state=claude-state-loopback HTTP/1.1", "localhost:$port")
+        withTimeout(5_000L) {
             viewModel.uiState.first { it.phase == OAuthLoopbackPhase.Connected }
         }
-        assertEquals("auth-code#claude-state-1", capturedCode)
-        assertEquals(expectedRedirect, capturedRedirect)
-        assertNull(connected.errorMessageKey)
+        assertEquals("good#claude-state-loopback", capturedCode)
+        assertEquals("http://localhost:$port/callback", capturedRedirect)
     }
 
     @Test
-    fun loopbackCallback_ignoresWrongStateAndAcceptsMatchingState() = runBlocking {
-        var activeServer: LoopbackCallbackServer? = null
+    fun manualPasteMode_usesOwnAuthorizeAndRedirectUriEvenWhenServerFails() = runBlocking {
+        val consoleRedirect = "https://console.anthropic.com/oauth/code/callback"
+        val consoleAuthUrl = "https://claude.ai/oauth/authorize?redirect_uri=$consoleRedirect&state=claude-paste"
         val viewModel = OAuthLoopbackViewModel(
             serverFactory = { expectedState ->
-                LoopbackCallbackServer(expectedState = expectedState).also { activeServer = it }
+                object : LoopbackCallbackServer(expectedState = expectedState) {
+                    override fun start() {
+                        throw java.io.IOException("bind failed")
+                    }
+                }
             },
             foregroundSettleDelayMillis = 0L,
         )
+        var capturedCode: String? = null
         var capturedRedirect: String? = null
         val request = OAuthLoopbackAttemptRequest(
-            expectedState = "claude-state-2",
+            expectedState = "claude-paste",
             authorizationUrlForRedirect = { uri -> "https://claude.ai/oauth/authorize?redirect_uri=$uri" },
             allowAddAnother = false,
-            onExchangeCredential = { _, redirectUri ->
+            appendStateToCode = true,
+            redirectHost = "localhost",
+            manualPasteAuthorizationUrl = consoleAuthUrl,
+            manualPasteRedirectUri = consoleRedirect,
+            onExchangeCredential = { code, redirectUri ->
+                capturedCode = code
                 capturedRedirect = redirectUri
                 Result.success(Unit)
             },
         )
 
         viewModel.ensureAttemptStarted(request)
-        val waiting = withTimeout(5_000L) {
-            viewModel.uiState.first { it.phase == OAuthLoopbackPhase.WaitingForBrowser }
-        }
-        val port = requireNotNull(activeServer).port
-
-        val badResponse = sendBrowserCallback(port, "GET /callback?code=evil&state=wrong HTTP/1.1")
-        assertTrue(badResponse.startsWith("HTTP/1.1 400 Bad Request"))
-        assertEquals(OAuthLoopbackPhase.WaitingForBrowser, viewModel.uiState.value.phase)
-
-        sendBrowserCallback(port, "GET /callback?code=good&state=claude-state-2 HTTP/1.1")
         withTimeout(5_000L) {
+            viewModel.uiState.first { it.phase == OAuthLoopbackPhase.Failed }
+        }
+
+        viewModel.enterManualPasteMode(request)
+        val pasteState = viewModel.uiState.value
+        assertTrue(pasteState.manualPasteMode)
+        assertEquals(consoleAuthUrl, pasteState.activeAuthUrl)
+        assertEquals(consoleAuthUrl, pasteState.pendingLaunchUrl)
+        assertEquals(consoleRedirect, pasteState.activeRedirectUri)
+
+        viewModel.updateManualCode("auth-code#wrong-state")
+        assertEquals("auth-code#wrong-state", viewModel.uiState.value.manualCode)
+        assertFalse(viewModel.submitManualCode(request))
+        assertEquals(OAuthLoopbackViewModel.MANUAL_CODE_INVALID_ERROR_KEY, viewModel.uiState.value.errorMessageKey)
+        assertNull(capturedCode)
+
+        viewModel.updateManualCode("auth-code#claude-paste")
+        assertTrue(viewModel.submitManualCode(request))
+        val connected = withTimeout(5_000L) {
             viewModel.uiState.first { it.phase == OAuthLoopbackPhase.Connected }
         }
-        assertEquals(waiting.activeRedirectUri, capturedRedirect)
-        assertEquals("http://127.0.0.1:$port/callback", capturedRedirect)
+        assertEquals("auth-code#claude-paste", capturedCode)
+        assertEquals(consoleRedirect, capturedRedirect)
+        assertEquals("", connected.manualCode)
+        assertNull(connected.errorMessageKey)
     }
 
-    private fun sendBrowserCallback(port: Int, requestLine: String): String =
+    private fun sendBrowserCallback(
+        port: Int,
+        requestLine: String,
+        hostHeader: String = "127.0.0.1:$port",
+    ): String =
         Socket("127.0.0.1", port).use { socket ->
             socket.getOutputStream().bufferedWriter().apply {
                 write("$requestLine\r\n")
-                write("Host: 127.0.0.1:$port\r\n")
+                write("Host: $hostHeader\r\n")
                 write("User-Agent: Mozilla/5.0 (Linux; Android 15) Chrome/134.0.0.0 Mobile\r\n")
                 write("Accept: text/html,application/xhtml+xml\r\n")
                 write("Sec-Fetch-Mode: navigate\r\n")

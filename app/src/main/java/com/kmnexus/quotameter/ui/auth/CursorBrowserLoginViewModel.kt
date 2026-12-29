@@ -1,6 +1,5 @@
 package com.kmnexus.quotameter.ui.auth
 
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -20,8 +19,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 typealias CursorBrowserPoll = suspend (uuid: String, verifier: String) -> CursorBrowserPollStatus
-
-val LocalCursorBrowserPoll = staticCompositionLocalOf<CursorBrowserPoll?> { null }
 
 sealed interface CursorBrowserPollStatus {
     data object Pending : CursorBrowserPollStatus

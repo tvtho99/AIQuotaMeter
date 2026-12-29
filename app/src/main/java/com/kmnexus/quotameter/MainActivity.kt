@@ -97,6 +97,7 @@ private fun QuotaMeterRootContent(
             appUpdateChecker = quotaMeterApp.appUpdateChecker,
             appUpdateDownloader = quotaMeterApp.appUpdateDownloader,
             apiKeyLoginUseCase = quotaMeterApp.apiKeyLoginUseCase,
+            cursorBrowserPoll = quotaMeterApp.cursorBrowserPoll,
             currencyPreferenceReader = quotaMeterApp.currencyPreferenceReader,
             exchangeRateReader = quotaMeterApp.exchangeRateReader,
             notificationWindowChoicesLoader = quotaMeterApp.notificationWindowChoicesLoader,

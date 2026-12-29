@@ -24,12 +24,13 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 
 // Google blocks OAuth in embedded WebViews, requiring an external-browser loopback redirect.
-class LoopbackCallbackServer(
+open class LoopbackCallbackServer(
     private val expectedState: String,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val overallTimeoutMillis: Long = DEFAULT_OVERALL_TIMEOUT_MILLIS,
     private val clientReadTimeoutMillis: Int = DEFAULT_CLIENT_READ_TIMEOUT_MILLIS,
     returnUri: String? = null,
+    private val redirectHost: String = LOOPBACK_HOST,
 ) {
     private val lock = Any()
     private val validatedReturnUri: String? = returnUri?.trim()?.takeIf { candidate ->
@@ -50,9 +51,9 @@ class LoopbackCallbackServer(
             ?: error("LoopbackCallbackServer not started")
 
     val redirectUri: String
-        get() = "http://127.0.0.1:$port$CALLBACK_PATH"
+        get() = "http://$redirectHost:$port$CALLBACK_PATH"
 
-    fun start() {
+    open fun start() {
         synchronized(lock) {
             val existing = serverSocket
             if (existing == null || existing.isClosed) {

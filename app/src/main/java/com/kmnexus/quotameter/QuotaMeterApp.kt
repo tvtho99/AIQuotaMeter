@@ -44,6 +44,7 @@ import com.kmnexus.quotameter.ui.home.HomeTrendHistoryLoader
 import com.kmnexus.quotameter.refresh.RefreshWorkScheduler
 import com.kmnexus.quotameter.app.NotificationWindowChoicesLoader
 import com.kmnexus.quotameter.ui.account.AccountQuotaAlertEvaluationRequester
+import com.kmnexus.quotameter.ui.auth.CursorBrowserPoll
 import com.kmnexus.quotameter.ui.settings.SettingsBackgroundRefreshStatusReader
 import com.kmnexus.quotameter.ui.settings.SettingsDiagnosticsReader
 import com.kmnexus.quotameter.update.UpdateCheckDependenciesProvider
@@ -165,6 +166,9 @@ class QuotaMeterApp :
 
     val apiKeyLoginUseCase: SessionLoginUseCase
         get() = appContainer.apiKeyLoginUseCase
+
+    val cursorBrowserPoll: CursorBrowserPoll
+        get() = appContainer.cursorBrowserPoll
 
     val currencyPreferenceReader: CurrencyPreferenceReader
         get() = appContainer.currencyPreferences

@@ -175,6 +175,36 @@ class LoopbackCallbackServerTest {
         assertTrue(response.contains("href=\"com.kmnexus.quotameter://oauth/return?from=browser&amp;step=1\""))
     }
 
+    @Test
+    fun awaitCode_acceptsLocalhostHostHeaderAndUsesConfiguredRedirectHost() = runBlocking {
+        val server = LoopbackCallbackServer(
+            expectedState = "state-localhost",
+            ioDispatcher = Dispatchers.IO,
+            redirectHost = "localhost",
+        )
+        server.start()
+        assertEquals("http://localhost:${server.port}/callback", server.redirectUri)
+        val deferred = async(Dispatchers.IO) { server.awaitCode() }
+
+        val response = runBlocking {
+            delay(80)
+            Socket("127.0.0.1", server.port).use { socket ->
+                socket.getOutputStream().bufferedWriter().apply {
+                    write("GET /callback?code=local-code&state=state-localhost HTTP/1.1\r\n")
+                    write("Host: localhost:${server.port}\r\n")
+                    write("\r\n")
+                    flush()
+                }
+                socket.getInputStream().bufferedReader().readText()
+            }
+        }
+
+        val result = deferred.await()
+        assertTrue(response.startsWith("HTTP/1.1 200 OK"))
+        assertTrue(result.isSuccess)
+        assertEquals("local-code", result.getOrNull())
+    }
+
     private fun sendFullBrowserCallback(port: Int, requestLine: String): String = runBlocking {
         delay(80)
         Socket("127.0.0.1", port).use { socket ->

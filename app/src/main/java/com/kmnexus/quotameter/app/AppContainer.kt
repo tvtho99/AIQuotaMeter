@@ -210,7 +210,7 @@ class AppContainer private constructor(
     internal var debugFixtureBridge: DebugFixtureBridge? = null
         private set
 
-    var cursorBrowserPoll: CursorBrowserPoll = createDefaultCursorBrowserPoll(ProviderHttpClient())
+    lateinit var cursorBrowserPoll: CursorBrowserPoll
         internal set
 
     suspend fun activeQuotaRefreshAccounts(): List<ProviderAccount> =
