@@ -226,4 +226,30 @@ class MiniMaxUsageMappingTest {
         // "general" (status 1) drives the main window; "video" (status 3) is excluded entirely.
         assertEquals(emptyList<String>(), interval.modelBuckets.map { it.modelId })
     }
+
+    @Test
+    fun doesNotGuessZeroRemainingWhenUsageCountIsMissing() {
+        val body = """
+            {
+              "model_remains": [
+                {"model_name": "MiniMax-M2", "current_interval_total_count": 100, "end_time": 1772000000},
+                {"model_name": "speech-hd", "current_interval_total_count": 0, "end_time": 1772000000}
+              ]
+            }
+        """.trimIndent()
+
+        val dto = json.decodeFromString<MiniMaxUsageResponseDto>(body)
+        val snapshot = MiniMaxUsageMapper.map(
+            dto = dto,
+            localAccountId = localAccountId,
+            providerAccountId = null,
+            fetchedAt = fetchedAt,
+            source = QuotaSnapshotSource.ApiKeyImport,
+        )
+
+        val interval = snapshot.windows.first { it.windowId.value == "minimax_interval" }
+        assertEquals(null, interval.usedPercent)
+        assertEquals(com.kmnexus.quotameter.domain.quota.QuotaWindowAvailability.Missing, interval.availability)
+        assertEquals(emptyList<String>(), interval.modelBuckets.map { it.modelId })
+    }
 }

@@ -27,8 +27,11 @@
   - Cookie 捕获页启用软件渲染层以避免 Compose `AndroidView` 硬件层偶发白屏；Google OAuth 页面保留硬件层，因为软件层会纵向压缩长登录页（该软件层兼容为已知平台绕过，跟踪于内部待办清单）。
 
 ### 4. 其他厂商额度接口约束
+- **Claude**: usage 请求对 `429` 映射为可重试网络错误（`claude_rate_limited_429`），绝不触发重登；窗口兼容 `utilization` 与 `used_percentage`；额外用量优先读取自描述货币对象 `spend`（按 `exponent` 缩放），回退旧字段 `extra_usage` 时尊重 `decimal_places` 且要求 `used_credits` 存在，并优先由金额计算百分比（避免 `utilization` 0–1 / 0–100 混用与无限额账号的占位 `0%`）。
+- **Antigravity**: HTTP `429` 在 `loadCodeAssist`/`onboardUser`/`retrieveUserQuotaSummary`/`fetchAvailableModels`/`retrieveUserQuota` 视为终端可重试网络错误（`antigravity_rate_limited_429`），不再继续回退到备用域名或端点；`retrieveUserQuota` 的普通 `403`（非 Google 账号验证）归类为权限网络错误（`antigravity_permission_denied_403`）而非重登；摘要 `resetTime <= 1970-01-01T00:00:00Z` 视作无重置时间。
+- **Cursor**: `plan.enabled == false` 且 `overall.enabled == true` 时回退到 `overall`；跳过 `onDemand.enabled == false`；按需额度优先使用 `used / limit` 原始比例避免四舍五入误差；缺少 `used` 且无 `totalPercentUsed` 时标记为 `Missing` 而非猜测 `0%`；解析 `billingCycleStart`/`billingCycleEnd`（兼容秒/毫秒/ISO）填充 `resetAt` 与 `limitWindowSeconds`。
 - **bigmodel / z.ai**: `ZaiBalanceClient` 对 HTTP 200 下响应体返回 `1000` / `1001` / `401` 映射为重登错误；`ZaiBalanceMapper` 使用 `BigDecimal` 格式化两位小数以处理 `0E-9` 科学计数法。`ZaiQuotaClient` 与 `GrokBillingClient` 采用 JSON 树防御解析，容忍缺字段与数字/字符串类型漂移。
-- **MiniMax**: `current_*_usage_count` 表示剩余额度（`used = total - remaining`），`total_count == 0` 时改用百分比字段；过滤 `status == 3`（无权限能力，避免未订阅功能显示 100% 虚高）。
-- **Kimi / Kimi Code**: 周期配额在接口未上报真实周期长度时保持中性周期标签，不伪造周/月时长。
+- **MiniMax**: `current_*_usage_count` 表示剩余额度（`used = total - remaining`），`total_count == 0` 时改用百分比字段；过滤 `status == 3`（无权限能力，避免未订阅功能显示 100% 虚高）；当剩余计数与百分比同时缺失时保持 `Missing`（模型分桶直接跳过），不再猜测剩余 `0`。
+- **Kimi / Kimi Code**: 周期配额在接口未上报真实周期长度时保持中性周期标签，不伪造周/月时长；计数窗口在 `used` 与 `remaining` 同时缺失时不再猜测 `0`（Kimi 标记 `Missing`，Kimi Code 跳过该窗口）。
 - **高权限 OAuth scope 与多账号说明**：受限于上游官方第一方客户端注册约束，Claude 请求 `org:create_api_key user:profile user:inference`、Antigravity 请求 `cloud-platform`、`userinfo.email`、`userinfo.profile`、`cclog` 与 `experimentsandconfigs`（并附带 `access_type=offline` 与 `prompt=select_account consent` 以支持连续选择多个 Google 账号且稳定签发 refresh token；回调 loopback 忽略不匹配 `state` 的外部请求而不中断有效登录流；通过 `userinfo` 归一化邮箱派生 `sha256` `providerAccountId` 实现同账号幂等更新与重登校验）、Grok 请求 `openid profile email offline_access grok-cli:access api:access`；这些刷新令牌在后台静默刷新需求下不启用逐次生物识别弹窗（见 ADR-0001），使用前应充分评估账户风险。
 - **已移除遗留类型**：旧路径 `ApiKeyLoginUseCase` 已删除，生产与测试统一使用 `SessionLoginUseCase` 执行带边界锁与 `NonCancellable` 补偿的凭证提交。

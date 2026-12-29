@@ -322,8 +322,11 @@ class AntigravityQuotaClient(
                     if (isGoogleAccountVerificationError(json, response.body)) {
                         verificationRequiredError()
                     } else {
-                        authRequired(response.statusCode).error
+                        QuotaError.Network(diagnosticsDigest = "antigravity_permission_denied_$HTTP_FORBIDDEN")
                     },
+                )
+                HTTP_RATE_LIMITED -> QuotaBucketsOutcome.Failure(
+                    QuotaError.Network(diagnosticsDigest = "antigravity_rate_limited_$HTTP_RATE_LIMITED"),
                 )
                 in HTTP_SUCCESS_RANGE -> decode<AntigravityQuotaResponseDto>(response.body)?.buckets
                     ?.let(QuotaBucketsOutcome::Loaded)
@@ -342,6 +345,7 @@ class AntigravityQuotaClient(
         when (statusCode) {
             HTTP_UNAUTHORIZED -> authRequired(statusCode).error
             HTTP_FORBIDDEN -> if (isGoogleAccountVerificationError(json, body)) verificationRequiredError() else null
+            HTTP_RATE_LIMITED -> QuotaError.Network(diagnosticsDigest = "antigravity_rate_limited_$HTTP_RATE_LIMITED")
             else -> null
         }
 
@@ -396,6 +400,7 @@ class AntigravityQuotaClient(
         private const val PROJECT_POLL_DELAY_MS = 2_000L
         private const val HTTP_UNAUTHORIZED = 401
         private const val HTTP_FORBIDDEN = 403
+        private const val HTTP_RATE_LIMITED = 429
         private val HTTP_SUCCESS_RANGE = 200..299
     }
 }

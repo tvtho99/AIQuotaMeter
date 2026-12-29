@@ -220,8 +220,9 @@ object AntigravityQuotaMapper {
 
     private fun parseIso(value: String?): Instant? {
         if (value.isNullOrBlank()) return null
-        return runCatching { Instant.parse(value) }.getOrNull()
+        val parsed = runCatching { Instant.parse(value) }.getOrNull()
             ?: runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
+        return parsed?.takeIf { it.epochSecond > 0L }
     }
 
     private fun emptySnapshot(
