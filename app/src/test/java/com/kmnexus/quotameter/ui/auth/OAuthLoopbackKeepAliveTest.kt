@@ -118,6 +118,35 @@ class OAuthLoopbackKeepAliveTest {
         assertEquals(listOf("stop"), events)
     }
 
+    @Test
+    fun keepAlive_stopsWhenServerFailsToStart() = runBlocking {
+        val events = mutableListOf<String>()
+        val viewModel = OAuthLoopbackViewModel(
+            serverFactory = { state ->
+                object : LoopbackCallbackServer(expectedState = state) {
+                    override fun start() {
+                        throw java.io.IOException("bind failed")
+                    }
+                }
+            },
+            foregroundSettleDelayMillis = 0L,
+            keepAlive = LoopbackKeepAlive(
+                start = { events += "start" },
+                stop = { events += "stop" },
+            ),
+        )
+        val request = OAuthLoopbackAttemptRequest(
+            expectedState = "ka-bind-fail",
+            authorizationUrlForRedirect = { uri -> "https://accounts.google.com/auth?redirect_uri=$uri" },
+            allowAddAnother = false,
+            onExchangeCredential = { _, _ -> Result.success(Unit) },
+        )
+
+        viewModel.ensureAttemptStarted(request)
+        withTimeout(5_000L) { viewModel.uiState.first { it.phase == OAuthLoopbackPhase.Failed } }
+        assertEquals(listOf("stop"), events)
+    }
+
     private fun sendCallback(port: Int, state: String) {
         Socket("127.0.0.1", port).use { socket ->
             socket.getOutputStream().bufferedWriter().apply {

@@ -99,7 +99,7 @@ class OAuthLoopbackKeepAliveService : Service() {
             val appContext = context.applicationContext
             val intent = Intent(appContext, OAuthLoopbackKeepAliveService::class.java)
             try {
-                appContext.startForegroundService(intent)
+                appContext.startService(intent)
             } catch (_: ForegroundServiceStartNotAllowedException) {
                 // Best-effort keep-alive: continue loopback login without the service.
             } catch (_: SecurityException) {

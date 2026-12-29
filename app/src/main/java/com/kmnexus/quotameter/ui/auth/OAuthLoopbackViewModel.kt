@@ -297,6 +297,7 @@ private suspend fun runLoopbackAttempt(
     val redirectUri = startLoopbackServer(server, ioDispatcher)
     if (!hooks.isCurrentAttempt()) return
     if (redirectUri == null) {
+        hooks.onStopKeepAlive()
         hooks.onUpdate {
             it.copy(
                 phase = OAuthLoopbackPhase.Failed,
