@@ -412,6 +412,7 @@ fun QuotaMeterNavHost(
                                         loginUrl = "https://cursor.com",
                                         cookieDomain = "cursor.com",
                                         targetCookieNames = listOf("WorkosCursorSessionToken"),
+                                        extraCookieUrls = listOf("https://www.cursor.com"),
                                         allowedHostSuffixes = CURSOR_ALLOWED_HOSTS,
                                     )
                                     "kimi" -> WebViewAuthConfig.Cookie(
@@ -900,8 +901,9 @@ private val KIMI_ALLOWED_HOSTS = setOf(
     "gstatic.com",
 )
 
-private val CLAUDE_ALLOWED_HOSTS = setOf(
+internal val CLAUDE_ALLOWED_HOSTS = setOf(
     "claude.ai",
+    "claude.com",
     "anthropic.com",
     "accounts.google.com",
     "challenges.cloudflare.com",

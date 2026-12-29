@@ -22,9 +22,12 @@
 - **非 Codex 内嵌 WebView 兼容配置（`WebViewAuthScreen`）**:
   - 去掉默认 User-Agent 中的 `; wv` 与 `Version/x.y` 标记以通过 Google 登录与 Cloudflare 检测。
   - `AndroidView` 下固定占满父容器高度，防止 `height: 100dvh` 页面（Kimi）折叠为 0。
+  - Claude 授权白名单同时包含 `claude.ai` 与 `claude.com`；重载时清空错误提示并重置拦截状态以支持失败后重试。
+  - Cursor Cookie 捕获同时检查 `cursor.com` 与 `www.cursor.com`，并在 `CursorSessionImporter` 中归一化 `::` 为 `%3A%3A`、剥离可选引号。
+  - Cookie 捕获页启用软件渲染层以避免 Compose `AndroidView` 硬件层偶发白屏，并绑定顶部重载按钮与主框架 `onReceivedError` 提示；Google OAuth 页面保留硬件层，因为软件层会纵向压缩长登录页（该软件层兼容为已知平台绕过，跟踪于内部待办清单）。
   - Kimi 进入 `/code`（跳过会破坏弹窗按钮的重定向页 `/code/console`），并在登录前会写入访客 `kimi-auth`，因此仅在用户点击确认时读取。
   - Claude 授权页要求 `document.hasFocus()` 才启用按钮，加载完成时主动请求焦点。
-  - Cookie 捕获页启用软件渲染层以避免 Compose `AndroidView` 硬件层偶发白屏；Google OAuth 页面保留硬件层，因为软件层会纵向压缩长登录页（该软件层兼容为已知平台绕过，跟踪于内部待办清单）。
+  - Antigravity 回调 `oauth_code_missing` 映射为明确提示；受限于禁止使用 `ForegroundService`，若系统在浏览器授权期间杀死 App 进程，临时 loopback 端口与内存 PKCE verifier 无法存活，用户需重新发起登录。
 
 ### 4. 其他厂商额度接口约束
 - **bigmodel / z.ai**: `ZaiBalanceClient` 对 HTTP 200 下响应体返回 `1000` / `1001` / `401` 映射为重登错误；`ZaiBalanceMapper` 使用 `BigDecimal` 格式化两位小数以处理 `0E-9` 科学计数法。`ZaiQuotaClient` 与 `GrokBillingClient` 采用 JSON 树防御解析，容忍缺字段与数字/字符串类型漂移。

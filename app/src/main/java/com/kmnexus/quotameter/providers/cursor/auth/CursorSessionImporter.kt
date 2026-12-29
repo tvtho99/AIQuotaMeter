@@ -26,7 +26,9 @@ class CursorSessionImporter(
         cookieJson: String,
         account: ProviderAccount,
     ): Result<ValidatedSessionImport> {
-        val usageResult = usageClient.fetchUsage(cookieJson)
+        val normalizedCookie = normalizeCursorSessionCookie(cookieJson)
+            ?: return Result.failure(RuntimeException("error_auth_required"))
+        val usageResult = usageClient.fetchUsage(normalizedCookie)
 
         return when (usageResult) {
             is CursorUsageClient.Result.Failure ->
@@ -34,7 +36,7 @@ class CursorSessionImporter(
 
             is CursorUsageClient.Result.Success -> {
                 val now = clock.instant()
-                val payload = CursorSessionPayload(cookieJson)
+                val payload = CursorSessionPayload(normalizedCookie)
                 val jsonBytes = json.encodeToString(
                     CursorSessionPayload.serializer(),
                     payload,
@@ -86,5 +88,45 @@ class CursorSessionImporter(
 
     private companion object {
         val CURSOR_PROVIDER_ID = ProviderId("cursor")
+    }
+}
+
+private const val MAX_CURSOR_COOKIE_LENGTH = 16 * 1024
+private const val COOKIE_HEADER_PREFIX = "cookie:"
+private val CURSOR_COOKIE_HEADER_REGEX = Regex("WorkosCursorSessionToken=([^;\\s]+)", RegexOption.IGNORE_CASE)
+private val WHITESPACE_REGEX = Regex("\\s")
+
+internal fun normalizeCursorSessionCookie(raw: String): String? {
+    val trimmed = raw.trim()
+    val unwrapped = if (trimmed.startsWith(COOKIE_HEADER_PREFIX, ignoreCase = true)) {
+        trimmed.substring(COOKIE_HEADER_PREFIX.length).trim()
+    } else {
+        trimmed
+    }
+    val extracted = CURSOR_COOKIE_HEADER_REGEX.find(unwrapped)?.groupValues?.getOrNull(1) ?: unwrapped
+    val token = stripMatchingQuotes(extracted)
+    val invalid = trimmed.isEmpty() ||
+        trimmed.length > MAX_CURSOR_COOKIE_LENGTH ||
+        token.isEmpty() ||
+        WHITESPACE_REGEX.containsMatchIn(token)
+    return if (invalid) {
+        null
+    } else {
+        val separator = token.indexOf("::")
+        if (separator > 0) {
+            "${token.substring(0, separator)}%3A%3A${token.substring(separator + 2)}"
+        } else {
+            token
+        }
+    }
+}
+
+private fun stripMatchingQuotes(value: String): String {
+    val doubleQuoted = value.startsWith('"') && value.endsWith('"')
+    val singleQuoted = value.startsWith('\'') && value.endsWith('\'')
+    return if (value.length >= 2 && (doubleQuoted || singleQuoted)) {
+        value.substring(1, value.length - 1).trim()
+    } else {
+        value
     }
 }

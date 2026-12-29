@@ -433,6 +433,7 @@
     <string name="notification_app_update_body_format">Version %1$s is available. Tap to view.</string>
     <string name="auth_oauth_denied">Authorization was denied. Please try again and approve access in your browser.</string>
     <string name="auth_oauth_timeout">Browser sign-in timed out. Tap “Re-open browser” to try again.</string>
+    <string name="auth_oauth_code_missing">Sign-in did not return an authorization code. Please try again.</string>
     <string name="auth_antigravity_verification_required">Google requires account verification. Open Antigravity, complete verification for this account, then try again.</string>
     <string name="auth_copy_login_link">Copy login link</string>
     <string name="auth_login_link_copied">Login link copied to clipboard.</string>

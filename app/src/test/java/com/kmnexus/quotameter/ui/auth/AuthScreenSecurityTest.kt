@@ -77,6 +77,26 @@ class AuthScreenSecurityTest {
         )
     }
 
+    @Test
+    fun `mapSafeAuthErrorMessage maps oauth_code_missing across locales`() {
+        val enContext = localizedContext(Locale.US)
+        val viContext = localizedContext(Locale.forLanguageTag("vi"))
+        val zhContext = localizedContext(Locale.SIMPLIFIED_CHINESE)
+
+        assertEquals(
+            "Sign-in did not return an authorization code. Please try again.",
+            mapSafeAuthErrorMessage(enContext, "oauth_code_missing", R.string.auth_verification_failed, "Antigravity"),
+        )
+        assertEquals(
+            "Đăng nhập không trả về mã ủy quyền. Vui lòng thử lại.",
+            mapSafeAuthErrorMessage(viContext, "oauth_code_missing", R.string.auth_verification_failed, "Antigravity"),
+        )
+        assertEquals(
+            "登录未返回授权码，请重试。",
+            mapSafeAuthErrorMessage(zhContext, "oauth_code_missing", R.string.auth_verification_failed, "Antigravity"),
+        )
+    }
+
     private fun localizedContext(locale: Locale): Context {
         val config = Configuration(baseContext.resources.configuration).apply {
             setLocale(locale)

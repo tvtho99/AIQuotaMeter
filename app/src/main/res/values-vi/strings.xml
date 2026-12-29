@@ -433,6 +433,7 @@
     <string name="notification_app_update_body_format">Đã có phiên bản %1$s. Chạm để xem.</string>
     <string name="auth_oauth_denied">Ủy quyền bị từ chối. Vui lòng thử lại và chấp thuận truy cập trong trình duyệt.</string>
     <string name="auth_oauth_timeout">Hết thời gian chờ đăng nhập trình duyệt. Chạm “Mở lại trình duyệt” để thử lại.</string>
+    <string name="auth_oauth_code_missing">Đăng nhập không trả về mã ủy quyền. Vui lòng thử lại.</string>
     <string name="auth_antigravity_verification_required">Google yêu cầu xác minh tài khoản này. Hãy mở Antigravity để hoàn tất xác minh rồi thử lại.</string>
     <string name="auth_copy_login_link">Sao chép liên kết đăng nhập</string>
     <string name="auth_login_link_copied">Đã sao chép liên kết đăng nhập.</string>

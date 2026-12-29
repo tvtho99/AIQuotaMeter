@@ -46,6 +46,7 @@ private val SAFE_AUTH_ERROR_RESOURCES = mapOf(
     "oauth_state_mismatch" to R.string.auth_callback_state_mismatch,
     "OAuth state mismatch" to R.string.auth_callback_state_mismatch,
     "oauth_denied" to R.string.auth_oauth_denied,
+    "oauth_code_missing" to R.string.auth_oauth_code_missing,
     "oauth_loopback_timeout" to R.string.auth_oauth_timeout,
     "oauth_loopback_failed" to R.string.auth_error_unexpected,
     "oauth_loopback_not_started" to R.string.auth_error_unexpected,

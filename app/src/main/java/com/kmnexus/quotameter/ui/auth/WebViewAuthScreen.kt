@@ -113,6 +113,7 @@ sealed interface WebViewAuthConfig {
         val regions: List<LoginRegion> = emptyList(),
         val autoCapture: Boolean = true,
         val cookiePaths: List<String> = emptyList(),
+        val extraCookieUrls: List<String> = emptyList(),
         val localStorageTokenKey: String? = null,
         val injectOnLoadJs: String? = null,
         val tipResId: Int? = null,
@@ -299,12 +300,8 @@ private fun WebViewAuthContent(
         is WebViewAuthConfig.Cookie -> CookieAuthBody(
             modifier = modifier,
             config = config,
-            isVerifying = session.isVerifying,
-            errorMessage = session.errorMessage,
+            session = session,
             onCredential = callbacks.onSubmit,
-            onError = { session.errorMessage = it },
-            onClearAction = { session.clearSession = it },
-            onConfirmAction = { session.confirmLogin = it },
         )
         is WebViewAuthConfig.OAuthIntercept -> OAuthInterceptBody(
             modifier = modifier,
@@ -333,6 +330,8 @@ private fun bindInterceptWebView(
     session.activeWebView = webView
     session.webViewReload = {
         if (session.activeWebView === webView && webView.isAttachedToWindow) {
+            session.errorMessage = null
+            (webView.webViewClient as? RedirectInterceptClient)?.resetHandled()
             webView.loadUrl(config.authorizationUrl)
         }
     }
@@ -432,146 +431,207 @@ private fun AuthActionIcon(iconResId: Int, contentDescriptionResId: Int, onClick
 @Composable
 private fun CookieAuthBody(
     config: WebViewAuthConfig.Cookie,
-    isVerifying: Boolean,
-    errorMessage: String?,
+    session: WebViewAuthSessionState,
     onCredential: (String, String?) -> Unit,
-    onError: (String) -> Unit,
-    onClearAction: (() -> Unit) -> Unit,
-    onConfirmAction: (() -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var selectedRegion by remember {
-        mutableStateOf(config.regions.firstOrNull())
-    }
+    val context = LocalContext.current
+    var selectedRegion by remember { mutableStateOf(config.regions.firstOrNull()) }
     val loginUrl = selectedRegion?.loginUrl ?: config.loginUrl
     val cookieDomain = selectedRegion?.cookieDomain ?: config.cookieDomain
-    val noSession = stringResource(R.string.auth_cookie_no_session)
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var releaseFlagRef by remember { mutableStateOf<WebViewReleaseFlag?>(null) }
-    DisposableEffect(loginUrl) {
-        onDispose {
-            releaseFlagRef?.released = true
-            releaseFlagRef = null
-            webViewRef = null
-        }
+    val cookieUrls = remember(cookieDomain, config.cookiePaths, config.extraCookieUrls) {
+        ((config.cookiePaths + "").map { path -> "https://$cookieDomain$path" } + config.extraCookieUrls).distinct()
     }
+    val noSession = stringResource(R.string.auth_cookie_no_session)
+    val target = remember(config, loginUrl, cookieDomain, cookieUrls, noSession) {
+        CookieAuthTarget(config, loginUrl, cookieDomain, cookieUrls, noSession)
+    }
+    val webViewHolder = remember { CookieWebViewHolder() }
+    DisposableEffect(loginUrl) { onDispose { webViewHolder.release() } }
 
-    LaunchedEffect(loginUrl, cookieDomain) {
-        onClearAction {
-            val view = webViewRef
-            val flag = releaseFlagRef
-            val isReleased = { view == null || flag == null || flag.released || webViewRef !== view }
-            clearWebViewSession(webView = view, isWebViewReleased = isReleased) {
-                if (!isReleased()) {
-                    view?.loadUrl(loginUrl)
-                }
-            }
-        }
-        onConfirmAction {
-            CookieManager.getInstance().flush()
-            fun captureCookie() {
-                val value = (config.cookiePaths + "").firstNotNullOfOrNull { path ->
-                    readTargetCookie("https://$cookieDomain$path", config.targetCookieNames)
-                }
-                if (value != null) onCredential(value, null) else onError(noSession)
-            }
-            val view = webViewRef
-            val storageKey = config.localStorageTokenKey
-            if (storageKey != null && view != null &&
-                BrowserSessionToken.isTrustedUrl(view.url, cookieDomain)
-            ) {
-                val origin = JSONObject.quote("https://$cookieDomain")
-                val key = JSONObject.quote(storageKey)
-                view.evaluateJavascript(
-                    """(() => { try {
-                        if (location.origin !== $origin) return null;
-                        return localStorage.getItem($key);
-                    } catch (_) { return null; } })()""".trimIndent(),
-                ) { result ->
-                    if (webViewRef !== view || !BrowserSessionToken.isTrustedUrl(view.url, cookieDomain)) {
-                        onError(noSession)
-                    } else {
-                        val token = BrowserSessionToken.fromJavascript(result)
-                        if (token != null) onCredential(token, null) else captureCookie()
-                    }
-                }
-            } else {
-                captureCookie()
-            }
-        }
+    LaunchedEffect(target) {
+        bindCookieWebViewActions(target, webViewHolder, session, onCredential)
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (config.regions.isNotEmpty()) {
-            Text(
-                text = stringResource(R.string.auth_select_region),
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xs),
+            CookieRegionSelector(
+                regions = config.regions,
+                selectedRegion = selectedRegion,
+                onSelect = { selectedRegion = it },
             )
-            config.regions.forEach { region ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .selectable(
-                            selected = selectedRegion == region,
-                            onClick = { selectedRegion = region },
-                        )
-                        .padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = selectedRegion == region, onClick = { selectedRegion = region })
-                    Text(region.label, modifier = Modifier.padding(start = QuotaMeterSpacing.sm))
-                }
-            }
         }
-
         Text(
             text = stringResource(R.string.auth_cookie_instruction),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.sm),
         )
+        CookieAuthWebViewBox(
+            target = target,
+            isVerifying = session.isVerifying,
+            holder = webViewHolder,
+            onCredential = onCredential,
+            onFailure = { failure -> session.errorMessage = formatAuthFlowFailure(context, failure) },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+        session.errorMessage?.takeIf { it.isNotEmpty() }?.let { ErrorLine(it) }
+    }
+}
 
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            key(loginUrl) {
-                val releaseFlag = remember { WebViewReleaseFlag() }
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        releaseFlag.released = false
-                        WebView(ctx).apply {
-                            configureAuthWebView(this, useSoftwareLayer = true)
-                            webViewClient = CookieCaptureClient(
-                                cookieUrl = if (config.autoCapture) "https://$cookieDomain" else null,
-                                trustedCookieDomain = cookieDomain,
-                                targetCookieNames = config.targetCookieNames,
-                                onLoadJs = config.injectOnLoadJs,
-                                onCookie = { onCredential(it, null) },
-                                allowedHostSuffixes = config.allowedHostSuffixes,
-                            )
-                            webViewRef = this
-                            releaseFlagRef = releaseFlag
-                            clearWebViewSession(
-                                webView = this,
-                                isWebViewReleased = { releaseFlag.released },
-                            ) {
-                                if (!releaseFlag.released) loadUrl(loginUrl)
-                            }
-                        }
-                    },
-                    onRelease = { view ->
-                        if (webViewRef === view) {
-                            webViewRef = null
-                            releaseFlagRef = null
-                        }
-                        releaseAuthWebView(view, releaseFlag)
-                    },
-                )
-            }
-            if (isVerifying) VerifyingOverlay()
+private data class CookieAuthTarget(
+    val config: WebViewAuthConfig.Cookie,
+    val loginUrl: String,
+    val cookieDomain: String,
+    val cookieUrls: List<String>,
+    val noSession: String,
+)
+
+private class CookieWebViewHolder {
+    var webView: WebView? = null
+    var releaseFlag: WebViewReleaseFlag? = null
+
+    fun isAttachedAndAlive(): Boolean {
+        val view = webView
+        val flag = releaseFlag
+        return view != null && flag != null && !flag.released && view.isAttachedToWindow
+    }
+
+    fun isReleased(view: WebView?): Boolean =
+        view == null || releaseFlag?.released != false || webView !== view
+
+    fun release() {
+        releaseFlag?.released = true
+        releaseFlag = null
+        webView = null
+    }
+}
+
+private fun bindCookieWebViewActions(
+    target: CookieAuthTarget,
+    holder: CookieWebViewHolder,
+    session: WebViewAuthSessionState,
+    onCredential: (String, String?) -> Unit,
+) {
+    session.webViewReload = {
+        if (holder.isAttachedAndAlive()) {
+            session.errorMessage = null
+            holder.webView?.loadUrl(target.loginUrl)
         }
+    }
+    session.clearSession = {
+        val view = holder.webView
+        clearWebViewSession(webView = view, isWebViewReleased = { holder.isReleased(view) }) {
+            if (!holder.isReleased(view)) view?.loadUrl(target.loginUrl)
+        }
+    }
+    session.confirmLogin = {
+        CookieManager.getInstance().flush()
+        confirmCookieOrLocalStorage(target, holder, session, onCredential)
+    }
+}
 
-        errorMessage?.let { ErrorLine(it) }
+private fun confirmCookieOrLocalStorage(
+    target: CookieAuthTarget,
+    holder: CookieWebViewHolder,
+    session: WebViewAuthSessionState,
+    onCredential: (String, String?) -> Unit,
+) {
+    fun captureCookie() {
+        val value = target.cookieUrls.firstNotNullOfOrNull { url ->
+            readTargetCookie(url, target.config.targetCookieNames)
+        }
+        if (value != null) onCredential(value, null) else session.errorMessage = target.noSession
+    }
+    val view = holder.webView
+    val storageKey = target.config.localStorageTokenKey
+    if (storageKey != null && view != null && BrowserSessionToken.isTrustedUrl(view.url, target.cookieDomain)) {
+        val origin = JSONObject.quote("https://${target.cookieDomain}")
+        val key = JSONObject.quote(storageKey)
+        view.evaluateJavascript(
+            """(() => { try {
+                if (location.origin !== $origin) return null;
+                return localStorage.getItem($key);
+            } catch (_) { return null; } })()""".trimIndent(),
+        ) { result ->
+            if (holder.webView !== view || !BrowserSessionToken.isTrustedUrl(view.url, target.cookieDomain)) {
+                session.errorMessage = target.noSession
+            } else {
+                val token = BrowserSessionToken.fromJavascript(result)
+                if (token != null) onCredential(token, null) else captureCookie()
+            }
+        }
+    } else {
+        captureCookie()
+    }
+}
+
+@Composable
+private fun CookieRegionSelector(
+    regions: List<WebViewAuthConfig.LoginRegion>,
+    selectedRegion: WebViewAuthConfig.LoginRegion?,
+    onSelect: (WebViewAuthConfig.LoginRegion) -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.auth_select_region),
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xs),
+    )
+    regions.forEach { region ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectable(selected = selectedRegion == region, onClick = { onSelect(region) })
+                .padding(horizontal = QuotaMeterSpacing.xl, vertical = QuotaMeterSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = selectedRegion == region, onClick = { onSelect(region) })
+            Text(region.label, modifier = Modifier.padding(start = QuotaMeterSpacing.sm))
+        }
+    }
+}
+
+@Composable
+private fun CookieAuthWebViewBox(
+    target: CookieAuthTarget,
+    isVerifying: Boolean,
+    holder: CookieWebViewHolder,
+    onCredential: (String, String?) -> Unit,
+    onFailure: (AuthFlowFailure) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        key(target.loginUrl) {
+            val releaseFlag = remember { WebViewReleaseFlag() }
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    releaseFlag.released = false
+                    WebView(ctx).apply {
+                        configureAuthWebView(this, useSoftwareLayer = true)
+                        webViewClient = CookieCaptureClient(
+                            cookieUrls = if (target.config.autoCapture) target.cookieUrls else emptyList(),
+                            trustedCookieDomain = target.cookieDomain,
+                            targetCookieNames = target.config.targetCookieNames,
+                            onLoadJs = target.config.injectOnLoadJs,
+                            onCookie = { onCredential(it, null) },
+                            onFailure = onFailure,
+                            allowedHostSuffixes = target.config.allowedHostSuffixes,
+                        )
+                        holder.webView = this
+                        holder.releaseFlag = releaseFlag
+                        clearWebViewSession(webView = this, isWebViewReleased = { releaseFlag.released }) {
+                            if (!releaseFlag.released) loadUrl(target.loginUrl)
+                        }
+                    }
+                },
+                onRelease = { view ->
+                    if (holder.webView === view) holder.release()
+                    releaseAuthWebView(view, releaseFlag)
+                },
+            )
+        }
+        if (isVerifying) VerifyingOverlay()
     }
 }
 
@@ -1100,11 +1160,12 @@ private fun configureAuthWebView(webView: WebView, useSoftwareLayer: Boolean) {
 }
 
 private class CookieCaptureClient(
-    private val cookieUrl: String?,
+    private val cookieUrls: List<String>,
     private val trustedCookieDomain: String,
     private val targetCookieNames: List<String>,
     private val onLoadJs: String?,
     private val onCookie: (String) -> Unit,
+    private val onFailure: (AuthFlowFailure) -> Unit,
     private val allowedHostSuffixes: Set<String> = emptySet(),
 ) : WebViewClient() {
     private var hasInjectedOnLoadJs = false
@@ -1129,9 +1190,15 @@ private class CookieCaptureClient(
         tryExtract()
     }
 
+    override fun onReceivedError(view: WebView?, request: WebResourceRequest, error: WebResourceError) {
+        if (!request.isForMainFrame) return
+        onFailure(AuthFlowFailure.PageLoadFailed(error.errorCode))
+    }
+
     private fun tryExtract() {
-        val target = cookieUrl ?: return
-        val value = readTargetCookie(target, targetCookieNames) ?: return
+        val value = cookieUrls.firstNotNullOfOrNull { target ->
+            readTargetCookie(target, targetCookieNames)
+        } ?: return
         CookieManager.getInstance().flush()
         onCookie(value)
     }
@@ -1264,6 +1331,10 @@ private class RedirectInterceptClient(
     private val allowedHostSuffixes: Set<String> = emptySet(),
 ) : WebViewClient() {
     private var handled = false
+
+    fun resetHandled() {
+        handled = false
+    }
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
         val url = request?.url?.toString() ?: return true
