@@ -35,6 +35,17 @@ data class WidgetField(
     val limitWindowSeconds: Int? = null,
 )
 
+data class WidgetAccountRow(
+    val status: WidgetQuotaStatus,
+    val providerName: String,
+    val providerId: String,
+    val localAccountId: String,
+    val accountName: String?,
+    val tone: WidgetQuotaTone,
+    val field: WidgetField?,
+    @get:androidx.annotation.DrawableRes val providerIconRes: Int? = null,
+)
+
 data class WidgetQuotaState(
     val status: WidgetQuotaStatus,
     val providerName: String,
@@ -47,4 +58,8 @@ data class WidgetQuotaState(
     val isUnconfigured: Boolean = false,
     val hasAccounts: Boolean = true,
     @get:androidx.annotation.DrawableRes val providerIconRes: Int? = null,
-)
+    val accounts: List<WidgetAccountRow> = emptyList(),
+) {
+    val isMultiAccount: Boolean
+        get() = accounts.size > 1
+}

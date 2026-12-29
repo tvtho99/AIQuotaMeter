@@ -12,6 +12,8 @@ class WidgetProviderMetadataTest {
 
         assertEquals("180dp", provider.androidAttribute("minWidth"))
         assertEquals("40dp", provider.androidAttribute("minHeight"))
+        assertEquals("540dp", provider.androidAttribute("maxResizeWidth"))
+        assertEquals("520dp", provider.androidAttribute("maxResizeHeight"))
         assertEquals("horizontal|vertical", provider.androidAttribute("resizeMode"))
         assertEquals("3", provider.androidAttribute("targetCellWidth"))
         assertEquals("1", provider.androidAttribute("targetCellHeight"))

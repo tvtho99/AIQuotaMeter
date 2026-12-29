@@ -97,6 +97,17 @@ class WidgetPreviewActivity : ComponentActivity() {
                 clickTarget = WidgetClickTarget.Home, fields = emptyList(),
                 isUnconfigured = true, hasAccounts = true, providerIconRes = null,
             ))
+            "multi" -> Spec(WidgetLayoutVariant.FourByTwo, 340, 320, WidgetQuotaState(
+                status = WidgetQuotaStatus.Fresh, providerName = "Codex", providerId = "codex",
+                localAccountId = "acc-1", accountName = "Main Codex", tone = WidgetQuotaTone.Success,
+                clickTarget = WidgetClickTarget.Home, fields = listOf(pct("five_hour", 87, WidgetQuotaTone.Success)),
+                isUnconfigured = false, hasAccounts = true, providerIconRes = codexIcon,
+                accounts = listOf(
+                    WidgetAccountRow(WidgetQuotaStatus.Fresh, "Codex", "codex", "acc-1", "Main Codex", WidgetQuotaTone.Success, pct("five_hour", 87, WidgetQuotaTone.Success), codexIcon),
+                    WidgetAccountRow(WidgetQuotaStatus.Fresh, "DeepSeek", "deepseek", "acc-2", "DeepSeek API", WidgetQuotaTone.Warning, balance, ProviderRegistry.iconFor(ProviderId("deepseek"))),
+                    WidgetAccountRow(WidgetQuotaStatus.Fresh, "Claude", "claude", "acc-3", "Claude Work", WidgetQuotaTone.Danger, pct("five_hour", 9, WidgetQuotaTone.Danger), ProviderRegistry.iconFor(ProviderId("claude"))),
+                ),
+            ))
             else -> Spec(WidgetLayoutVariant.FourByTwo, 340, 210, data(listOf(
                 pct("five_hour", 87, WidgetQuotaTone.Success), pct("weekly", 42, WidgetQuotaTone.Warning),
                 pct("monthly", 71, WidgetQuotaTone.Success), balance,

@@ -1,20 +1,54 @@
 package com.kmnexus.quotameter.widget
 
 const val WIDGET_MAX_FIELDS = 4
+const val WIDGET_MAX_ACCOUNTS = 6
+
+data class WidgetAccountSelection(
+    val providerId: String,
+    val localAccountId: String,
+)
 
 data class WidgetQuotaConfiguration(
-    val providerId: String? = null,
-    val localAccountId: String? = null,
+    val selectedAccounts: List<WidgetAccountSelection> = emptyList(),
     val selectedWindowIds: List<String> = emptyList(),
 ) {
+    constructor(
+        providerId: String?,
+        localAccountId: String?,
+        selectedWindowIds: List<String> = emptyList(),
+    ) : this(
+        selectedAccounts = if (!providerId.isNullOrBlank() && !localAccountId.isNullOrBlank()) {
+            listOf(WidgetAccountSelection(providerId, localAccountId))
+        } else {
+            emptyList()
+        },
+        selectedWindowIds = selectedWindowIds,
+    )
+
+    val providerId: String?
+        get() = selectedAccounts.singleOrNull()?.providerId
+
+    val localAccountId: String?
+        get() = selectedAccounts.singleOrNull()?.localAccountId
+
     val hasAccountOverride: Boolean
-        get() = !providerId.isNullOrBlank() && !localAccountId.isNullOrBlank()
+        get() = selectedAccounts.isNotEmpty()
+
+    val isMultiAccount: Boolean
+        get() = selectedAccounts.size > 1
 
     val isDefault: Boolean
-        get() = providerId.isNullOrBlank() && localAccountId.isNullOrBlank() && selectedWindowIds.isEmpty()
+        get() = selectedAccounts.isEmpty() && selectedWindowIds.isEmpty()
 
     fun accountMatches(providerId: String, localAccountId: String): Boolean =
-        this.providerId == providerId && this.localAccountId == localAccountId
+        selectedAccounts.any { it.providerId == providerId && it.localAccountId == localAccountId }
+
+    fun withoutAccount(providerId: String, localAccountId: String): WidgetQuotaConfiguration =
+        copy(
+            selectedAccounts = selectedAccounts.filterNot {
+                it.providerId == providerId && it.localAccountId == localAccountId
+            },
+        )
 }
 
 internal enum class WidgetConfigurationSection {

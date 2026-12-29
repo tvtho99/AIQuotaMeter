@@ -52,7 +52,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 class QuotaMeterWidget : GlanceAppWidget() {
-    override val sizeMode: SizeMode = SizeMode.Responsive(WidgetLayoutVariant.referenceSizes)
+    override val sizeMode: SizeMode = SizeMode.Responsive(WidgetLayoutVariant.allResponsiveSizes)
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -98,6 +98,7 @@ internal fun QuotaMeterWidgetContent(
         ) {
             when {
                 state.isUnconfigured -> UnconfiguredWidgetContent(context, state)
+                state.isMultiAccount -> MultiAccountWidgetContent(context, state, widgetSize)
                 else -> when (layoutVariant) {
                     WidgetLayoutVariant.ThreeByOne -> ThreeByOneContent(context, state)
                     WidgetLayoutVariant.FourByOne -> FourByOneContent(context, state)
@@ -111,6 +112,164 @@ internal fun QuotaMeterWidgetContent(
 
 private fun WidgetQuotaState.displayedFields(variant: WidgetLayoutVariant): List<WidgetField> =
     fields.take(variant.fieldCapacity)
+
+@Composable
+private fun MultiAccountWidgetContent(
+    context: Context,
+    state: WidgetQuotaState,
+    widgetSize: DpSize,
+) {
+    val spec = MultiAccountLayoutSpec.fromSize(widgetSize)
+    val visibleRows = state.accounts.take(spec.maxVisibleRows)
+    val hiddenCount = spec.hiddenAccountCount(state.accounts.size)
+
+    Column(
+        modifier = GlanceModifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.Vertical.CenterVertically,
+    ) {
+        visibleRows.forEachIndexed { index, row ->
+            if (index > 0) {
+                Box(
+                    modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 6.dp),
+                ) {
+                    Box(
+                        modifier = GlanceModifier.fillMaxWidth().height(1.dp).background(WidgetDividerSoftProvider),
+                    ) {}
+                }
+            }
+            MultiAccountRow(
+                context = context,
+                row = row,
+                showResetTime = spec.showResetTime,
+                overflowBadge = if (spec.maxVisibleRows == 1 && hiddenCount > 0) {
+                    context.getString(R.string.widget_multi_account_more_format, hiddenCount)
+                } else {
+                    null
+                },
+                modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
+            )
+        }
+        if (spec.maxVisibleRows > 1 && hiddenCount > 0) {
+            Box(
+                modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Text(
+                    text = context.getString(R.string.widget_multi_account_more_format, hiddenCount),
+                    style = TextStyle(
+                        color = WidgetMutedTextProvider,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiAccountRow(
+    context: Context,
+    row: WidgetAccountRow,
+    showResetTime: Boolean,
+    overflowBadge: String?,
+    modifier: GlanceModifier,
+) {
+    val statusGlow = WidgetStatusGlowRenderer.render(context, row.tone)
+    val field = row.field
+    val statusText = context.getString(statusLabelResId(row.status, row.tone))
+    val resetText = if (showResetTime) field?.compactResetTime(context) else null
+    val subtitle = if (resetText != null) {
+        context.getString(R.string.widget_provider_status_line_format, statusText, resetText)
+    } else {
+        statusText
+    }
+    Row(
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.Vertical.CenterVertically,
+    ) {
+        Image(
+            provider = ImageProvider(statusGlow),
+            contentDescription = null,
+            modifier = GlanceModifier.width(7.dp).height(30.dp),
+            contentScale = ContentScale.FillBounds,
+        )
+        Spacer(GlanceModifier.width(6.dp))
+        row.providerIconRes?.let { iconRes ->
+            Image(
+                provider = ImageProvider(iconRes),
+                contentDescription = null,
+                modifier = GlanceModifier.width(16.dp).height(16.dp),
+                colorFilter = ColorFilter.tint(WidgetTextProvider),
+            )
+            Spacer(GlanceModifier.width(6.dp))
+        }
+        MultiAccountRowText(
+            title = row.accountName ?: row.providerName,
+            subtitle = subtitle,
+            tone = row.tone,
+            modifier = GlanceModifier.defaultWeight(),
+        )
+        Spacer(GlanceModifier.width(6.dp))
+        MultiAccountRowValue(context, field, row.tone, overflowBadge)
+    }
+}
+
+@Composable
+private fun MultiAccountRowText(
+    title: String,
+    subtitle: String,
+    tone: WidgetQuotaTone,
+    modifier: GlanceModifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = title,
+            style = TextStyle(color = WidgetTextProvider, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+            maxLines = 1,
+        )
+        Text(
+            text = subtitle,
+            style = TextStyle(
+                color = tone.statusAccentProvider(),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MultiAccountRowValue(
+    context: Context,
+    field: WidgetField?,
+    rowTone: WidgetQuotaTone,
+    overflowBadge: String?,
+) {
+    Text(
+        text = field?.valueText(context) ?: context.getString(R.string.widget_percent_unavailable),
+        style = TextStyle(
+            color = (field?.tone ?: rowTone).percentProvider(),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        ),
+        maxLines = 1,
+    )
+    if (overflowBadge != null) {
+        Spacer(GlanceModifier.width(6.dp))
+        Text(
+            text = overflowBadge,
+            style = TextStyle(
+                color = WidgetMutedTextProvider,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            maxLines = 1,
+        )
+    }
+}
 
 @Composable
 private fun ThreeByOneContent(context: Context, state: WidgetQuotaState) {
@@ -512,6 +671,9 @@ private fun WidgetQuotaState.launchIntent(context: Context): Intent =
     }
 
 internal fun WidgetQuotaState.statusLabelResId(): Int =
+    statusLabelResId(status, tone)
+
+internal fun statusLabelResId(status: WidgetQuotaStatus, tone: WidgetQuotaTone): Int =
     when (status) {
         WidgetQuotaStatus.NoAccount -> R.string.widget_connect_codex
         WidgetQuotaStatus.Fresh -> when (tone) {

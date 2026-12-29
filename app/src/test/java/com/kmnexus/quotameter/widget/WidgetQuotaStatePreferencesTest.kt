@@ -1,11 +1,11 @@
 package com.kmnexus.quotameter.widget
 
 import androidx.datastore.preferences.core.mutablePreferencesOf
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.Instant
 
 class WidgetQuotaStatePreferencesTest {
     @Test
@@ -32,8 +32,6 @@ class WidgetQuotaStatePreferencesTest {
         assertEquals(2, restored.fields.size)
         assertEquals("five_hour", restored.fields[0].windowId)
         assertEquals(87, restored.fields[0].percent)
-        // The widget renders from these preferences, so the window duration must survive the round
-        // trip or duration-based labels regress on the home-screen surface.
         assertEquals(604800, restored.fields[0].limitWindowSeconds)
         assertEquals(Instant.parse("2026-06-02T14:30:00Z"), restored.fields[0].resetAt)
         assertTrue(restored.fields[1].isBalance)
@@ -64,8 +62,6 @@ class WidgetQuotaStatePreferencesTest {
 
     @Test
     fun `empty preferences default to the unconfigured guide state`() {
-        // A freshly-placed widget has no persisted state. It must render the same unconfigured guide
-        // card the app writes once it computes state, not a half-configured data layout.
         val restored = mutablePreferencesOf().toWidgetQuotaState()
 
         assertTrue(restored.isUnconfigured)
@@ -109,5 +105,139 @@ class WidgetQuotaStatePreferencesTest {
         assertTrue(restored.isUnconfigured)
         assertTrue(restored.fields.isEmpty())
         assertTrue(prefs.toWidgetQuotaConfiguration().selectedWindowIds.isEmpty())
+    }
+
+    @Test
+    fun `old single-account preference keys decode into new configuration format`() {
+        val prefs = mutablePreferencesOf(
+            WidgetQuotaPreferenceKeys.configProviderId to "codex",
+            WidgetQuotaPreferenceKeys.configLocalAccountId to "legacy-acc",
+            WidgetQuotaPreferenceKeys.configWindowIds to "five_hour\nweekly",
+        )
+        val restored = prefs.toWidgetQuotaConfiguration()
+
+        assertEquals(listOf(WidgetAccountSelection("codex", "legacy-acc")), restored.selectedAccounts)
+        assertEquals("codex", restored.providerId)
+        assertEquals("legacy-acc", restored.localAccountId)
+        assertEquals(listOf("five_hour", "weekly"), restored.selectedWindowIds)
+    }
+
+    @Test
+    fun `multi-account configuration and state round trip without storing resource ids`() {
+        val config = WidgetQuotaConfiguration(
+            selectedAccounts = listOf(
+                WidgetAccountSelection("codex", "acc-1"),
+                WidgetAccountSelection("deepseek", "acc-2"),
+            ),
+            selectedWindowIds = listOf("five_hour", "balance"),
+        )
+        val state = sampleMultiAccountState()
+        val prefs = mutablePreferencesOf().apply {
+            writeWidgetQuotaConfiguration(config)
+            writeWidgetQuotaState(state)
+        }
+        val restoredConfig = prefs.toWidgetQuotaConfiguration()
+        val restoredState = prefs.toWidgetQuotaState()
+
+        assertEquals(config.selectedAccounts, restoredConfig.selectedAccounts)
+        assertTrue(restoredConfig.isMultiAccount)
+        assertEquals(2, restoredState.accounts.size)
+        assertTrue(restoredState.isMultiAccount)
+        assertEquals("acc-1", restoredState.accounts[0].localAccountId)
+        assertEquals(80, restoredState.accounts[0].field?.percent)
+        assertEquals(18_000, restoredState.accounts[0].field?.limitWindowSeconds)
+        assertEquals("acc-2", restoredState.accounts[1].localAccountId)
+        assertEquals("4.50", restoredState.accounts[1].field?.balanceAmount)
+        assertTrue(restoredState.accounts[0].providerIconRes != null)
+        assertTrue(restoredState.accounts[1].providerIconRes != null)
+        assertFalse(prefs.asMap().keys.any { it.name.contains("icon_res") })
+    }
+
+    @Test
+    fun `deleting one of several accounts keeps the others`() {
+        val config = WidgetQuotaConfiguration(
+            selectedAccounts = listOf(
+                WidgetAccountSelection("codex", "acc-1"),
+                WidgetAccountSelection("deepseek", "acc-2"),
+                WidgetAccountSelection("codex", "acc-3"),
+            ),
+            selectedWindowIds = listOf("five_hour"),
+        )
+        val state = WidgetQuotaState(
+            status = WidgetQuotaStatus.Fresh,
+            providerName = "Codex",
+            providerId = "codex",
+            localAccountId = "acc-1",
+            accountName = "One",
+            tone = WidgetQuotaTone.Success,
+            clickTarget = WidgetClickTarget.Home,
+            isUnconfigured = false,
+            hasAccounts = true,
+            accounts = listOf(
+                WidgetAccountRow(
+                    WidgetQuotaStatus.Fresh, "Codex", "codex", "acc-1", "One", WidgetQuotaTone.Success, null,
+                ),
+                WidgetAccountRow(
+                    WidgetQuotaStatus.Fresh, "DeepSeek", "deepseek", "acc-2", "Two", WidgetQuotaTone.Warning, null,
+                ),
+                WidgetAccountRow(
+                    WidgetQuotaStatus.Fresh, "Codex", "codex", "acc-3", "Three", WidgetQuotaTone.Danger, null,
+                ),
+            ),
+        )
+        val prefs = mutablePreferencesOf().apply {
+            writeWidgetQuotaConfiguration(config)
+            writeWidgetQuotaState(state)
+        }
+
+        val changed = prefs.clearWidgetQuotaStateIfAccountMatches("deepseek", "acc-2")
+        assertTrue(changed)
+        val restoredConfig = prefs.toWidgetQuotaConfiguration()
+        val restoredState = prefs.toWidgetQuotaState()
+
+        assertEquals(
+            listOf(WidgetAccountSelection("codex", "acc-1"), WidgetAccountSelection("codex", "acc-3")),
+            restoredConfig.selectedAccounts,
+        )
+        assertEquals(listOf("acc-1", "acc-3"), restoredState.accounts.map { it.localAccountId })
+        assertFalse(restoredState.isUnconfigured)
+    }
+
+    private fun sampleMultiAccountState(): WidgetQuotaState {
+        val firstField = WidgetField(
+            windowId = "five_hour",
+            isBalance = false,
+            percent = 80,
+            balanceAmount = null,
+            balanceCurrency = null,
+            resetAt = Instant.parse("2026-06-02T14:30:00Z"),
+            tone = WidgetQuotaTone.Success,
+            limitWindowSeconds = 18_000,
+        )
+        return WidgetQuotaState(
+            status = WidgetQuotaStatus.Fresh,
+            providerName = "Codex",
+            providerId = "codex",
+            localAccountId = "acc-1",
+            accountName = "Main",
+            tone = WidgetQuotaTone.Success,
+            clickTarget = WidgetClickTarget.Home,
+            isUnconfigured = false,
+            hasAccounts = true,
+            accounts = listOf(
+                WidgetAccountRow(
+                    WidgetQuotaStatus.Fresh, "Codex", "codex", "acc-1", "Main", WidgetQuotaTone.Success, firstField,
+                ),
+                WidgetAccountRow(
+                    WidgetQuotaStatus.Fresh,
+                    "DeepSeek",
+                    "deepseek",
+                    "acc-2",
+                    "API",
+                    WidgetQuotaTone.Warning,
+                    WidgetField("balance", true, null, "4.50", "USD", null, WidgetQuotaTone.Warning),
+                ),
+            ),
+        )
     }
 }

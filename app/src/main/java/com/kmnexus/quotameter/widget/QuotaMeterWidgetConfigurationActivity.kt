@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,6 +26,41 @@ import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal suspend fun loadWidgetConfigurationResult(
+    logWarning: (String) -> Unit = { Log.w(TAG, it) },
+    loader: suspend () -> WidgetConfigurationScreenState,
+): WidgetConfigurationLoadResult =
+    suspendRunCatching {
+        WidgetConfigurationLoadResult.Loaded(loader())
+    }.getOrElse { error ->
+        logWarning("widget_config_load_failed:${error.javaClass.simpleName}")
+        WidgetConfigurationLoadResult.Error
+    }
+
+internal suspend fun persistAndRenderWidgetConfiguration(
+    persist: suspend () -> Unit,
+    render: suspend () -> Unit,
+    logWarning: (String) -> Unit = { Log.w(TAG, it) },
+): WidgetSaveOutcome {
+    val persisted = suspendRunCatching { persist() }
+        .onFailure { error ->
+            logWarning("widget_config_persist_failed:${error.javaClass.simpleName}")
+        }
+        .isSuccess
+    if (!persisted) return WidgetSaveOutcome.SaveFailed
+
+    val rendered = suspendRunCatching { render() }
+        .onFailure { error ->
+            logWarning("widget_config_render_failed:${error.javaClass.simpleName}")
+        }
+        .isSuccess
+    return if (rendered) {
+        WidgetSaveOutcome.SavedAndRendered
+    } else {
+        WidgetSaveOutcome.SavedRenderFailed
+    }
+}
 
 class QuotaMeterWidgetConfigurationActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -46,14 +82,10 @@ class QuotaMeterWidgetConfigurationActivity : ComponentActivity() {
             QuotaMeterTheme {
                 WidgetConfigurationRoute(
                     appWidgetId = appWidgetId,
-                    loadState = {
-                        loadConfigurationState(appWidgetId).also { loaded ->
-                            if (loaded == null) finish()
-                        }
-                    },
+                    loadState = { loadConfigurationState(appWidgetId) },
                     onCancel = { finish() },
-                    onSave = { account, windowIds, onFailure ->
-                        saveConfiguration(appWidgetId, account, windowIds, onFailure)
+                    onSave = { selectedAccounts, windowIds, onFailure ->
+                        saveConfiguration(appWidgetId, selectedAccounts, windowIds, onFailure)
                     },
                 )
             }
@@ -76,20 +108,35 @@ class QuotaMeterWidgetConfigurationActivity : ComponentActivity() {
             AppWidgetManager.INVALID_APPWIDGET_ID,
         ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
         val expectedProvider = ComponentName(this, QuotaMeterWidgetReceiver::class.java)
-        val matchesProvider = appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
-            AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)?.provider == expectedProvider
-        return appWidgetId.takeIf { validAction && matchesProvider }
+        val info = if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)
+        } else {
+            null
+        }
+        val rejection = when {
+            !validAction -> "widget_config_invalid_action"
+            appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID -> "widget_config_missing_id"
+            info == null -> "widget_config_missing_info"
+            info.provider != expectedProvider -> "widget_config_provider_mismatch"
+            else -> null
+        }
+        if (rejection != null) Log.w(TAG, rejection)
+        return appWidgetId.takeIf { rejection == null }
     }
 
     private fun configureDialogWindow() {
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window?.setDimAmount(WIDGET_CONFIG_DIM_AMOUNT)
         window?.decorView?.filterTouchesWhenObscured = true
-        window?.setHideOverlayWindows(true)
+        runCatching {
+            window?.setHideOverlayWindows(true)
+        }.onFailure { error ->
+            Log.w(TAG, "widget_config_hide_overlay_denied:${error.javaClass.simpleName}")
+        }
     }
 
-    private suspend fun loadConfigurationState(appWidgetId: Int): WidgetConfigurationScreenState? =
-        suspendRunCatching {
+    private suspend fun loadConfigurationState(appWidgetId: Int): WidgetConfigurationLoadResult =
+        loadWidgetConfigurationResult {
             withContext(Dispatchers.IO) {
                 val app = application as QuotaMeterApp
                 val glanceId = GlanceAppWidgetManager(this@QuotaMeterWidgetConfigurationActivity)
@@ -99,68 +146,100 @@ class QuotaMeterWidgetConfigurationActivity : ComponentActivity() {
                     definition = PreferencesGlanceStateDefinition,
                     glanceId = glanceId,
                 )
-                val configuration = preferences.toWidgetQuotaConfiguration()
-                val accounts = app.accountListUseCase.loadAccounts()
-                val selectableAccounts = accounts.accounts.filterNot { it.status == AccountStatus.Deleted }
-                val selectedAccount = selectableAccounts.firstOrNull {
-                    configuration.providerId == it.providerId.value &&
-                        configuration.localAccountId == it.localAccountId.value
-                } ?: selectableAccounts.firstOrNull { it.localAccountId == accounts.defaultAccountId }
-                    ?: selectableAccounts.firstOrNull()
-
-                val windowOptionsByAccount = selectableAccounts.associate { account ->
-                    val options = accounts.latestQuotaSnapshots[account.localAccountId]?.windows
-                        ?.let(::buildWidgetWindowOptions)
-                        .orEmpty()
-                    account.localAccountId.value to options
-                }
-
-                val defaultWindowId = app.primaryQuotaWindowPreferenceStore.primaryQuotaWindowId().value
-                val available = windowOptionsByAccount[selectedAccount?.localAccountId?.value].orEmpty()
-                    .map { it.windowId }
-                val initialSelection = retainAvailableWindowIds(configuration.selectedWindowIds, available)
-                    .ifEmpty {
-                        listOfNotNull(available.firstOrNull { it == defaultWindowId } ?: available.firstOrNull())
-                    }
-
-                WidgetConfigurationScreenState(
-                    accounts = selectableAccounts,
-                    selectedProviderId = selectedAccount?.providerId?.value,
-                    selectedLocalAccountId = selectedAccount?.localAccountId?.value,
-                    selectedWindowIds = initialSelection,
-                    defaultWindowId = defaultWindowId,
-                    currentAccountId = accounts.defaultAccountId?.value,
-                    windowOptionsByAccount = windowOptionsByAccount,
+                buildConfigurationScreenState(
+                    configuration = preferences.toWidgetQuotaConfiguration(),
+                    accounts = app.accountListUseCase.loadAccounts(),
+                    defaultWindowId = app.primaryQuotaWindowPreferenceStore.primaryQuotaWindowId().value,
                 )
             }
-        }.getOrNull()
+        }
+
+    private fun buildConfigurationScreenState(
+        configuration: WidgetQuotaConfiguration,
+        accounts: com.kmnexus.quotameter.domain.account.AccountListResult,
+        defaultWindowId: String,
+    ): WidgetConfigurationScreenState {
+        val selectableAccounts = accounts.accounts.filterNot { it.status == AccountStatus.Deleted }
+        val matchedAccounts = configuration.selectedAccounts.filter { sel ->
+            selectableAccounts.any {
+                it.providerId.value == sel.providerId && it.localAccountId.value == sel.localAccountId
+            }
+        }
+        val initialAccounts = matchedAccounts.ifEmpty {
+            val defaultAccount = selectableAccounts.firstOrNull {
+                it.localAccountId == accounts.defaultAccountId
+            } ?: selectableAccounts.firstOrNull()
+            if (defaultAccount != null) {
+                listOf(
+                    WidgetAccountSelection(
+                        providerId = defaultAccount.providerId.value,
+                        localAccountId = defaultAccount.localAccountId.value,
+                    ),
+                )
+            } else {
+                emptyList()
+            }
+        }
+        val windowOptionsByAccount = selectableAccounts.associate { account ->
+            val options = accounts.latestQuotaSnapshots[account.localAccountId]?.windows
+                ?.let(::buildWidgetWindowOptions)
+                .orEmpty()
+            account.localAccountId.value to options
+        }
+        val unionWindowIds = initialAccounts
+            .flatMap { windowOptionsByAccount[it.localAccountId].orEmpty() }
+            .distinctBy { it.windowId }
+            .map { it.windowId }
+        val initialSelection = if (initialAccounts.isEmpty()) {
+            emptyList()
+        } else {
+            resolveInitialWindowSelection(
+                storedWindowIds = configuration.selectedWindowIds,
+                availableWindowIds = unionWindowIds,
+                defaultWindowId = defaultWindowId,
+            )
+        }
+        return WidgetConfigurationScreenState(
+            accounts = selectableAccounts,
+            selectedAccounts = initialAccounts,
+            selectedWindowIds = initialSelection,
+            defaultWindowId = defaultWindowId,
+            currentAccountId = accounts.defaultAccountId?.value,
+            windowOptionsByAccount = windowOptionsByAccount,
+        )
+    }
 
     private fun saveConfiguration(
         appWidgetId: Int,
-        selectedAccount: WidgetConfigurationAccountSelection?,
+        selectedAccounts: List<WidgetAccountSelection>,
         selectedWindowIds: List<String>,
         onFailure: () -> Unit,
     ) {
         lifecycleScope.launch {
-            val saved = suspendRunCatching {
-                val app = application as QuotaMeterApp
-                val glanceId = GlanceAppWidgetManager(this@QuotaMeterWidgetConfigurationActivity)
-                    .getGlanceIdBy(appWidgetId)
-                val configuration = WidgetQuotaConfiguration(
-                    providerId = selectedAccount?.providerId,
-                    localAccountId = selectedAccount?.localAccountId,
-                    selectedWindowIds = selectedWindowIds,
-                )
-                val widgetState = withContext(Dispatchers.IO) {
-                    app.widgetQuotaStateLoader.loadWidgetQuotaState(configuration)
-                }
-                updateAppWidgetState(this@QuotaMeterWidgetConfigurationActivity, glanceId) { preferences ->
-                    preferences.writeWidgetQuotaConfiguration(configuration)
-                    preferences.writeWidgetQuotaState(widgetState)
-                }
-                QuotaMeterWidget().update(this@QuotaMeterWidgetConfigurationActivity, glanceId)
-            }.isSuccess
-            if (saved) {
+            val app = application as QuotaMeterApp
+            val configuration = WidgetQuotaConfiguration(
+                selectedAccounts = selectedAccounts.take(WIDGET_MAX_ACCOUNTS),
+                selectedWindowIds = selectedWindowIds,
+            )
+            val outcome = persistAndRenderWidgetConfiguration(
+                persist = {
+                    val glanceId = GlanceAppWidgetManager(this@QuotaMeterWidgetConfigurationActivity)
+                        .getGlanceIdBy(appWidgetId)
+                    val widgetState = withContext(Dispatchers.IO) {
+                        app.widgetQuotaStateLoader.loadWidgetQuotaState(configuration)
+                    }
+                    updateAppWidgetState(this@QuotaMeterWidgetConfigurationActivity, glanceId) { preferences ->
+                        preferences.writeWidgetQuotaConfiguration(configuration)
+                        preferences.writeWidgetQuotaState(widgetState)
+                    }
+                },
+                render = {
+                    val glanceId = GlanceAppWidgetManager(this@QuotaMeterWidgetConfigurationActivity)
+                        .getGlanceIdBy(appWidgetId)
+                    QuotaMeterWidget().update(this@QuotaMeterWidgetConfigurationActivity, glanceId)
+                },
+            )
+            if (outcome.shouldFinishOk) {
                 val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 setResult(Activity.RESULT_OK, result)
                 finish()
@@ -174,3 +253,5 @@ class QuotaMeterWidgetConfigurationActivity : ComponentActivity() {
         const val WIDGET_CONFIG_DIM_AMOUNT = 0.32f
     }
 }
+
+private const val TAG = "QuotaMeterWidgetConfig"
