@@ -117,15 +117,16 @@ open class LoopbackCallbackServer(
         deadlineNanos: Long,
         state: AcceptState,
     ) {
-        while (!state.outcome.isCompleted && state.ignoredRequests.get() < MAX_IGNORED_REQUESTS) {
+        var deadlineReached = false
+        while (!deadlineReached && !state.outcome.isCompleted && state.ignoredRequests.get() < MAX_IGNORED_REQUESTS) {
             currentCoroutineContext().ensureActive()
             val remainingMillis = (deadlineNanos - System.nanoTime()) / NANOS_PER_MILLI
-            val client = if (remainingMillis <= 0L) {
-                state.outcome.complete(Result.failure(IOException("oauth_loopback_timeout")))
-                null
+            if (remainingMillis <= 0L) {
+                drainBacklogAfterDeadline(socket, state)
+                deadlineReached = true
             } else {
                 socket.soTimeout = remainingMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                try {
+                val client = try {
                     socket.accept()
                 } catch (_: SocketTimeoutException) {
                     null
@@ -133,11 +134,37 @@ open class LoopbackCallbackServer(
                     state.outcome.complete(Result.failure(IOException("oauth_loopback_failed")))
                     null
                 }
-            } ?: continue
-            launch(ioDispatcher) { processClientSocket(client, state) }
+                if (client != null) {
+                    launch(ioDispatcher) { processClientSocket(client, state) }
+                }
+            }
         }
         if (!state.outcome.isCompleted && state.ignoredRequests.get() >= MAX_IGNORED_REQUESTS) {
             state.outcome.complete(Result.failure(IOException("oauth_loopback_failed")))
+        }
+    }
+
+    // After a freeze past the deadline, accept queued kernel backlog requests before timing out.
+    private fun drainBacklogAfterDeadline(socket: ServerSocket, state: AcceptState) {
+        socket.soTimeout = DRAIN_ACCEPT_TIMEOUT_MILLIS
+        while (!state.outcome.isCompleted && state.ignoredRequests.get() < MAX_IGNORED_REQUESTS) {
+            val client = try {
+                socket.accept()
+            } catch (_: SocketTimeoutException) {
+                null
+            } catch (_: IOException) {
+                null
+            } ?: break
+            try {
+                dispatchClientRequest(client, state)
+            } catch (_: IOException) {
+                recordIgnoredRequest(state)
+            } finally {
+                closeSocketQuietly(client)
+            }
+        }
+        if (!state.outcome.isCompleted) {
+            state.outcome.complete(Result.failure(IOException("oauth_loopback_timeout")))
         }
     }
 
@@ -309,6 +336,7 @@ open class LoopbackCallbackServer(
         const val MAX_IGNORED_REQUESTS = 32
         const val DEFAULT_OVERALL_TIMEOUT_MILLIS = 300_000L
         const val DEFAULT_CLIENT_READ_TIMEOUT_MILLIS = 2_000
+        const val DRAIN_ACCEPT_TIMEOUT_MILLIS = 250
         const val NANOS_PER_MILLI = 1_000_000L
         val FORBIDDEN_RETURN_SCHEMES = setOf("javascript", "data", "vbscript", "file")
         val SAFE_RETURN_URI_PATTERN =

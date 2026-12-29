@@ -88,6 +88,9 @@ import com.kmnexus.quotameter.providers.ProviderRegistry
 import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
 import com.kmnexus.quotameter.ui.theme.QuotaMeterTheme
+import java.net.URI
+import java.net.URISyntaxException
+import java.net.URLDecoder
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -124,6 +127,7 @@ sealed interface WebViewAuthConfig {
         val redirectHost: String = "127.0.0.1",
         val manualPasteAuthorizationUrl: String? = null,
         val manualPasteRedirectUri: String? = null,
+        val manualPasteFormat: ManualAuthCodeFormat = ManualAuthCodeFormat.CodeHashState,
         val onStartAnotherAttempt: (() -> Unit)? = null,
     ) : WebViewAuthConfig
 }
@@ -581,6 +585,7 @@ private data class OAuthLoopbackViewState(
     val errorMessage: String?,
     val manualPasteAvailable: Boolean = false,
     val manualPasteMode: Boolean = false,
+    val canRescueLoopback: Boolean = false,
     val manualCode: String = "",
 )
 
@@ -621,6 +626,7 @@ private fun OAuthLoopbackBody(
             redirectHost = config.redirectHost,
             manualPasteAuthorizationUrl = config.manualPasteAuthorizationUrl,
             manualPasteRedirectUri = config.manualPasteRedirectUri,
+            manualPasteFormat = config.manualPasteFormat,
             onExchangeCredential = { code, redirectUri -> onCredentialExtracted(code, redirectUri) },
         )
     }
@@ -638,18 +644,16 @@ private fun OAuthLoopbackBody(
         }
     }
 
-    val resolvedError = resolveLoopbackAuthErrorMessage(context, config.providerId, uiState)
-    val manualPasteAvailable = config.manualPasteAuthorizationUrl != null && config.manualPasteRedirectUri != null
-
     OAuthLoopbackContent(
         state = OAuthLoopbackViewState(
             phase = uiState.phase,
             connectedAccounts = connectedAccounts,
             copiedFeedback = copiedFeedback,
             canCopyLink = uiState.activeAuthUrl != null,
-            errorMessage = resolvedError,
-            manualPasteAvailable = manualPasteAvailable,
+            errorMessage = resolveLoopbackAuthErrorMessage(context, config.providerId, uiState),
+            manualPasteAvailable = config.manualPasteAuthorizationUrl != null && config.manualPasteRedirectUri != null,
             manualPasteMode = uiState.manualPasteMode,
+            canRescueLoopback = !uiState.manualPasteMode && uiState.activeRedirectUri != null,
             manualCode = uiState.manualCode,
         ),
         actions = OAuthLoopbackActions(
@@ -759,21 +763,7 @@ private fun OAuthLoopbackFailedSection(
     ) {
         Text(stringResource(R.string.auth_oauth_retry))
     }
-    if (state.manualPasteMode) {
-        OAuthManualPasteSection(
-            manualCode = state.manualCode,
-            onManualCodeChange = actions.onManualCodeChange,
-            onSubmit = actions.onSubmitManualCode,
-        )
-    } else if (state.manualPasteAvailable) {
-        OutlinedButton(
-            onClick = actions.onEnterManualPasteMode,
-            modifier = Modifier.fillMaxWidth(),
-            shape = QuotaMeterShapes.md,
-        ) {
-            Text(stringResource(R.string.auth_claude_paste_mode_button))
-        }
-    }
+    OAuthManualPasteToggle(state = state, actions = actions)
     if (state.connectedAccounts.isNotEmpty()) {
         Spacer(modifier = Modifier.height(QuotaMeterSpacing.sm))
         SessionConnectedAccountsCard(connectedAccounts = state.connectedAccounts)
@@ -801,6 +791,12 @@ private fun OAuthLoopbackWaitingSection(
     )
     Text(
         text = stringResource(R.string.auth_oauth_browser_instruction),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
+    Text(
+        text = stringResource(R.string.auth_oauth_browser_stuck_hint),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -846,28 +842,40 @@ private fun OAuthManualPasteToggle(
 ) {
     if (state.manualPasteMode) {
         OAuthManualPasteSection(
+            hintResId = R.string.auth_manual_paste_hint,
             manualCode = state.manualCode,
             onManualCodeChange = actions.onManualCodeChange,
             onSubmit = actions.onSubmitManualCode,
         )
-    } else if (state.manualPasteAvailable) {
-        OutlinedButton(
-            onClick = actions.onEnterManualPasteMode,
-            modifier = Modifier.fillMaxWidth(),
-            shape = QuotaMeterShapes.md,
-        ) {
-            Text(stringResource(R.string.auth_claude_paste_mode_button))
+    } else {
+        if (state.canRescueLoopback) {
+            OAuthManualPasteSection(
+                hintResId = R.string.auth_loopback_rescue_hint,
+                manualCode = state.manualCode,
+                onManualCodeChange = actions.onManualCodeChange,
+                onSubmit = actions.onSubmitManualCode,
+            )
+        }
+        if (state.manualPasteAvailable) {
+            OutlinedButton(
+                onClick = actions.onEnterManualPasteMode,
+                modifier = Modifier.fillMaxWidth(),
+                shape = QuotaMeterShapes.md,
+            ) {
+                Text(stringResource(R.string.auth_claude_paste_mode_button))
+            }
         }
     }
 }
 
 @Composable
 private fun OAuthManualPasteSection(
+    hintResId: Int,
     manualCode: String,
     onManualCodeChange: (String) -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val description = stringResource(R.string.auth_manual_paste_hint)
+    val description = stringResource(hintResId)
     Text(
         text = description,
         style = MaterialTheme.typography.bodySmall,
@@ -1154,13 +1162,128 @@ sealed interface AuthFlowFailure {
     data class PageLoadFailed(val errorCode: Int) : AuthFlowFailure
 }
 
+enum class ManualAuthCodeFormat {
+    CodeHashState,
+    AntigravityCodeOrCallbackUrl,
+}
+
+private const val MAX_MANUAL_AUTH_INPUT_CHARS = 16_384
+private const val ANTIGRAVITY_CALLBACK_HOST = "antigravity.google"
+private const val ANTIGRAVITY_CALLBACK_PATH = "/oauth-callback"
+private const val HTTPS_DEFAULT_PORT = 443
 private val MANUAL_CODE_ZERO_WIDTH_CHARS = charArrayOf('\u200B', '\u200C', '\u200D', '\uFEFF')
 
-internal fun parseManualAuthCode(input: String, expectedState: String): String? {
+private fun sanitizeManualAuthInput(input: String): String? {
     val cleaned = input.filter { it !in MANUAL_CODE_ZERO_WIDTH_CHARS }.trim()
+    val invalid = cleaned.isEmpty() ||
+        cleaned.length > MAX_MANUAL_AUTH_INPUT_CHARS ||
+        cleaned.any { it.code < ' '.code || it == '\u007F' || it.isWhitespace() }
+    return if (invalid) null else cleaned
+}
+
+internal fun parseManualAuthCode(
+    input: String,
+    expectedState: String,
+    format: ManualAuthCodeFormat = ManualAuthCodeFormat.CodeHashState,
+): String? {
+    val cleaned = sanitizeManualAuthInput(input) ?: return null
+    return when (format) {
+        ManualAuthCodeFormat.CodeHashState -> parseCodeHashState(cleaned, expectedState, keepHashState = true)
+        ManualAuthCodeFormat.AntigravityCodeOrCallbackUrl -> parseAntigravityManualInput(cleaned, expectedState)
+    }
+}
+
+private fun parseCodeHashState(
+    cleaned: String,
+    expectedState: String,
+    keepHashState: Boolean,
+): String? {
     val parts = cleaned.split('#')
-    if (parts.size != 2) return null
-    val (code, state) = parts
-    if (code.isEmpty() || !constantTimeEquals(state, expectedState)) return null
-    return cleaned
+    val valid = parts.size == 2 && parts[0].isNotEmpty() && constantTimeEquals(parts[1], expectedState)
+    return if (valid) {
+        if (keepHashState) cleaned else parts[0]
+    } else {
+        null
+    }
+}
+
+private fun parseAntigravityManualInput(cleaned: String, expectedState: String): String? =
+    when {
+        cleaned.startsWith("https://", ignoreCase = true) || cleaned.startsWith("http://", ignoreCase = true) ->
+            parseAntigravityCallbackUrl(cleaned, expectedState)
+        cleaned.contains('#') -> parseCodeHashState(cleaned, expectedState, keepHashState = false)
+        else -> cleaned
+    }
+
+private fun parseAntigravityCallbackUrl(rawUrl: String, expectedState: String): String? {
+    val uri = parseUriOrNull(rawUrl)
+    val portOk = uri != null && (uri.port == -1 || uri.port == HTTPS_DEFAULT_PORT)
+    val originMatches = uri != null &&
+        uri.scheme?.equals("https", ignoreCase = true) == true &&
+        uri.host?.equals(ANTIGRAVITY_CALLBACK_HOST, ignoreCase = true) == true &&
+        uri.rawUserInfo == null &&
+        portOk &&
+        normalizedUriPath(uri) == ANTIGRAVITY_CALLBACK_PATH
+    val params = if (originMatches) parseQueryParams(rawUrl) else emptyMap()
+    val code = params["code"]?.takeIf { it.isNotEmpty() }
+    val stateOk = !params.containsKey("state") ||
+        (params["state"]?.let { constantTimeEquals(it, expectedState) } == true)
+    return if (originMatches && code != null && stateOk) code else null
+}
+
+internal fun parseLoopbackRedirectUrl(
+    input: String,
+    expectedRedirectUri: String,
+    expectedState: String,
+    appendStateToCode: Boolean,
+): String? {
+    val cleaned = sanitizeManualAuthInput(input) ?: return null
+    val target = parseUriOrNull(cleaned)
+    val expected = parseUriOrNull(expectedRedirectUri)
+    val endpointMatches = target != null && expected != null && matchesLoopbackEndpoint(target, expected)
+    val params = if (endpointMatches) parseQueryParams(cleaned) else emptyMap()
+    val code = params["code"]?.takeIf { it.isNotEmpty() }
+    val stateOk = params["state"]?.let { constantTimeEquals(it, expectedState) } == true
+    return if (endpointMatches && code != null && stateOk) {
+        if (appendStateToCode) "$code#$expectedState" else code
+    } else {
+        null
+    }
+}
+
+private fun matchesLoopbackEndpoint(target: URI, expected: URI): Boolean =
+    target.scheme?.equals("http", ignoreCase = true) == true &&
+        expected.scheme?.equals("http", ignoreCase = true) == true &&
+        target.host?.equals(expected.host, ignoreCase = true) == true &&
+        target.rawUserInfo == null &&
+        target.port != -1 &&
+        target.port == expected.port &&
+        normalizedUriPath(target) == normalizedUriPath(expected)
+
+private fun parseUriOrNull(raw: String): URI? =
+    try {
+        URI(raw)
+    } catch (_: URISyntaxException) {
+        null
+    }
+
+private fun normalizedUriPath(uri: URI): String =
+    uri.normalize().rawPath.orEmpty().ifEmpty { "/" }
+
+private fun parseQueryParams(url: String): Map<String, String> {
+    val query = url.substringBefore('#').substringAfter('?', "")
+    if (query.isEmpty()) return emptyMap()
+    return buildMap {
+        for (part in query.split('&')) {
+            if (part.isEmpty()) continue
+            val name = part.substringBefore('=')
+            val rawValue = part.substringAfter('=', "")
+            val decoded = try {
+                URLDecoder.decode(rawValue, Charsets.UTF_8.name())
+            } catch (_: IllegalArgumentException) {
+                rawValue
+            }
+            putIfAbsent(name, decoded)
+        }
+    }
 }

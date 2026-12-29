@@ -35,6 +35,8 @@
     <string name="auth_page_load_failed">Không thể tải trang: %1$s. Chạm biểu tượng tải lại để thử lại.</string>
     <string name="auth_manual_code_invalid">Mã ủy quyền vừa dán không hợp lệ. Hãy sao chép đầy đủ mã từ trang Anthropic và thử lại.</string>
     <string name="auth_manual_paste_hint">Hoàn tất đăng nhập trong trình duyệt, rồi sao chép và dán mã ủy quyền vào đây.</string>
+    <string name="auth_oauth_browser_stuck_hint">Nếu trình duyệt không tự quay lại, hãy chuyển về QuotaMeter hoặc dùng tùy chọn mã.</string>
+    <string name="auth_loopback_rescue_hint">Trang bị kẹt ở localhost hoặc 127.0.0.1? Hãy dán đầy đủ địa chỉ vào đây.</string>
     <string name="auth_claude_paste_mode_button">Đăng nhập bằng mã thay thế</string>
     <string name="auth_submit_code">Gửi</string>
     <string name="auth_verification_failed">Xác minh thất bại. Vui lòng thử lại.</string>

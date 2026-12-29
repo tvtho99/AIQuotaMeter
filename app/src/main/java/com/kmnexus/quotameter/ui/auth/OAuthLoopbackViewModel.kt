@@ -45,6 +45,7 @@ internal class OAuthLoopbackAttemptRequest(
     val redirectHost: String = "127.0.0.1",
     val manualPasteAuthorizationUrl: String? = null,
     val manualPasteRedirectUri: String? = null,
+    val manualPasteFormat: ManualAuthCodeFormat = ManualAuthCodeFormat.CodeHashState,
     val onExchangeCredential: suspend (code: String, redirectUri: String) -> Result<Unit>,
 )
 
@@ -127,8 +128,24 @@ internal class OAuthLoopbackViewModel(
     }
 
     fun submitManualCode(request: OAuthLoopbackAttemptRequest): Boolean {
-        val redirectUri = request.manualPasteRedirectUri ?: _uiState.value.activeRedirectUri
-        val credential = parseManualAuthCode(_uiState.value.manualCode, request.expectedState)
+        val state = _uiState.value
+        val redirectUri = if (state.manualPasteMode) {
+            request.manualPasteRedirectUri ?: state.activeRedirectUri
+        } else {
+            state.activeRedirectUri
+        }
+        val credential = if (redirectUri == null) {
+            null
+        } else if (state.manualPasteMode) {
+            parseManualAuthCode(state.manualCode, request.expectedState, request.manualPasteFormat)
+        } else {
+            parseLoopbackRedirectUrl(
+                input = state.manualCode,
+                expectedRedirectUri = redirectUri,
+                expectedState = request.expectedState,
+                appendStateToCode = request.appendStateToCode,
+            )
+        }
         val accepted = redirectUri != null && credential != null
         if (accepted && redirectUri != null && credential != null) {
             activeRequest = request

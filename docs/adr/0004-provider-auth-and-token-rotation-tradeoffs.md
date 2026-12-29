@@ -27,7 +27,7 @@
   - Cookie 捕获页启用软件渲染层以避免 Compose `AndroidView` 硬件层偶发白屏，并绑定顶部重载按钮与主框架 `onReceivedError` 提示；Google OAuth 页面保留硬件层，因为软件层会纵向压缩长登录页（该软件层兼容为已知平台绕过，跟踪于内部待办清单）。
   - Kimi 进入 `/code`（跳过会破坏弹窗按钮的重定向页 `/code/console`），并在登录前会写入访客 `kimi-auth`，因此仅在用户点击确认时读取。
   - Claude 授权页要求 `document.hasFocus()` 才启用按钮，加载完成时主动请求焦点。
-  - Antigravity 回调 `oauth_code_missing` 映射为明确提示；受限于禁止使用 `ForegroundService`，若系统在浏览器授权期间杀死 App 进程，临时 loopback 端口与内存 PKCE verifier 无法存活，用户需重新发起登录。
+  - Antigravity 回调 `oauth_code_missing` 映射为明确提示；受限于禁止使用 `ForegroundService`，若系统在浏览器授权期间冻结或杀死 App 进程，服务端在超时前会先排空 socket backlog 中的排队请求；若仍超时或被杀，保留当前 attempt 以支持粘贴卡住的 loopback 回调地址，并提供官方 `https://antigravity.google/oauth-callback` 手动授权码回退（支持纯 code、`code#state` 与精确匹配的回调 URL，且均仅保存在 ViewModel 内存）。
 
 ### 4. 其他厂商额度接口约束
 - **bigmodel / z.ai**: `ZaiBalanceClient` 对 HTTP 200 下响应体返回 `1000` / `1001` / `401` 映射为重登错误；`ZaiBalanceMapper` 使用 `BigDecimal` 格式化两位小数以处理 `0E-9` 科学计数法。`ZaiQuotaClient` 与 `GrokBillingClient` 采用 JSON 树防御解析，容忍缺字段与数字/字符串类型漂移。

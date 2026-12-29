@@ -122,6 +122,7 @@ import com.kmnexus.quotameter.update.UpdateCheckWorkScheduler
 import com.kmnexus.quotameter.app.NotificationWindowChoicesLoader
 import com.kmnexus.quotameter.ui.auth.CursorBrowserLoginScreen
 import com.kmnexus.quotameter.ui.auth.CursorBrowserPoll
+import com.kmnexus.quotameter.ui.auth.ManualAuthCodeFormat
 import com.kmnexus.quotameter.ui.settings.InMemoryNotificationPreferenceStore
 import com.kmnexus.quotameter.ui.settings.InMemoryRetentionPreferenceStore
 import com.kmnexus.quotameter.ui.settings.SettingsRoute
@@ -928,6 +929,7 @@ private const val CLAUDE_OAUTH_ENDPOINT = "https://claude.ai/oauth/authorize"
 private const val CLAUDE_MANUAL_PASTE_REDIRECT_URI = "https://console.anthropic.com/oauth/code/callback"
 private const val CLAUDE_OAUTH_SCOPE = "org:create_api_key user:profile user:inference"
 private const val ANTIGRAVITY_OAUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
+private const val ANTIGRAVITY_MANUAL_PASTE_REDIRECT_URI = "https://antigravity.google/oauth-callback"
 private const val ANTIGRAVITY_OAUTH_CLIENT_ID =
     "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
 private const val ANTIGRAVITY_OAUTH_SCOPE =
@@ -1005,6 +1007,13 @@ private fun buildPkceAuthConfig(
                 )
             },
             allowAddAnother = allowAddAnother,
+            manualPasteAuthorizationUrl = buildAntigravityAuthorizationUrl(
+                redirectUri = ANTIGRAVITY_MANUAL_PASTE_REDIRECT_URI,
+                codeChallenge = codeChallenge,
+                state = state,
+            ),
+            manualPasteRedirectUri = ANTIGRAVITY_MANUAL_PASTE_REDIRECT_URI,
+            manualPasteFormat = ManualAuthCodeFormat.AntigravityCodeOrCallbackUrl,
             onStartAnotherAttempt = onSessionCleared,
         )
         else -> null

@@ -601,8 +601,8 @@ MVP 不启用 per-use biometric / user-auth gating。
 **OAuth PKCE loopback（Claude / Antigravity）**
 
 - UI：`WebViewAuthScreen` + `OAuthLoopbackViewModel` + `OAuthCallbackReturnActivity` + `LoopbackCallbackServer`。
-- `LoopbackCallbackServer` 绑定 `127.0.0.1` 随机端口、支持并发预连接并排空请求头，收到有效回调后返回 `302 Found` 跳转 `${applicationId}://oauth/return` 切回前台并关闭；仅对 `127.0.0.1` 放行明文（Claude 仅在 `redirect_uri` 与交换请求中使用 `localhost`，Antigravity 保持 `127.0.0.1`）。
-- Claude 开启 `appendStateToCode` 将 `code#state` 传给 `OAuthTokenClient` 发送 `state`；点击「改用授权码登录」才打开 `https://console.anthropic.com/oauth/code/callback` 的独立授权 URL 并展示遮蔽输入（保存在 ViewModel 内存中，不写入 saved instance state）。已移除 `WebViewAuthConfig.OAuthIntercept`。
+- `LoopbackCallbackServer` 绑定 `127.0.0.1` 随机端口、支持并发预连接并排空请求头，deadline 后先排空 kernel socket backlog 再判定超时，收到有效回调后返回 `302 Found` 跳转 `${applicationId}://oauth/return` 切回前台并关闭；仅对 `127.0.0.1` 放行明文（Claude 仅在 `redirect_uri` 与交换请求中使用 `localhost`，Antigravity 保持 `127.0.0.1`）。
+- Claude 与 Antigravity 均在 loopback 状态与超时后支持粘贴卡住的 loopback 回调 URL（严格校验 host、port、path 与 `state`），并各自保留独立的手动授权码回退（Claude 使用 `https://console.anthropic.com/oauth/code/callback` 且严格要求 `code#state`；Antigravity 使用 `https://antigravity.google/oauth-callback` 并接受纯 code、`code#state` 或精确回调 URL）。输入仅保存在 ViewModel 内存中，不写入 saved instance state。已移除 `WebViewAuthConfig.OAuthIntercept`。
 
 **路由**
 
