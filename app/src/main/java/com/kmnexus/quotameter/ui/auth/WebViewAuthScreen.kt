@@ -57,6 +57,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,6 +138,7 @@ sealed interface WebViewAuthConfig {
         val expectedState: String,
         val authorizationUrlForRedirect: (redirectUri: String) -> String,
         val allowAddAnother: Boolean = false,
+        val manualPasteEnabled: Boolean = false,
         val onStartAnotherAttempt: (() -> Unit)? = null,
     ) : WebViewAuthConfig
 }
@@ -739,6 +741,8 @@ private data class OAuthLoopbackViewState(
     val copiedFeedback: Boolean,
     val canCopyLink: Boolean,
     val errorMessage: String?,
+    val manualPasteEnabled: Boolean = false,
+    val manualCode: String = "",
 )
 
 private data class OAuthLoopbackActions(
@@ -747,6 +751,8 @@ private data class OAuthLoopbackActions(
     val onCopyLoginLink: () -> Unit,
     val onAddAnother: () -> Unit,
     val onDone: () -> Unit,
+    val onManualCodeChange: (String) -> Unit = {},
+    val onSubmitManualCode: () -> Unit = {},
 )
 
 @Composable
@@ -761,6 +767,7 @@ private fun OAuthLoopbackBody(
     val viewModel: OAuthLoopbackViewModel = viewModel(factory = remember { OAuthLoopbackViewModel.factory() })
     val uiState by viewModel.uiState.collectAsState()
     var copiedFeedback by remember(config.expectedState) { mutableStateOf(false) }
+    var manualCode by rememberSaveable(config.expectedState) { mutableStateOf("") }
 
     val attemptRequest = remember(config, onCredentialExtracted) {
         OAuthLoopbackAttemptRequest(
@@ -793,6 +800,8 @@ private fun OAuthLoopbackBody(
             copiedFeedback = copiedFeedback,
             canCopyLink = uiState.activeAuthUrl != null,
             errorMessage = resolvedError,
+            manualPasteEnabled = config.manualPasteEnabled,
+            manualCode = manualCode,
         ),
         actions = OAuthLoopbackActions(
             onReopenBrowser = { viewModel.reopenOrRetry(attemptRequest) },
@@ -800,6 +809,12 @@ private fun OAuthLoopbackBody(
             onCopyLoginLink = { if (copyTextToClipboard(context, uiState.activeAuthUrl)) copiedFeedback = true },
             onAddAnother = { config.onStartAnotherAttempt?.invoke() },
             onDone = onDone,
+            onManualCodeChange = { manualCode = it },
+            onSubmitManualCode = {
+                if (viewModel.submitManualCode(manualCode, attemptRequest)) {
+                    manualCode = ""
+                }
+            },
         ),
         modifier = modifier,
     )
@@ -898,6 +913,13 @@ private fun OAuthLoopbackFailedSection(
     ) {
         Text(stringResource(R.string.auth_oauth_retry))
     }
+    if (state.manualPasteEnabled && state.canCopyLink) {
+        OAuthManualPasteSection(
+            manualCode = state.manualCode,
+            onManualCodeChange = actions.onManualCodeChange,
+            onSubmit = actions.onSubmitManualCode,
+        )
+    }
     if (state.connectedAccounts.isNotEmpty()) {
         Spacer(modifier = Modifier.height(QuotaMeterSpacing.sm))
         SessionConnectedAccountsCard(connectedAccounts = state.connectedAccounts)
@@ -949,6 +971,13 @@ private fun OAuthLoopbackWaitingSection(
             color = QuotaMeterTheme.colors.success,
         )
     }
+    if (state.manualPasteEnabled && state.canCopyLink) {
+        OAuthManualPasteSection(
+            manualCode = state.manualCode,
+            onManualCodeChange = actions.onManualCodeChange,
+            onSubmit = actions.onSubmitManualCode,
+        )
+    }
     if (state.connectedAccounts.isNotEmpty()) {
         Spacer(modifier = Modifier.height(QuotaMeterSpacing.sm))
         SessionConnectedAccountsCard(connectedAccounts = state.connectedAccounts)
@@ -958,6 +987,43 @@ private fun OAuthLoopbackWaitingSection(
             shape = QuotaMeterShapes.md,
         ) {
             Text(stringResource(R.string.auth_oauth_done))
+        }
+    }
+}
+
+@Composable
+private fun OAuthManualPasteSection(
+    manualCode: String,
+    onManualCodeChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val description = stringResource(R.string.auth_manual_paste_hint)
+    Text(
+        text = description,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = manualCode,
+            onValueChange = onManualCodeChange,
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                autoCorrectEnabled = false,
+                imeAction = ImeAction.Done,
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .semantics { contentDescription = description },
+        )
+        TextButton(onClick = onSubmit) {
+            Text(stringResource(R.string.auth_submit_code))
         }
     }
 }

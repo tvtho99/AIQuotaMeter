@@ -445,6 +445,10 @@
     <string name="auth_oauth_session_accounts_label">Đã kết nối trong phiên này</string>
     <string name="auth_oauth_failed_title">Đăng nhập chưa hoàn tất</string>
     <string name="auth_oauth_retry">Thử lại</string>
+    <string name="auth_cursor_use_webview_fallback">Dùng trình duyệt trong ứng dụng</string>
+    <string name="auth_cursor_login_timeout">Hết thời gian chờ phê duyệt trên trình duyệt. Chạm “Mở lại trình duyệt” để thử lại.</string>
+    <string name="auth_cursor_login_denied">Đăng nhập Cursor bị từ chối. Vui lòng thử lại và phê duyệt trong trình duyệt.</string>
+    <string name="auth_cursor_login_malformed_token">Cursor trả về mã phiên không hợp lệ. Vui lòng thử lại hoặc dùng trình duyệt trong ứng dụng.</string>
     <string name="auth_antigravity_oauth_not_configured">Bản dựng này thiếu khóa cấu hình OAuth của Antigravity. Hãy cấu hình ANTIGRAVITY_OAUTH_CLIENT_SECRET hoặc local.properties rồi build lại.</string>
     <string name="auth_antigravity_sign_in_failed">Không thể hoàn tất đăng nhập Antigravity. Kiểm tra mạng hoặc proxy rồi thử lại.</string>
     <string name="auth_antigravity_sign_in_failed_code">Không thể hoàn tất đăng nhập Antigravity (%1$s). Kiểm tra mạng hoặc proxy rồi thử lại.</string>

@@ -17,8 +17,8 @@
 - **信任域与容错解析**: OIDC 发现的端点必须留在 `auth.x.ai`，而设备验证页位于一等宿主 `accounts.x.ai`，二者同时受信任；`expires_in` 兼容整数、浮点与字符串形式，避免字段格式漂移丢弃已轮换的令牌对；缺少 `expires_in` 时保持未知，不用 `id_token` 过期时间替代。
 
 ### 3. Claude 与非 Codex WebView 兼容约束
-- **Claude token 交换端点**: 交换请求发往 `https://claude.ai/v1/oauth/token`（使用 JSON 请求体并附带 `state`，`console.anthropic.com/oauth/code/callback` 仅作为已注册的 `redirect_uri` 标识回传，不直接请求该路径）。
-- **人工粘贴回退（仅 Claude）**: 当内嵌 WebView 无法完成跳转时，Claude 控制台会渲染可复制的 `code#state` 文本，因此通过 `manualPasteEnabled` 开放脱敏清洗后的粘贴入口（过滤零宽字符后校验唯一 `#` 与 `state`）。
+- **Claude 外部浏览器 + loopback（主路径）与粘贴回退**: Claude Code CLI 公共客户端（`9d1c250a-e61b-44d9-88ed-5944d1962f5e`）接受 `http://localhost:<port>/callback` 与 `http://127.0.0.1:<port>/callback` 本地回调，因此复用 `OAuthLoopbackViewModel` + `LoopbackCallbackServer` + `PkceAttemptStore` + `OAuthCallbackReturnActivity` 作为主路径，交换请求与授权请求使用完全一致的 `redirect_uri`；交换请求发往 `https://claude.ai/v1/oauth/token`（JSON 请求体并附带 `state`）。同屏保留 `code#state` 手动粘贴回退（过滤零宽字符后校验唯一 `#` 与 `state`，使用 `rememberSaveable` 在切往浏览器及旋屏时保留输入）。
+- **Cursor 外部浏览器授权轮询（主路径）与 WebView Cookie 回退**: 参照 `token-monitor` 移植 `https://cursor.com/loginDeepControl` + `GET https://api2.cursor.sh/auth/poll`（`404`/`202` 视为 pending，有界超时与连续网络失败上限，永不记录或回显含 PKCE verifier 的轮询 URL），成功后归一化为 `<userId>%3A%3A<accessToken>`。因该内部端点无公开契约，同屏保留内嵌 WebView Cookie 捕获作为回退。
 - **非 Codex 内嵌 WebView 兼容配置（`WebViewAuthScreen`）**:
   - 去掉默认 User-Agent 中的 `; wv` 与 `Version/x.y` 标记以通过 Google 登录与 Cloudflare 检测。
   - `AndroidView` 下固定占满父容器高度，防止 `height: 100dvh` 页面（Kimi）折叠为 0。

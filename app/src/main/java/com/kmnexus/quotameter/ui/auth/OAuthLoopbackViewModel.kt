@@ -29,6 +29,7 @@ internal enum class OAuthLoopbackPhase {
 internal data class OAuthLoopbackUiState(
     val phase: OAuthLoopbackPhase = OAuthLoopbackPhase.Starting,
     val activeAuthUrl: String? = null,
+    val activeRedirectUri: String? = null,
     val pendingLaunchUrl: String? = null,
     val errorMessageKey: String? = null,
     val shouldCompleteFlow: Boolean = false,
@@ -93,6 +94,30 @@ internal class OAuthLoopbackViewModel(
         }
     }
 
+    fun submitManualCode(rawCode: String, request: OAuthLoopbackAttemptRequest): Boolean {
+        val redirectUri = _uiState.value.activeRedirectUri
+        val server = activeServer
+        val credential = parseManualAuthCode(rawCode, request.expectedState)
+        val canSubmit = redirectUri != null && server != null
+        val accepted = redirectUri != null && server != null && credential != null
+        if (accepted) {
+            activeRequest = request
+            attemptJob?.cancel()
+            server?.close()
+            attemptJob = viewModelScope.launch {
+                verifyCredential(
+                    requireNotNull(server),
+                    requireNotNull(credential),
+                    requireNotNull(redirectUri),
+                    request,
+                )
+            }
+        } else if (canSubmit && credential == null) {
+            _uiState.update { it.copy(errorMessageKey = MANUAL_CODE_INVALID_ERROR_KEY) }
+        }
+        return accepted
+    }
+
     fun consumeCompletion() {
         _uiState.update { it.copy(shouldCompleteFlow = false) }
     }
@@ -108,6 +133,7 @@ internal class OAuthLoopbackViewModel(
             it.copy(
                 phase = OAuthLoopbackPhase.Starting,
                 activeAuthUrl = null,
+                activeRedirectUri = null,
                 pendingLaunchUrl = null,
                 errorMessageKey = null,
                 shouldCompleteFlow = false,
@@ -149,6 +175,7 @@ internal class OAuthLoopbackViewModel(
             it.copy(
                 phase = OAuthLoopbackPhase.WaitingForBrowser,
                 activeAuthUrl = authUrl,
+                activeRedirectUri = redirectUri,
                 pendingLaunchUrl = authUrl,
                 errorMessageKey = null,
             )
@@ -181,7 +208,7 @@ internal class OAuthLoopbackViewModel(
                 errorMessageKey = null,
             )
         }
-        awaitForegroundNetworkReady()
+        awaitForegroundReady(isForeground, foregroundSettleDelayMillis)
         val exchangeCredential = activeRequest
             ?.takeIf { activeExpectedState == request.expectedState }
             ?.onExchangeCredential
@@ -207,15 +234,6 @@ internal class OAuthLoopbackViewModel(
         }
     }
 
-    private suspend fun awaitForegroundNetworkReady() {
-        if (!isForeground.value) {
-            isForeground.first { it }
-            if (foregroundSettleDelayMillis > 0L) {
-                delay(foregroundSettleDelayMillis)
-            }
-        }
-    }
-
     override fun onCleared() {
         attemptJob?.cancel()
         attemptJob = null
@@ -227,6 +245,7 @@ internal class OAuthLoopbackViewModel(
     companion object {
         const val UNEXPECTED_ERROR_KEY = "oauth_loopback_unexpected"
         const val BROWSER_LAUNCH_ERROR_KEY = "oauth_browser_launch_failed"
+        const val MANUAL_CODE_INVALID_ERROR_KEY = "oauth_manual_code_invalid"
         private const val DEFAULT_FOREGROUND_SETTLE_DELAY_MS = 300L
 
         fun factory(
@@ -248,5 +267,17 @@ internal class OAuthLoopbackViewModel(
                         foregroundSettleDelayMillis = foregroundSettleDelayMillis,
                     ) as T
             }
+    }
+}
+
+private suspend fun awaitForegroundReady(
+    isForeground: MutableStateFlow<Boolean>,
+    foregroundSettleDelayMillis: Long,
+) {
+    if (!isForeground.value) {
+        isForeground.first { it }
+        if (foregroundSettleDelayMillis > 0L) {
+            delay(foregroundSettleDelayMillis)
+        }
     }
 }

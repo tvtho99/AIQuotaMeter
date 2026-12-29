@@ -445,6 +445,10 @@
     <string name="auth_oauth_session_accounts_label">Connected in this session</string>
     <string name="auth_oauth_failed_title">Sign-in did not complete</string>
     <string name="auth_oauth_retry">Try again</string>
+    <string name="auth_cursor_use_webview_fallback">Use in-app browser instead</string>
+    <string name="auth_cursor_login_timeout">Browser approval timed out. Tap “Re-open browser” to try again.</string>
+    <string name="auth_cursor_login_denied">Cursor sign-in was denied. Please try again and approve in your browser.</string>
+    <string name="auth_cursor_login_malformed_token">Cursor returned an invalid session token. Please try again or use the in-app browser.</string>
     <string name="auth_antigravity_oauth_not_configured">Antigravity OAuth client secret is missing in this build. Configure ANTIGRAVITY_OAUTH_CLIENT_SECRET or local.properties and rebuild.</string>
     <string name="auth_antigravity_sign_in_failed">Unable to complete Antigravity sign-in. Check your network or proxy and try again.</string>
     <string name="auth_antigravity_sign_in_failed_code">Unable to complete Antigravity sign-in (%1$s). Check your network or proxy and try again.</string>
