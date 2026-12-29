@@ -11,14 +11,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,6 +39,17 @@ import com.kmnexus.quotameter.ui.quota.quotaWindowLabelRes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterShapes
 import com.kmnexus.quotameter.ui.theme.QuotaMeterSpacing
 
+internal sealed interface WidgetConfigurationLoadResult {
+    data class Loaded(val state: WidgetConfigurationScreenState) : WidgetConfigurationLoadResult
+    data object Error : WidgetConfigurationLoadResult
+}
+
+internal enum class WidgetSaveOutcome(val shouldFinishOk: Boolean) {
+    SavedAndRendered(shouldFinishOk = true),
+    SavedRenderFailed(shouldFinishOk = true),
+    SaveFailed(shouldFinishOk = false),
+}
+
 internal fun toggleWindowSelection(
     current: List<String>,
     windowId: String,
@@ -55,8 +64,32 @@ internal fun toggleWindowSelection(
     return available.filter { next.contains(it) }
 }
 
+internal fun toggleAccountSelection(
+    current: List<WidgetAccountSelection>,
+    account: WidgetAccountSelection,
+): List<WidgetAccountSelection> =
+    if (current.contains(account)) {
+        current - account
+    } else {
+        if (current.size >= WIDGET_MAX_ACCOUNTS) current else current + account
+    }
+
 internal fun retainAvailableWindowIds(current: List<String>, available: List<String>): List<String> =
     available.filter { current.contains(it) }
+
+internal fun resolveInitialWindowSelection(
+    storedWindowIds: List<String>,
+    availableWindowIds: List<String>,
+    defaultWindowId: String,
+): List<String> {
+    val effectiveAvailable = availableWindowIds.ifEmpty { DEFAULT_WINDOW_OPTIONS.map { it.windowId } }
+    return retainAvailableWindowIds(storedWindowIds, effectiveAvailable)
+        .ifEmpty {
+            listOfNotNull(
+                effectiveAvailable.firstOrNull { it == defaultWindowId } ?: effectiveAvailable.firstOrNull(),
+            )
+        }
+}
 
 internal data class WidgetWindowOption(
     val windowId: String,
@@ -81,25 +114,22 @@ internal fun buildWidgetWindowOptions(windows: List<QuotaWindow>): List<WidgetWi
 
 internal data class WidgetConfigurationScreenState(
     val accounts: List<ProviderAccount> = emptyList(),
-    val selectedProviderId: String? = null,
-    val selectedLocalAccountId: String? = null,
+    val selectedAccounts: List<WidgetAccountSelection> = emptyList(),
     val selectedWindowIds: List<String> = emptyList(),
     val defaultWindowId: String = FIVE_HOUR_WINDOW_ID,
     val currentAccountId: String? = null,
     val windowOptionsByAccount: Map<String, List<WidgetWindowOption>> = emptyMap(),
 ) {
-    val selectedAccount: WidgetConfigurationAccountSelection?
-        get() = if (selectedProviderId.isNullOrBlank() || selectedLocalAccountId.isNullOrBlank()) {
-            null
-        } else {
-            WidgetConfigurationAccountSelection(selectedProviderId, selectedLocalAccountId)
+    val windowOptions: List<WidgetWindowOption>
+        get() {
+            val union = selectedAccounts
+                .flatMap { selection -> windowOptionsByAccount[selection.localAccountId].orEmpty() }
+                .distinctBy { it.windowId }
+            return union.ifEmpty { DEFAULT_WINDOW_OPTIONS }
         }
 
-    val windowOptions: List<WidgetWindowOption>
-        get() = selectedLocalAccountId
-            ?.let { windowOptionsByAccount[it] }
-            ?.takeIf { it.isNotEmpty() }
-            ?: DEFAULT_WINDOW_OPTIONS
+    val canSave: Boolean
+        get() = selectedAccounts.isEmpty() || selectedWindowIds.isNotEmpty()
 }
 
 private val DEFAULT_WINDOW_OPTIONS = listOf(
@@ -107,70 +137,115 @@ private val DEFAULT_WINDOW_OPTIONS = listOf(
     WidgetWindowOption(WEEKLY_WINDOW_ID, R.string.settings_primary_window_weekly),
 )
 
-internal data class WidgetConfigurationAccountSelection(
-    val providerId: String,
-    val localAccountId: String,
+internal data class WidgetConfigurationActions(
+    val onSectionToggle: (WidgetConfigurationSection) -> Unit,
+    val onAccountToggled: (ProviderAccount) -> Unit,
+    val onWindowToggled: (String) -> Unit,
+    val onCancel: () -> Unit,
+    val onSave: () -> Unit,
 )
 
 @Composable
 internal fun WidgetConfigurationRoute(
     appWidgetId: Int,
-    loadState: suspend () -> WidgetConfigurationScreenState?,
+    loadState: suspend () -> WidgetConfigurationLoadResult,
     onCancel: () -> Unit,
-    onSave: (WidgetConfigurationAccountSelection?, List<String>, onFailure: () -> Unit) -> Unit,
+    onSave: (List<WidgetAccountSelection>, List<String>, onFailure: () -> Unit) -> Unit,
 ) {
-    var state by remember(appWidgetId) { mutableStateOf<WidgetConfigurationScreenState?>(null) }
+    var loadResult by remember(appWidgetId) { mutableStateOf<WidgetConfigurationLoadResult?>(null) }
+    var reloadKey by remember(appWidgetId) { mutableStateOf(0) }
     var isSaving by remember(appWidgetId) { mutableStateOf(false) }
+    var saveError by remember(appWidgetId) { mutableStateOf(false) }
     var expandedSection by remember(appWidgetId) {
         mutableStateOf<WidgetConfigurationSection?>(WidgetConfigurationSection.Account)
     }
 
-    LaunchedEffect(appWidgetId) {
-        state = loadState()
+    LaunchedEffect(appWidgetId, reloadKey) {
+        loadResult = null
+        loadResult = loadState()
     }
 
-    val currentState = state
-    if (currentState == null) {
-        LoadingConfigurationScreen()
-    } else {
-        WidgetConfigurationScreen(
-            state = currentState,
-            expandedSection = expandedSection,
+    when (val currentResult = loadResult) {
+        null -> LoadingConfigurationScreen()
+        WidgetConfigurationLoadResult.Error -> ErrorConfigurationScreen(
             isSaving = isSaving,
-            onSectionToggle = { section ->
-                expandedSection = if (expandedSection == section) null else section
-            },
-            onAccountSelected = { account ->
-                val options = currentState.windowOptionsByAccount[account.localAccountId.value]
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: DEFAULT_WINDOW_OPTIONS
-                val available = options.map { it.windowId }
-                val retained = retainAvailableWindowIds(currentState.selectedWindowIds, available)
-                val nextSelection = retained.ifEmpty {
-                    listOfNotNull(available.firstOrNull { it == currentState.defaultWindowId } ?: available.firstOrNull())
-                }
-                state = currentState.copy(
-                    selectedProviderId = account.providerId.value,
-                    selectedLocalAccountId = account.localAccountId.value,
-                    selectedWindowIds = nextSelection,
-                )
-            },
-            onWindowToggled = { windowId ->
-                val available = currentState.windowOptions.map { it.windowId }
-                state = currentState.copy(
-                    selectedWindowIds = toggleWindowSelection(currentState.selectedWindowIds, windowId, available),
-                )
-            },
+            saveError = saveError,
+            onRetry = { saveError = false; reloadKey += 1 },
             onCancel = onCancel,
-            onSave = {
+            onAddUnconfigured = {
                 isSaving = true
-                onSave(currentState.selectedAccount, currentState.selectedWindowIds) {
-                    isSaving = false
-                }
+                saveError = false
+                onSave(emptyList(), emptyList()) { isSaving = false; saveError = true }
             },
         )
+        is WidgetConfigurationLoadResult.Loaded -> {
+            val currentState = currentResult.state
+            WidgetConfigurationScreen(
+                state = currentState,
+                expandedSection = expandedSection,
+                isSaving = isSaving,
+                saveError = saveError,
+                actions = WidgetConfigurationActions(
+                    onSectionToggle = { s -> expandedSection = if (expandedSection == s) null else s },
+                    onAccountToggled = { acc ->
+                        saveError = false
+                        loadResult = WidgetConfigurationLoadResult.Loaded(currentState.withAccountToggled(acc))
+                    },
+                    onWindowToggled = { id ->
+                        saveError = false
+                        loadResult = WidgetConfigurationLoadResult.Loaded(currentState.withWindowToggled(id))
+                    },
+                    onCancel = onCancel,
+                    onSave = {
+                        isSaving = true
+                        saveError = false
+                        onSave(currentState.selectedAccounts, currentState.selectedWindowIds) {
+                            isSaving = false
+                            saveError = true
+                        }
+                    },
+                ),
+            )
+        }
     }
 }
+
+private fun WidgetConfigurationScreenState.withAccountToggled(
+    account: ProviderAccount,
+): WidgetConfigurationScreenState {
+    val selection = WidgetAccountSelection(
+        providerId = account.providerId.value,
+        localAccountId = account.localAccountId.value,
+    )
+    val nextAccounts = toggleAccountSelection(selectedAccounts, selection)
+    val unionOptions = nextAccounts
+        .flatMap { windowOptionsByAccount[it.localAccountId].orEmpty() }
+        .distinctBy { it.windowId }
+    val nextSelection = if (nextAccounts.isEmpty()) {
+        emptyList()
+    } else {
+        resolveInitialWindowSelection(
+            storedWindowIds = selectedWindowIds,
+            availableWindowIds = unionOptions.map { it.windowId },
+            defaultWindowId = defaultWindowId,
+        )
+    }
+    return copy(
+        selectedAccounts = nextAccounts,
+        selectedWindowIds = nextSelection,
+    )
+}
+
+private fun WidgetConfigurationScreenState.withWindowToggled(
+    windowId: String,
+): WidgetConfigurationScreenState =
+    copy(
+        selectedWindowIds = toggleWindowSelection(
+            current = selectedWindowIds,
+            windowId = windowId,
+            available = windowOptions.map { it.windowId },
+        ),
+    )
 
 @Composable
 private fun LoadingConfigurationScreen() {
@@ -186,87 +261,27 @@ private fun LoadingConfigurationScreen() {
 }
 
 @Composable
-private fun WidgetConfigurationScreen(
-    state: WidgetConfigurationScreenState,
-    expandedSection: WidgetConfigurationSection?,
+private fun ErrorConfigurationScreen(
     isSaving: Boolean,
-    onSectionToggle: (WidgetConfigurationSection) -> Unit,
-    onAccountSelected: (ProviderAccount) -> Unit,
-    onWindowToggled: (String) -> Unit,
+    saveError: Boolean,
+    onRetry: () -> Unit,
     onCancel: () -> Unit,
-    onSave: () -> Unit,
+    onAddUnconfigured: () -> Unit,
 ) {
     WidgetConfigurationDialogContainer {
-        Column(
-            modifier = Modifier
-                .heightIn(max = WIDGET_CONFIG_DIALOG_MAX_HEIGHT)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.md),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.xs)) {
-                Text(
-                    text = stringResource(R.string.widget_config_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.widget_config_description),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            WidgetConfigurationExpandableOption(
-                title = stringResource(R.string.widget_config_account_section),
-                summary = state.selectedAccountLabel(),
-                expanded = expandedSection == WidgetConfigurationSection.Account,
-                onToggle = { onSectionToggle(WidgetConfigurationSection.Account) },
-            ) {
-                if (state.accounts.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.widget_config_no_accounts),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.xs)) {
-                        state.accounts.forEach { account ->
-                            AccountOptionRow(
-                                account = account,
-                                selected = account.providerId.value == state.selectedProviderId &&
-                                    account.localAccountId.value == state.selectedLocalAccountId,
-                                current = account.localAccountId.value == state.currentAccountId,
-                                onClick = { onAccountSelected(account) },
-                            )
-                        }
-                    }
-                }
-            }
-            WidgetConfigurationExpandableOption(
-                title = stringResource(R.string.widget_config_fields_section),
-                summary = state.fieldsSummary(),
-                expanded = expandedSection == WidgetConfigurationSection.DisplayFields,
-                onToggle = { onSectionToggle(WidgetConfigurationSection.DisplayFields) },
-            ) {
-                state.windowOptions.forEach { option ->
-                    val checked = state.selectedWindowIds.contains(option.windowId)
-                    val enabled = checked || state.selectedWindowIds.size < WIDGET_MAX_FIELDS
-                    FieldOptionRow(
-                        label = if (option.depleted) {
-                            "${stringResource(option.labelResId)} · ${stringResource(R.string.home_quota_status_exhausted)}"
-                        } else {
-                            stringResource(option.labelResId)
-                        },
-                        checked = checked,
-                        enabled = enabled,
-                        onClick = { onWindowToggled(option.windowId) },
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.widget_config_fields_limit, WIDGET_MAX_FIELDS),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.md)) {
+            Text(
+                text = stringResource(R.string.widget_config_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(
+                    if (saveError) R.string.widget_config_save_error else R.string.widget_config_load_error,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -275,18 +290,186 @@ private fun WidgetConfigurationScreen(
                 TextButton(onClick = onCancel, enabled = !isSaving, shape = QuotaMeterShapes.md) {
                     Text(text = stringResource(R.string.widget_config_cancel))
                 }
-                Button(
-                    onClick = onSave,
-                    enabled = !isSaving && state.selectedAccount != null && state.selectedWindowIds.isNotEmpty(),
-                    shape = QuotaMeterShapes.md,
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (isSaving) R.string.widget_config_saving else R.string.widget_config_save,
-                        ),
-                    )
+                TextButton(onClick = onRetry, enabled = !isSaving, shape = QuotaMeterShapes.md) {
+                    Text(text = stringResource(R.string.widget_config_retry))
+                }
+                Button(onClick = onAddUnconfigured, enabled = !isSaving, shape = QuotaMeterShapes.md) {
+                    Text(text = stringResource(R.string.widget_config_add_anyway))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WidgetConfigurationScreen(
+    state: WidgetConfigurationScreenState,
+    expandedSection: WidgetConfigurationSection?,
+    isSaving: Boolean,
+    saveError: Boolean,
+    actions: WidgetConfigurationActions,
+) {
+    WidgetConfigurationDialogContainer {
+        Column(
+            modifier = Modifier
+                .heightIn(max = WIDGET_CONFIG_DIALOG_MAX_HEIGHT)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.md),
+        ) {
+            WidgetConfigHeader(saveError = saveError)
+            AccountSelectionSection(
+                state = state,
+                expanded = expandedSection == WidgetConfigurationSection.Account,
+                onToggle = { actions.onSectionToggle(WidgetConfigurationSection.Account) },
+                onAccountToggled = actions.onAccountToggled,
+            )
+            if (state.selectedAccounts.isNotEmpty()) {
+                DisplayFieldsSection(
+                    state = state,
+                    expanded = expandedSection == WidgetConfigurationSection.DisplayFields,
+                    onToggle = { actions.onSectionToggle(WidgetConfigurationSection.DisplayFields) },
+                    onWindowToggled = actions.onWindowToggled,
+                )
+            }
+            WidgetConfigFooterButtons(
+                isSaving = isSaving,
+                canSave = state.canSave,
+                onCancel = actions.onCancel,
+                onSave = actions.onSave,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WidgetConfigHeader(saveError: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.xs)) {
+        Text(
+            text = stringResource(R.string.widget_config_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = stringResource(R.string.widget_config_description),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (saveError) {
+        Text(
+            text = stringResource(R.string.widget_config_save_error),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+}
+
+@Composable
+private fun AccountSelectionSection(
+    state: WidgetConfigurationScreenState,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onAccountToggled: (ProviderAccount) -> Unit,
+) {
+    WidgetConfigurationExpandableOption(
+        title = stringResource(R.string.widget_config_account_section),
+        summary = state.selectedAccountLabel(),
+        expanded = expanded,
+        onToggle = onToggle,
+    ) {
+        if (state.accounts.isEmpty()) {
+            Text(
+                text = stringResource(R.string.widget_config_no_accounts),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.xs)) {
+                state.accounts.forEach { account ->
+                    val selection = WidgetAccountSelection(
+                        providerId = account.providerId.value,
+                        localAccountId = account.localAccountId.value,
+                    )
+                    val checked = state.selectedAccounts.contains(selection)
+                    val enabled = checked || state.selectedAccounts.size < WIDGET_MAX_ACCOUNTS
+                    AccountOptionRow(
+                        account = account,
+                        selected = checked,
+                        enabled = enabled,
+                        current = account.localAccountId.value == state.currentAccountId,
+                        onClick = { onAccountToggled(account) },
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.widget_config_accounts_limit, WIDGET_MAX_ACCOUNTS),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisplayFieldsSection(
+    state: WidgetConfigurationScreenState,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onWindowToggled: (String) -> Unit,
+) {
+    WidgetConfigurationExpandableOption(
+        title = stringResource(R.string.widget_config_fields_section),
+        summary = state.fieldsSummary(),
+        expanded = expanded,
+        onToggle = onToggle,
+    ) {
+        state.windowOptions.forEach { option ->
+            val checked = state.selectedWindowIds.contains(option.windowId)
+            val enabled = checked || state.selectedWindowIds.size < WIDGET_MAX_FIELDS
+            FieldOptionRow(
+                label = if (option.depleted) {
+                    "${stringResource(option.labelResId)} · ${stringResource(R.string.home_quota_status_exhausted)}"
+                } else {
+                    stringResource(option.labelResId)
+                },
+                checked = checked,
+                enabled = enabled,
+                onClick = { onWindowToggled(option.windowId) },
+            )
+        }
+        Text(
+            text = stringResource(R.string.widget_config_fields_limit, WIDGET_MAX_FIELDS),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun WidgetConfigFooterButtons(
+    isSaving: Boolean,
+    canSave: Boolean,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = onCancel, enabled = !isSaving, shape = QuotaMeterShapes.md) {
+            Text(text = stringResource(R.string.widget_config_cancel))
+        }
+        Button(
+            onClick = onSave,
+            enabled = !isSaving && canSave,
+            shape = QuotaMeterShapes.md,
+        ) {
+            Text(
+                text = stringResource(
+                    if (isSaving) R.string.widget_config_saving else R.string.widget_config_save,
+                ),
+            )
         }
     }
 }
@@ -367,10 +550,18 @@ private fun WidgetConfigurationExpandableOption(
 }
 
 @Composable
-private fun WidgetConfigurationScreenState.selectedAccountLabel(): String =
-    accounts.firstOrNull {
-        it.providerId.value == selectedProviderId && it.localAccountId.value == selectedLocalAccountId
-    }?.displayName ?: stringResource(R.string.widget_config_account_none)
+private fun WidgetConfigurationScreenState.selectedAccountLabel(): String {
+    val labels = selectedAccounts.mapNotNull { sel ->
+        accounts.firstOrNull {
+            it.providerId.value == sel.providerId && it.localAccountId.value == sel.localAccountId
+        }?.displayName
+    }
+    return when {
+        labels.isEmpty() -> stringResource(R.string.widget_config_account_none)
+        labels.size == 1 -> labels.single()
+        else -> stringResource(R.string.widget_config_accounts_selected_count, labels.size)
+    }
+}
 
 @Composable
 private fun WidgetConfigurationScreenState.fieldsSummary(): String {
@@ -388,23 +579,33 @@ private fun WidgetConfigurationScreenState.fieldsSummary(): String {
 private fun AccountOptionRow(
     account: ProviderAccount,
     selected: Boolean,
+    enabled: Boolean,
     current: Boolean,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .toggleable(
+                value = selected,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = { onClick() },
+            )
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(QuotaMeterSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = onClick)
+        Checkbox(checked = selected, enabled = enabled, onCheckedChange = { onClick() })
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = account.displayName,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
             Text(
                 text = if (current) {

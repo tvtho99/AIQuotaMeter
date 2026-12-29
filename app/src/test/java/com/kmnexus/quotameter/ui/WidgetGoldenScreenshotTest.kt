@@ -20,6 +20,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.kmnexus.quotameter.domain.model.ProviderId
 import com.kmnexus.quotameter.providers.ProviderRegistry
 import com.kmnexus.quotameter.widget.QuotaMeterWidgetContent
+import com.kmnexus.quotameter.widget.WidgetAccountRow
 import com.kmnexus.quotameter.widget.WidgetClickTarget
 import com.kmnexus.quotameter.widget.WidgetField
 import com.kmnexus.quotameter.widget.WidgetLayoutVariant
@@ -173,4 +174,87 @@ class WidgetGoldenScreenshotTest {
             )
         }
     }
+
+    @ExperimentalGlanceRemoteViewsApi
+    @Test
+    fun widget_multiAccountSizes() {
+        val multiState = sampleMultiAccountState()
+        Locale.entries.forEach { locale ->
+            widgetGolden(
+                name = "widget_multi_medium",
+                locale = locale,
+                widthDp = 340,
+                heightDp = 240,
+                expectedVariant = WidgetLayoutVariant.FourByTwo,
+                state = multiState,
+            )
+            widgetGolden(
+                name = "widget_multi_large",
+                locale = locale,
+                widthDp = 340,
+                heightDp = 400,
+                expectedVariant = WidgetLayoutVariant.FourByTwo,
+                state = multiState,
+            )
+            widgetGolden(
+                name = "widget_multi_3x1",
+                locale = locale,
+                widthDp = 248,
+                heightDp = 104,
+                expectedVariant = WidgetLayoutVariant.ThreeByOne,
+                state = multiState,
+            )
+        }
+    }
+
+    private fun sampleMultiAccountState(): WidgetQuotaState {
+        val rows = sampleMultiAccountRows()
+        return WidgetQuotaState(
+            status = WidgetQuotaStatus.Fresh,
+            providerName = "Codex",
+            providerId = "codex",
+            localAccountId = "acc-1",
+            accountName = "Main Codex",
+            tone = WidgetQuotaTone.Success,
+            clickTarget = WidgetClickTarget.Home,
+            fields = listOfNotNull(rows.first().field),
+            isUnconfigured = false,
+            hasAccounts = true,
+            providerIconRes = rows.first().providerIconRes,
+            accounts = rows,
+        )
+    }
+
+    private fun sampleMultiAccountRows(): List<WidgetAccountRow> = listOf(
+        sampleRow("codex", "acc-1", "Main Codex", WidgetQuotaTone.Success,
+            widgetPercentField("five_hour", 82, WidgetQuotaTone.Success, 5 * 3600)),
+        sampleRow("deepseek", "acc-2", "DeepSeek API", WidgetQuotaTone.Warning,
+            WidgetField("balance", true, null, "4.50", "USD", null, WidgetQuotaTone.Warning)),
+        sampleRow("claude", "acc-3", "Claude Work", WidgetQuotaTone.Danger,
+            widgetPercentField("five_hour", 9, WidgetQuotaTone.Danger, 5 * 3600)),
+        sampleRow("codex", "acc-4", "Personal Backup", WidgetQuotaTone.Warning,
+            widgetPercentField("weekly", 48, WidgetQuotaTone.Success, 7 * 86_400),
+            WidgetQuotaStatus.ErrorWithLastKnownGood),
+        sampleRow("kimi", "acc-5", "Kimi Team", WidgetQuotaTone.Danger, null, WidgetQuotaStatus.AuthRequired),
+        sampleRow("cursor", "acc-6", "Cursor Pro", WidgetQuotaTone.Success,
+            widgetPercentField("monthly", 64, WidgetQuotaTone.Success, null)),
+    )
+
+    private fun sampleRow(
+        providerId: String,
+        id: String,
+        name: String,
+        tone: WidgetQuotaTone,
+        field: WidgetField?,
+        status: WidgetQuotaStatus = WidgetQuotaStatus.Fresh,
+    ) = WidgetAccountRow(
+        status = status,
+        providerName = providerId.replaceFirstChar { it.uppercase() },
+        providerId = providerId,
+        localAccountId = id,
+        accountName = name,
+        tone = tone,
+        field = field,
+        providerIconRes = ProviderRegistry.iconFor(ProviderId(providerId)),
+    )
 }

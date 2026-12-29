@@ -336,6 +336,14 @@
     <string name="widget_config_save">Lưu</string>
     <string name="widget_config_saving">Đang lưu…</string>
     <string name="widget_config_cancel">Hủy</string>
+    <string name="widget_config_load_error">Không thể tải cài đặt widget. Bạn có thể thử lại hoặc thêm widget ngay và cấu hình sau.</string>
+    <string name="widget_config_save_error">Không thể lưu cài đặt widget. Vui lòng thử lại.</string>
+    <string name="widget_config_rejected_format">Không thể cấu hình widget (%1$s).</string>
+    <string name="widget_config_retry">Thử lại</string>
+    <string name="widget_config_add_anyway">Thêm widget</string>
+    <string name="widget_config_accounts_limit">Chọn tối đa %1$d tài khoản</string>
+    <string name="widget_config_accounts_selected_count">Đã chọn %1$d tài khoản</string>
+    <string name="widget_multi_account_more_format">+%1$d</string>
     <string name="settings_threshold_caution">Lưu ý</string>
     <string name="settings_threshold_warning">Sắp hết</string>
     <string name="settings_threshold_value_format">%1$s còn %2$d%%</string>

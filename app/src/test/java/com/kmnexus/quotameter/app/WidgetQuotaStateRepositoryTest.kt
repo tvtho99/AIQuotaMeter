@@ -119,6 +119,33 @@ class WidgetQuotaStateRepositoryTest {
         }
     }
 
+    @Test
+    fun `multi-account configuration loads all selected accounts with fallback window`() = runTest {
+        withRepository { db, repository ->
+            db.providerAccountDao().upsert(account(localAccountId = "acc-1", displayName = "Work"))
+            db.providerAccountDao().upsert(account(localAccountId = "acc-2", displayName = "Backup"))
+            db.quotaSnapshotDao().insert(snapshot(snapshotId = "s-1", localAccountId = "acc-1"))
+            db.quotaSnapshotDao().insert(
+                balanceSnapshot(snapshotId = "s-2", localAccountId = "acc-2", amount = "12.00", currency = "USD"),
+            )
+
+            val config = WidgetQuotaConfiguration(
+                selectedAccounts = listOf(
+                    com.kmnexus.quotameter.widget.WidgetAccountSelection("codex", "acc-1"),
+                    com.kmnexus.quotameter.widget.WidgetAccountSelection("codex", "acc-2"),
+                ),
+                selectedWindowIds = listOf("five_hour"),
+            )
+            val state = repository.loadWidgetQuotaState(config)
+
+            assertTrue(state.isMultiAccount)
+            assertEquals(listOf("acc-1", "acc-2"), state.accounts.map { it.localAccountId })
+            assertEquals("five_hour", state.accounts[0].field?.windowId)
+            assertEquals("balance", state.accounts[1].field?.windowId)
+            assertEquals("12.00", state.accounts[1].field?.balanceAmount)
+        }
+    }
+
     private suspend fun withRepository(
         notificationPreferences: NotificationPreferences = NotificationPreferences(),
         rates: ExchangeRates? = null,

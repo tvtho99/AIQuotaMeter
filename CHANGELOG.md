@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Hardened `QuotaMeterWidgetConfigurationActivity` against silent dismissal: typed load error UI with Retry / Add widget actions (no raw exception text leaked), guarded `setHideOverlayWindows(true)` against `SecurityException`, safe exception-class logging, decoupled persist from Glance render so render failure after save still returns `RESULT_OK`, and enabled Save with no accounts or accounts without snapshots yet.
+
+### Added
+- Multi-account home-screen widget support (`WIDGET_MAX_ACCOUNTS = 6`) with resizable heights (`maxResizeWidth="540dp"`, `maxResizeHeight="520dp"`, 10 `SizeMode.Responsive` sizes), compact per-account rows with status text labels and overflow `+N` indicator, unioned window selection with per-account fallback, backwards-compatible reading of legacy single-account preference keys, and partial removal on account deletion.
+
 ## [1.0.1] - 2026-12-09
 
 ### Changed

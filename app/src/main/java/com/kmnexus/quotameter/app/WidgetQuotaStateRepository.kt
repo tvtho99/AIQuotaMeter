@@ -11,9 +11,12 @@ import com.kmnexus.quotameter.domain.currency.ExchangeRates
 import com.kmnexus.quotameter.domain.currency.withConvertedBalance
 import com.kmnexus.quotameter.domain.model.AccountStatus
 import com.kmnexus.quotameter.domain.model.QuotaWindowId
+import com.kmnexus.quotameter.domain.quota.CurrentQuotaState
 import com.kmnexus.quotameter.domain.quota.CurrentQuotaStateFactory
 import com.kmnexus.quotameter.domain.settings.NotificationPreferenceReader
 import com.kmnexus.quotameter.domain.settings.NotificationPreferences
+import com.kmnexus.quotameter.widget.WIDGET_MAX_ACCOUNTS
+import com.kmnexus.quotameter.widget.WidgetAccountSelection
 import com.kmnexus.quotameter.widget.WidgetQuotaConfiguration
 import com.kmnexus.quotameter.widget.WidgetQuotaState
 import com.kmnexus.quotameter.widget.WidgetQuotaStateFactory
@@ -32,15 +35,53 @@ internal class WidgetQuotaStateRepository(
     private val clock: Clock,
 ) : WidgetQuotaStateLoader {
     override suspend fun loadWidgetQuotaState(configuration: WidgetQuotaConfiguration): WidgetQuotaState {
-        val providerId = configuration.providerId?.takeIf { it.isNotBlank() }
-        val localAccountId = configuration.localAccountId?.takeIf { it.isNotBlank() }
-        if (providerId == null || localAccountId == null) {
+        val selections = configuration.selectedAccounts
+            .filter { it.providerId.isNotBlank() && it.localAccountId.isNotBlank() }
+            .distinct()
+            .take(WIDGET_MAX_ACCOUNTS)
+        if (selections.isEmpty()) {
             return widgetQuotaStateFactory.unconfigured(hasAccounts = hasSelectableAccount())
         }
-        val account = providerAccountDao.getById(localAccountId)
+        val notificationPreferences = notificationPreferenceReader.notificationPreferences()
+        val currency = currencyPreferenceReader.currencyPreferences()
+        val rates = exchangeRateReader.currentRates()
+        val primaryWindowId = configuration.selectedWindowIds.firstOrNull()
+            ?.let(::QuotaWindowId)
+            ?: DEFAULT_WIDGET_PRIMARY_WINDOW_ID
+
+        val resolvedStates = selections.mapNotNull { selection ->
+            loadConvertedState(selection, primaryWindowId, currency, rates)
+        }
+        if (resolvedStates.isEmpty()) {
+            return widgetQuotaStateFactory.unconfigured(hasAccounts = hasSelectableAccount())
+        }
+        if (resolvedStates.size == 1) {
+            return widgetQuotaStateFactory.create(
+                state = resolvedStates.single(),
+                notificationPreferences = notificationPreferences,
+                selectedWindowIds = configuration.selectedWindowIds,
+            )
+        }
+        val rows = resolvedStates.map { state ->
+            widgetQuotaStateFactory.createAccountRow(
+                state = state,
+                notificationPreferences = notificationPreferences,
+                selectedWindowIds = configuration.selectedWindowIds,
+            )
+        }
+        return widgetQuotaStateFactory.createMultiAccount(rows = rows)
+    }
+
+    private suspend fun loadConvertedState(
+        selection: WidgetAccountSelection,
+        primaryWindowId: QuotaWindowId,
+        currency: CurrencyPreferences,
+        rates: ExchangeRates?,
+    ): CurrentQuotaState? {
+        val account = providerAccountDao.getById(selection.localAccountId)
             ?.toDomain()
-            ?.takeIf { it.providerId.value == providerId }
-            ?: return widgetQuotaStateFactory.unconfigured(hasAccounts = hasSelectableAccount())
+            ?.takeIf { it.providerId.value == selection.providerId && it.status != AccountStatus.Deleted }
+            ?: return null
 
         val latestSnapshot = quotaSnapshotDao.getLatestForAccount(
             providerId = account.providerId.value,
@@ -50,9 +91,6 @@ internal class WidgetQuotaStateRepository(
             providerId = account.providerId.value,
             localAccountId = account.localAccountId.value,
         )?.toDomain()
-        val primaryWindowId = configuration.selectedWindowIds.firstOrNull()
-            ?.let(::QuotaWindowId)
-            ?: DEFAULT_WIDGET_PRIMARY_WINDOW_ID
         val currentQuotaState = currentQuotaStateFactory.create(
             account = account,
             latestSnapshot = latestSnapshot,
@@ -60,21 +98,16 @@ internal class WidgetQuotaStateRepository(
             now = clock.instant(),
             primaryWindowId = primaryWindowId,
         )
-        val currency = currencyPreferenceReader.currencyPreferences()
-        val rates = exchangeRateReader.currentRates()
-        val convertedState = currentQuotaState.let { state ->
-            state.copy(
-                snapshot = state.snapshot?.copy(
-                    windows = state.snapshot.windows.map { it.withConvertedBalance(currency.targetCurrency, rates) },
-                ),
-                primaryWindow = state.primaryWindow?.withConvertedBalance(currency.targetCurrency, rates),
-                secondaryWindows = state.secondaryWindows.map { it.withConvertedBalance(currency.targetCurrency, rates) },
-            )
-        }
-        return widgetQuotaStateFactory.create(
-            state = convertedState,
-            notificationPreferences = notificationPreferenceReader.notificationPreferences(),
-            selectedWindowIds = configuration.selectedWindowIds,
+        return currentQuotaState.copy(
+            snapshot = currentQuotaState.snapshot?.copy(
+                windows = currentQuotaState.snapshot.windows.map {
+                    it.withConvertedBalance(currency.targetCurrency, rates)
+                },
+            ),
+            primaryWindow = currentQuotaState.primaryWindow?.withConvertedBalance(currency.targetCurrency, rates),
+            secondaryWindows = currentQuotaState.secondaryWindows.map {
+                it.withConvertedBalance(currency.targetCurrency, rates)
+            },
         )
     }
 
