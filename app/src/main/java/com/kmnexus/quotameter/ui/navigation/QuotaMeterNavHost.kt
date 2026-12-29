@@ -915,16 +915,6 @@ private val KIMI_ALLOWED_HOSTS = setOf(
     "gstatic.com",
 )
 
-internal val CLAUDE_ALLOWED_HOSTS = setOf(
-    "claude.ai",
-    "claude.com",
-    "anthropic.com",
-    "accounts.google.com",
-    "challenges.cloudflare.com",
-    "gstatic.com",
-    "stripe.com",
-)
-
 private val KIMI_AUTO_CLICK_LOGIN_JS = """
     if(location.origin==='https://www.kimi.com'&&!document.querySelector('input[type=tel]')){
       var t=[].slice.call(document.querySelectorAll('a,button,[role=button]'))

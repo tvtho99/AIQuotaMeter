@@ -1,10 +1,7 @@
 package com.kmnexus.quotameter.ui.auth
 
-import com.kmnexus.quotameter.ui.navigation.CLAUDE_ALLOWED_HOSTS
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OAuthCallbackDecisionTest {
@@ -50,12 +47,5 @@ class OAuthCallbackDecisionTest {
         assertNull(parseManualAuthCode("", state))
         assertNull(parseManualAuthCode("   ", state))
         assertNull(parseManualAuthCode("#expected-state", state))
-    }
-
-    @Test
-    fun claudeAllowedHostsAcceptsClaudeComAndClaudeAi() {
-        assertTrue(isAllowedWebViewHttpsUrl("https://claude.ai/oauth/authorize", CLAUDE_ALLOWED_HOSTS))
-        assertTrue(isAllowedWebViewHttpsUrl("https://claude.com/oauth/authorize", CLAUDE_ALLOWED_HOSTS))
-        assertFalse(isAllowedWebViewHttpsUrl("https://evil-claude.com/oauth/authorize", CLAUDE_ALLOWED_HOSTS))
     }
 }

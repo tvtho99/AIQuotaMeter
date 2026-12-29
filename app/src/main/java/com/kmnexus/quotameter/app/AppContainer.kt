@@ -98,6 +98,7 @@ import com.kmnexus.quotameter.providers.minimax.network.MiniMaxUsageClient
 import com.kmnexus.quotameter.providers.cursor.CursorRefreshProvider
 import com.kmnexus.quotameter.providers.cursor.auth.CursorBrowserLoginClient
 import com.kmnexus.quotameter.providers.cursor.auth.CursorSessionImporter
+import com.kmnexus.quotameter.providers.cursor.auth.CursorSessionRenewer
 import com.kmnexus.quotameter.providers.cursor.network.CursorUsageClient
 import com.kmnexus.quotameter.ui.auth.CursorBrowserPoll
 import com.kmnexus.quotameter.ui.auth.CursorBrowserPollStatus
@@ -358,6 +359,7 @@ class AppContainer private constructor(
                 sessionStore = sessionStore,
                 payloadCipher = payloadCipher,
                 clock = clock,
+                sessionRenewer = CursorSessionRenewer(noRetryHttpClient),
             )
             val kimiQuotaClient = KimiQuotaClient(httpClient)
             val kimiRefreshProvider = KimiRefreshProvider(
