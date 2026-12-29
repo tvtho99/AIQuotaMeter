@@ -1,6 +1,7 @@
 package com.kmnexus.quotameter.notification
 
 import com.kmnexus.quotameter.domain.auth.DeviceCodeLoginNotifier
+import java.time.Instant
 
 class AndroidDeviceCodeLoginNotifier(
     private val notificationSink: NotificationSink,
@@ -10,13 +11,27 @@ class AndroidDeviceCodeLoginNotifier(
     ),
     private val registry: DeviceCodeLoginNotificationRegistry = GlobalDeviceCodeLoginNotificationRegistry,
 ) : DeviceCodeLoginNotifier {
-    override fun waitingForAuthorization(attemptId: String, userCode: String, verificationUri: String) {
-        registry.updateLatest(attemptId = attemptId, userCode = userCode)
+    override fun waitingForAuthorization(attemptId: String, userCode: String, verificationUri: String) =
+        waitingForAuthorization(
+            attemptId = attemptId,
+            userCode = userCode,
+            verificationUri = verificationUri,
+            expiresAt = null,
+        )
+
+    override fun waitingForAuthorization(
+        attemptId: String,
+        userCode: String,
+        verificationUri: String,
+        expiresAt: Instant?,
+    ) {
+        registry.updateLatest(attemptId = attemptId, userCode = userCode, expiresAt = expiresAt)
         notificationSink.post(
             orchestrator.waitingForAuthorization(
                 attemptId = attemptId,
                 userCode = userCode,
                 verificationUri = verificationUri,
+                expiresAt = expiresAt,
             ),
         )
     }

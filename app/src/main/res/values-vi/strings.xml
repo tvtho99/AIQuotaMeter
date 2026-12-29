@@ -435,6 +435,8 @@
     <string name="error_login_blocked">Yêu cầu đăng nhập bị hệ thống bảo vệ của OpenAI chặn. Hãy đổi mạng khác rồi đăng nhập lại.</string>
     <string name="error_session_persistence">Không thể lưu phiên đăng nhập.</string>
     <string name="error_grok_access_denied">Đăng nhập Grok bị từ chối. Hãy tạo mã mới để thử lại.</string>
+    <string name="error_codex_access_denied">Đăng nhập Codex bị từ chối. Hãy tạo mã mới để thử lại.</string>
+    <string name="error_codex_device_login_disabled">Đăng nhập bằng mã thiết bị có vẻ đang bị tắt cho tài khoản hoặc không gian làm việc ChatGPT của bạn. Hãy bật trong cài đặt bảo mật rồi thử lại.</string>
     <string name="quota_balance_breakdown_format">Được tặng %1$s · Đã nạp %2$s</string>
     <string name="notification_channel_app_updates_name">Cập nhật ứng dụng</string>
     <string name="notification_channel_app_updates_description">Cảnh báo khi có phiên bản mới</string>

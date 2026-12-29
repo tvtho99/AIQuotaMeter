@@ -49,6 +49,8 @@ class GrokBillingClient(
                 url = url,
                 headers = mapOf(
                     AUTHORIZATION_HEADER to "Bearer $sanitizedToken",
+                    ACCEPT_HEADER to APPLICATION_JSON,
+                    TOKEN_AUTH_HEADER to GROK_CLI_AUTH_HEADER,
                     CLIENT_VERSION_HEADER to CLIENT_VERSION,
                 ),
             )
@@ -81,18 +83,18 @@ class GrokBillingClient(
             null
         } ?: return Result.Failure(QuotaError.Network(diagnosticsDigest = "grok_billing_decode_error"))
 
-        val config = root["config"] as? JsonObject
+        val config = (root["config"] as? JsonObject) ?: root
         return Result.Success(
             GrokBillingResponseDto(
-                currentPeriod = (config?.get("currentPeriod") as? JsonObject)?.let { period ->
+                currentPeriod = (config["currentPeriod"] as? JsonObject)?.let { period ->
                     GrokBillingPeriodDto(
                         type = period["type"].asString(),
                         start = period["start"].asString(),
                         end = period["end"].asString(),
                     )
                 },
-                creditUsagePercent = config?.get("creditUsagePercent").asDouble(),
-                productUsage = (config?.get("productUsage") as? JsonArray)
+                creditUsagePercent = config["creditUsagePercent"].asDouble(),
+                productUsage = (config["productUsage"] as? JsonArray)
                     ?.mapNotNull { entry -> entry as? JsonObject }
                     ?.map { product ->
                         GrokProductUsageDto(
@@ -101,9 +103,11 @@ class GrokBillingClient(
                         )
                     }
                     ?: emptyList(),
-                prepaidBalance = (config?.get("prepaidBalance") as? JsonObject)?.get("val")?.asDouble(),
-                billingPeriodStart = config?.get("billingPeriodStart").asString(),
-                billingPeriodEnd = config?.get("billingPeriodEnd").asString(),
+                prepaidBalance = config["prepaidBalance"].asMoneyDouble(),
+                monthlyLimit = config["monthlyLimit"].asMoneyDouble(),
+                used = config["used"].asMoneyDouble(),
+                billingPeriodStart = config["billingPeriodStart"].asString(),
+                billingPeriodEnd = config["billingPeriodEnd"].asString(),
             ),
         )
     }
@@ -118,6 +122,10 @@ class GrokBillingClient(
         internal val ALLOWED_ORIGINS = setOf("https://cli-chat-proxy.grok.com")
         private const val BILLING_PATH = "/v1/billing?format=credits"
         private const val AUTHORIZATION_HEADER = "Authorization"
+        private const val ACCEPT_HEADER = "Accept"
+        private const val APPLICATION_JSON = "application/json"
+        private const val TOKEN_AUTH_HEADER = "X-XAI-Token-Auth"
+        private const val GROK_CLI_AUTH_HEADER = "xai-grok-cli"
         private const val CLIENT_VERSION_HEADER = "x-grok-client-version"
         private const val CLIENT_VERSION = "0.1.202"
         private const val HTTP_UNAUTHORIZED = 401
@@ -133,6 +141,9 @@ private fun JsonElement?.asDouble(): Double? =
         (primitive.doubleOrNull ?: primitive.contentOrNull?.trim()?.toDoubleOrNull())
             ?.takeIf { it.isFinite() }
     }
+
+private fun JsonElement?.asMoneyDouble(): Double? =
+    ((this as? JsonObject)?.get("val") ?: this).asDouble()
 
 private fun JsonElement?.asString(): String? =
     prim()?.contentOrNull?.takeIf { it.isNotBlank() }

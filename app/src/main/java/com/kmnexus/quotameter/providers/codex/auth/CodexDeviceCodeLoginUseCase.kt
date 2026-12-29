@@ -142,7 +142,10 @@ class CodexDeviceCodeLoginUseCase(
                     safeMessageKey = result.error.safeMessageKey,
                 )
             }
-            CodexDeviceCodeClient.Result.Pending -> {
+            CodexDeviceCodeClient.Result.Pending,
+            CodexDeviceCodeClient.Result.SlowDown,
+            CodexDeviceCodeClient.Result.Expired,
+            -> {
                 return setFailedIfLatest(
                     attemptId = attemptId,
                     safeMessageKey = "error_network",
@@ -186,39 +189,7 @@ class CodexDeviceCodeLoginUseCase(
         } ?: return currentState
 
         return try {
-            val authorization = when (val result = deviceCodeClient.pollAuthorization(awaiting.challenge)) {
-                is CodexDeviceCodeClient.Result.Failure -> {
-                    if (result.error.isTransientPollNetworkError()) {
-                        return stateMutex.withLock {
-                            if (isLatestLocked(awaiting.attemptId)) {
-                                currentState = awaiting.toAwaitingState()
-                            }
-                            currentState
-                        }
-                    }
-                    return setFailedIfLatest(
-                        attemptId = awaiting.attemptId,
-                        safeMessageKey = result.error.safeMessageKey,
-                    )
-                }
-                CodexDeviceCodeClient.Result.Pending -> {
-                    return stateMutex.withLock {
-                        if (isLatestLocked(awaiting.attemptId)) {
-                            currentState = awaiting.toAwaitingState()
-                        }
-                        currentState
-                    }
-                }
-                is CodexDeviceCodeClient.Result.Success -> result.value
-            }
-
-            if (!stateMutex.withLock { isLatestLocked(awaiting.attemptId) }) {
-                return currentState
-            }
-            exchangeAndValidate(
-                attempt = awaiting,
-                authorization = authorization,
-            )
+            handlePollResult(awaiting, deviceCodeClient.pollAuthorization(awaiting.challenge))
         } finally {
             withContext(NonCancellable) {
                 stateMutex.withLock {
@@ -229,6 +200,66 @@ class CodexDeviceCodeLoginUseCase(
             }
         }
     }
+
+    private suspend fun handlePollResult(
+        awaiting: ActiveAttempt.Awaiting,
+        result: CodexDeviceCodeClient.Result<DeviceCodeAuthorization>,
+    ): CodexDeviceCodeLoginState =
+        when (result) {
+            is CodexDeviceCodeClient.Result.Failure ->
+                if (result.error.isTransientPollNetworkError()) {
+                    keepAwaitingIfLatest(awaiting)
+                } else {
+                    setFailedIfLatest(
+                        attemptId = awaiting.attemptId,
+                        safeMessageKey = result.error.safeMessageKey,
+                    )
+                }
+            CodexDeviceCodeClient.Result.Pending -> keepAwaitingIfLatest(awaiting)
+            CodexDeviceCodeClient.Result.SlowDown -> slowDownIfLatest(awaiting)
+            CodexDeviceCodeClient.Result.Expired -> markExpiredIfLatest(awaiting.attemptId)
+            is CodexDeviceCodeClient.Result.Success ->
+                if (stateMutex.withLock { isLatestLocked(awaiting.attemptId) }) {
+                    exchangeAndValidate(
+                        attempt = awaiting,
+                        authorization = result.value,
+                    )
+                } else {
+                    currentState
+                }
+        }
+
+    private suspend fun keepAwaitingIfLatest(awaiting: ActiveAttempt.Awaiting): CodexDeviceCodeLoginState =
+        stateMutex.withLock {
+            if (isLatestLocked(awaiting.attemptId)) {
+                currentState = awaiting.toAwaitingState()
+            }
+            currentState
+        }
+
+    private suspend fun slowDownIfLatest(awaiting: ActiveAttempt.Awaiting): CodexDeviceCodeLoginState =
+        stateMutex.withLock {
+            if (isLatestLocked(awaiting.attemptId)) {
+                val slowed = awaiting.copy(
+                    challenge = awaiting.challenge.copy(
+                        intervalSeconds = awaiting.challenge.intervalSeconds + SLOW_DOWN_INCREMENT_SECONDS,
+                    ),
+                )
+                activeAttempt = slowed
+                currentState = slowed.toAwaitingState()
+            }
+            currentState
+        }
+
+    private suspend fun markExpiredIfLatest(attemptId: DeviceCodeLoginAttemptId): CodexDeviceCodeLoginState =
+        stateMutex.withLock {
+            if (isLatestLocked(attemptId)) {
+                currentState = CodexDeviceCodeLoginState.Expired(attemptId)
+                activeAttempt = null
+                pollInFlightAttemptId = null
+            }
+            currentState
+        }
 
     suspend fun retryValidation(): CodexDeviceCodeLoginState {
         val ready = stateMutex.withLock {
@@ -500,5 +531,9 @@ class CodexDeviceCodeLoginUseCase(
             preparedImport: CodexSessionImporter.PreparedImport,
             allowNewRow: Boolean,
         ): CodexSessionImporter.Result
+    }
+
+    private companion object {
+        const val SLOW_DOWN_INCREMENT_SECONDS = 5
     }
 }

@@ -435,6 +435,8 @@
     <string name="error_login_blocked">The login request was blocked by OpenAI\'s protection. Try a different network and sign in again.</string>
     <string name="error_session_persistence">Could not save the session.</string>
     <string name="error_grok_access_denied">Grok sign-in was denied. Generate a new code to retry.</string>
+    <string name="error_codex_access_denied">Codex sign-in was denied. Generate a new code to retry.</string>
+    <string name="error_codex_device_login_disabled">Device-code sign-in appears disabled for your ChatGPT account or workspace. Enable it in Security settings, then retry.</string>
     <string name="quota_balance_breakdown_format">Granted %1$s · Topped up %2$s</string>
     <string name="notification_channel_app_updates_name">App updates</string>
     <string name="notification_channel_app_updates_description">Alerts when a newer version is available</string>

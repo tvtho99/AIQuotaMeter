@@ -435,6 +435,8 @@
     <string name="error_login_blocked">登录请求被 OpenAI 的防护拦截。请更换网络后重新登录。</string>
     <string name="error_session_persistence">无法保存会话。</string>
     <string name="error_grok_access_denied">Grok 登录请求被拒绝，请重新生成授权码后重试。</string>
+    <string name="error_codex_access_denied">Codex 登录请求被拒绝，请重新生成授权码后重试。</string>
+    <string name="error_codex_device_login_disabled">你的 ChatGPT 账号或工作区似乎已禁用设备码登录。请在安全设置中开启后重试。</string>
     <string name="quota_balance_breakdown_format">赠送 %1$s · 充值 %2$s</string>
     <string name="notification_channel_app_updates_name">应用更新</string>
     <string name="notification_channel_app_updates_description">有新版本时提醒</string>

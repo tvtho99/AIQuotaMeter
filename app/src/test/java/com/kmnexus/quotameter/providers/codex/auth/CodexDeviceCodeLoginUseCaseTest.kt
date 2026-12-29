@@ -114,6 +114,40 @@ class CodexDeviceCodeLoginUseCaseTest {
     }
 
     @Test
+    fun `slow down poll increases interval by five seconds and stays awaiting`() = runTest {
+        val deviceClient = RecordingDeviceCodeClient(
+            requestResults = ArrayDeque(
+                listOf(CodexDeviceCodeClient.Result.Success(challenge().copy(intervalSeconds = 5))),
+            ),
+            pollResults = ArrayDeque(listOf(CodexDeviceCodeClient.Result.SlowDown)),
+        )
+        val useCase = newUseCase(deviceClient = deviceClient)
+
+        useCase.startLogin()
+        val state = useCase.pollLatest()
+
+        assertTrue(state is CodexDeviceCodeLoginState.AwaitingUserAuthorization)
+        assertEquals(10, (state as CodexDeviceCodeLoginState.AwaitingUserAuthorization).pollIntervalSeconds)
+    }
+
+    @Test
+    fun `expired token poll transitions to expired state`() = runTest {
+        val deviceClient = RecordingDeviceCodeClient(
+            requestResults = ArrayDeque(listOf(CodexDeviceCodeClient.Result.Success(challenge()))),
+            pollResults = ArrayDeque(listOf(CodexDeviceCodeClient.Result.Expired)),
+        )
+        val useCase = newUseCase(deviceClient = deviceClient)
+
+        useCase.startLogin()
+        val state = useCase.pollLatest()
+
+        assertEquals(
+            CodexDeviceCodeLoginState.Expired(attemptId = DeviceCodeLoginAttemptId("attempt-1")),
+            state,
+        )
+    }
+
+    @Test
     fun `blocked poll terminates into failed state with visible message`() = runTest {
         // CM-8 终态验收：cf 质询被终结后，轮询不得静默继续——
         // 状态机必须落 Failed 终态并携带用户可见的 blocked 文案键。

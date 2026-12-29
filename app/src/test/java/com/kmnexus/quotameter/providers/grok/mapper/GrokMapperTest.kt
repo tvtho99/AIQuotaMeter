@@ -149,6 +149,49 @@ class GrokMapperTest {
     }
 
     @Test
+    fun `falls back to monthly limit and used with billing period end when current period is absent`() {
+        val snapshot = GrokMapper.map(
+            dto = GrokBillingResponseDto(
+                currentPeriod = null,
+                creditUsagePercent = null,
+                monthlyLimit = 200.0,
+                used = 50.0,
+                billingPeriodEnd = "2026-09-30T00:00:00Z",
+            ),
+            localAccountId = localAccountId,
+            providerAccountId = null,
+            fetchedAt = fetchedAt,
+            source = QuotaSnapshotSource.DeviceCodeLogin,
+        )
+
+        val window = snapshot.windows.single()
+        assertEquals(QuotaWindowAvailability.Available, window.availability)
+        assertEquals("monthly", window.windowId.value)
+        assertEquals(25, window.usedPercent)
+        assertEquals(Instant.parse("2026-09-30T00:00:00Z"), window.resetAt)
+    }
+
+    @Test
+    fun `credit usage percent without period metadata remains available`() {
+        val snapshot = GrokMapper.map(
+            dto = GrokBillingResponseDto(
+                currentPeriod = null,
+                creditUsagePercent = 42.0,
+                billingPeriodEnd = null,
+            ),
+            localAccountId = localAccountId,
+            providerAccountId = null,
+            fetchedAt = fetchedAt,
+            source = QuotaSnapshotSource.DeviceCodeLogin,
+        )
+
+        val window = snapshot.windows.single()
+        assertEquals(QuotaWindowAvailability.Available, window.availability)
+        assertEquals(42, window.usedPercent)
+        assertNull(window.resetAt)
+    }
+
+    @Test
     fun `out-of-range usage percent is clamped`() {
         val snapshot = GrokMapper.map(
             dto = goldenSampleDto().copy(creditUsagePercent = 250.0),

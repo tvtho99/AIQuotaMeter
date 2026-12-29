@@ -131,6 +131,31 @@ class GrokBillingClientDecodeTest {
     }
 
     @Test
+    fun parsesFlatBillingResponseWithoutConfigWrapper() = runTest {
+        val flatBody = """
+            {
+              "currentPeriod": {
+                "type": "USAGE_PERIOD_TYPE_MONTHLY",
+                "end": "2026-09-24T17:33:48+00:00"
+              },
+              "creditUsagePercent": 33.5,
+              "monthlyLimit": {"val": "100"},
+              "used": {"val": "25.5"}
+            }
+        """.trimIndent()
+        server.enqueue(MockResponse.Builder().code(200).body(flatBody).build())
+
+        val result = client().fetchBilling(accessToken = "synthetic-access-token", baseUrl = baseUrl())
+
+        assertTrue(result is GrokBillingClient.Result.Success)
+        val dto = (result as GrokBillingClient.Result.Success).dto
+        assertEquals("USAGE_PERIOD_TYPE_MONTHLY", dto.currentPeriod?.type)
+        assertEquals(33.5, dto.creditUsagePercent!!, 0.0001)
+        assertEquals(100.0, dto.monthlyLimit!!, 0.0001)
+        assertEquals(25.5, dto.used!!, 0.0001)
+    }
+
+    @Test
     fun sendsBearerTokenAndGrokClientVersionHeaders() = runTest {
         server.enqueue(MockResponse.Builder().code(200).body(GOLDEN_SAMPLE_JSON).build())
 
@@ -142,6 +167,8 @@ class GrokBillingClientDecodeTest {
         assertEquals("credits", request.url.queryParameter("format"))
         assertEquals("Bearer synthetic-access-token", request.headers["Authorization"])
         assertEquals("0.1.202", request.headers["x-grok-client-version"])
+        assertEquals("xai-grok-cli", request.headers["X-XAI-Token-Auth"])
+        assertEquals("application/json", request.headers["Accept"])
     }
 
     private companion object {
