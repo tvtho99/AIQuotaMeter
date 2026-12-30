@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
 ### Fixed
 - Synced upstream Antigravity Gemini 4 quota fix (`3f3b026`): raised `AntigravityQuotaClient.USER_AGENT` to `antigravity/hub/2.39.0 android/arm64` (aligning with upstream's version-gate documentation in ADR-0003) and added sanitized Gemini 4 and legacy hub summary regression tests/fixtures.
 - Hardened `QuotaMeterWidgetConfigurationActivity` against silent dismissal: typed load error UI with Retry / Add widget actions (no raw exception text leaked), guarded `setHideOverlayWindows(true)` against `SecurityException`, safe exception-class logging, decoupled persist from Glance render so render failure after save still returns `RESULT_OK`, and enabled Save with no accounts or accounts without snapshots yet.
