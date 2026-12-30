@@ -3,6 +3,7 @@ package com.kmnexus.quotameter.widget
 import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -21,6 +22,8 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.currentState
 import androidx.glance.layout.Alignment
@@ -43,19 +46,24 @@ import androidx.glance.color.ColorProvider
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider as UnitColorProvider
 import com.kmnexus.quotameter.MainActivity
+import com.kmnexus.quotameter.QuotaMeterApp
 import com.kmnexus.quotameter.R
+import com.kmnexus.quotameter.core.concurrency.suspendRunCatching
 import com.kmnexus.quotameter.ui.navigation.QuotaMeterLaunchDestination
 import com.kmnexus.quotameter.ui.navigation.QuotaMeterRoute
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class QuotaMeterWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Responsive(WidgetLayoutVariant.allResponsiveSizes)
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        hydrateInitialStateIfNeeded(context, id)
         provideContent {
             val preferences = currentState<Preferences>()
             val widgetSize = LocalSize.current
@@ -66,6 +74,31 @@ class QuotaMeterWidget : GlanceAppWidget() {
                 layoutVariant = WidgetLayoutVariant.fromSize(widgetSize),
             )
         }
+    }
+
+    private suspend fun hydrateInitialStateIfNeeded(context: Context, id: GlanceId) {
+        val app = context.applicationContext as? QuotaMeterApp ?: return
+        suspendRunCatching {
+            val preferences = getAppWidgetState<Preferences>(
+                context = context,
+                definition = PreferencesGlanceStateDefinition,
+                glanceId = id,
+            )
+            if (!preferences.needsInitialWidgetHydration()) return
+            val configuration = preferences.toWidgetQuotaConfiguration()
+            val hydrated = withContext(Dispatchers.IO) {
+                app.widgetQuotaStateLoader.loadWidgetQuotaState(configuration)
+            }
+            updateAppWidgetState(context, id) { mutablePrefs ->
+                mutablePrefs.writeWidgetQuotaState(hydrated)
+            }
+        }.onFailure { error ->
+            Log.w(WIDGET_TAG, "widget_initial_hydration_failed:${error.javaClass.simpleName}")
+        }
+    }
+
+    private companion object {
+        const val WIDGET_TAG = "QuotaMeterWidget"
     }
 }
 

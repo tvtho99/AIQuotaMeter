@@ -71,6 +71,45 @@ class WidgetQuotaStatePreferencesTest {
     }
 
     @Test
+    fun `needsInitialWidgetHydration returns true for empty or no-account unconfigured preferences`() {
+        assertTrue(mutablePreferencesOf().needsInitialWidgetHydration())
+
+        val configOnly = mutablePreferencesOf().apply {
+            writeWidgetQuotaConfiguration(
+                WidgetQuotaConfiguration("antigravity", "acc-1", listOf("antigravity_gemini_5h_window")),
+            )
+        }
+        assertTrue(configOnly.needsInitialWidgetHydration())
+
+        val noAccountsUnconfigured = mutablePreferencesOf().apply {
+            writeWidgetQuotaState(WidgetQuotaStateFactory().unconfigured(hasAccounts = false))
+        }
+        assertTrue(noAccountsUnconfigured.needsInitialWidgetHydration())
+
+        val hasAccountsUnconfigured = mutablePreferencesOf().apply {
+            writeWidgetQuotaState(WidgetQuotaStateFactory().unconfigured(hasAccounts = true))
+        }
+        assertFalse(hasAccountsUnconfigured.needsInitialWidgetHydration())
+
+        val configured = mutablePreferencesOf().apply {
+            writeWidgetQuotaState(
+                WidgetQuotaState(
+                    status = WidgetQuotaStatus.Fresh,
+                    providerName = "Antigravity",
+                    providerId = "antigravity",
+                    localAccountId = "acc-1",
+                    accountName = "Main",
+                    tone = WidgetQuotaTone.Success,
+                    clickTarget = WidgetClickTarget.Home,
+                    isUnconfigured = false,
+                    hasAccounts = true,
+                ),
+            )
+        }
+        assertFalse(configured.needsInitialWidgetHydration())
+    }
+
+    @Test
     fun `configuration round trips selected window ids in order`() {
         val config = WidgetQuotaConfiguration(
             providerId = "codex",

@@ -27,6 +27,13 @@ internal fun Preferences.toWidgetQuotaState(): WidgetQuotaState {
     )
 }
 
+internal fun Preferences.needsInitialWidgetHydration(): Boolean {
+    if (this[WidgetQuotaPreferenceKeys.status] == null) return true
+    val isUnconfigured = this[WidgetQuotaPreferenceKeys.isUnconfigured] ?: true
+    val hasAccounts = this[WidgetQuotaPreferenceKeys.hasAccounts] ?: false
+    return isUnconfigured && !hasAccounts
+}
+
 internal fun Preferences.toWidgetQuotaConfiguration(): WidgetQuotaConfiguration {
     val multiAccounts = this[WidgetQuotaPreferenceKeys.configAccounts].decodeAccounts()
     val accounts = multiAccounts.ifEmpty {
