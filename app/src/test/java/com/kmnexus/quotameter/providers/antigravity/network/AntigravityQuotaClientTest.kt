@@ -38,7 +38,7 @@ class AntigravityQuotaClientTest {
 
         val loadCodeAssist = server.takeRequest()
         assertEquals("/v1internal:loadCodeAssist", loadCodeAssist.url.encodedPath)
-        assertEquals("antigravity/hub/2.23.1 android/arm64", loadCodeAssist.headers["User-Agent"])
+        assertEquals("antigravity/hub/2.39.0 android/arm64", loadCodeAssist.headers["User-Agent"])
         val summary = server.takeRequest()
         assertEquals("/v1internal:retrieveUserQuotaSummary", summary.url.encodedPath)
         assertTrue(summary.body?.utf8().orEmpty().contains("\"project\":\"proj-1\""))
