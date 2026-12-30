@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-30
+
+### Fixed
+- Fixed newly added home-screen widgets showing "Not configured: Add an account first" even when an account is already added: removed `configuration_optional` from `quotameter_widget_info.xml` so Android 12+ launchers open the widget configuration dialog immediately on placement, and hydrated uninitialized widget state in `QuotaMeterWidget.provideGlance` from `WidgetQuotaStateLoader`.
+
 ## [1.1.0] - 2026-12-30
 
 ### Fixed
