@@ -17,6 +17,7 @@ class WidgetProviderMetadataTest {
         assertEquals("horizontal|vertical", provider.androidAttribute("resizeMode"))
         assertEquals("3", provider.androidAttribute("targetCellWidth"))
         assertEquals("1", provider.androidAttribute("targetCellHeight"))
+        assertEquals("reconfigurable", provider.androidAttribute("widgetFeatures"))
     }
 
     private fun widgetProviderXml() =
